@@ -1,0 +1,148 @@
+import { cors } from 'hono/cors';
+import { etag } from 'hono/etag';
+import { prettyJSON } from 'hono/pretty-json';
+import { requestId } from 'hono/request-id';
+import { secureHeaders } from 'hono/secure-headers';
+import { timing } from 'hono/timing';
+import { rateLimiter } from 'hono-rate-limiter';
+import { OpenAPIHono } from '@hono/zod-openapi';
+
+import { createV1Routes } from './api/v1';
+import { auth } from './config/auth';
+import { env } from './config/env';
+import { logger, requestLogger } from './config/logger';
+import { checkDatabaseHealth, closeDatabaseConnection, db } from './db';
+import { errorHandler, notFoundHandler } from './middlewares/error-handler';
+import type { AppVariables } from './types/hono';
+
+const app = new OpenAPIHono<{ Variables: AppVariables }>();
+
+app.use('*', secureHeaders());
+app.use('*', requestId());
+app.use('*', timing());
+app.use('*', requestLogger());
+if (env.NODE_ENV === 'production' && (!env.CORS_ORIGIN || env.CORS_ORIGIN === '*')) {
+  logger.warn('⚠️  CORS is set to wildcard (*) in production - this is a security risk!');
+}
+
+app.use(
+  '*',
+  cors({
+    origin: env.CORS_ORIGIN || '*',
+    credentials: true,
+  })
+);
+app.use('*', etag());
+app.use('*', prettyJSON());
+
+app.use(
+  '/api/auth/*',
+  rateLimiter({
+    windowMs: 15 * 60 * 1000,
+    limit: 100,
+    standardHeaders: 'draft-7',
+    keyGenerator: (c) => {
+      const ip =
+        c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
+        c.req.header('x-real-ip') ||
+        'rate-limit-fallback';
+      return ip;
+    },
+  })
+);
+
+app.use('*', async (c, next) => {
+  const session = await auth.api.getSession({ headers: c.req.raw.headers });
+
+  if (!session) {
+    c.set('user', null);
+    c.set('session', null);
+    c.set('activeClinicId', null);
+    await next();
+    return;
+  }
+
+  c.set('user', session.user);
+  c.set('session', session.session);
+
+  const sessionData = session.session as typeof session.session & {
+    activeClinicId?: string | null | undefined;
+  };
+
+  const activeClinicId = sessionData.activeClinicId;
+  if (activeClinicId === null || activeClinicId === undefined || activeClinicId === '') {
+    c.set('activeClinicId', null);
+  } else {
+    c.set('activeClinicId', activeClinicId);
+  }
+
+  await next();
+});
+
+app.on(['POST', 'GET'], '/api/auth/*', async (c) => {
+  return auth.handler(c.req.raw);
+});
+
+const v1Router = createV1Routes(db);
+
+app.get('/api/openapi.json', async (c) => {
+  const { generateCombinedOpenAPISchema } = await import('./lib/openapi');
+  const combinedSchema = await generateCombinedOpenAPISchema(v1Router);
+  return c.json(combinedSchema);
+});
+
+app.route('/api/v1', v1Router);
+
+app.onError(errorHandler);
+app.notFound(notFoundHandler);
+
+const port = parseInt(env.PORT);
+const host = env.HOST;
+
+logger.info(`Environment: ${env.NODE_ENV}`);
+logger.info(`Log Level: ${env.LOG_LEVEL}`);
+
+const dbHealth = await checkDatabaseHealth();
+if (!dbHealth.connected) {
+  logger.error('Cannot start server: Database connection failed');
+  logger.error(`Error: ${dbHealth.error}`);
+  process.exit(1);
+}
+logger.info(`Database connected (latency: ${dbHealth.latency}ms)`);
+
+const server = Bun.serve({
+  port,
+  hostname: host,
+  fetch: app.fetch,
+});
+
+logger.info(`Server running at http://${host}:${port}`);
+
+const SHUTDOWN_TIMEOUT = 30000;
+
+const shutdown = async (signal: string) => {
+  logger.info(`${signal} received, starting graceful shutdown...`);
+
+  const timeoutId = setTimeout(() => {
+    logger.error('Graceful shutdown timeout exceeded, forcing exit');
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT);
+
+  try {
+    server.stop();
+    logger.info('Server stopped accepting new connections');
+
+    await closeDatabaseConnection();
+
+    clearTimeout(timeoutId);
+    logger.info('Graceful shutdown complete');
+    process.exit(0);
+  } catch (error) {
+    clearTimeout(timeoutId);
+    logger.error('Error during shutdown:', error);
+    process.exit(1);
+  }
+};
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

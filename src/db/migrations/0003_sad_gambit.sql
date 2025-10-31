@@ -1,0 +1,1 @@
+ALTER TABLE "clinic" ADD CONSTRAINT "clinic_owner_name_unique" UNIQUE("owner_id","name");

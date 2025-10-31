@@ -1,0 +1,60 @@
+import { z } from 'zod';
+
+import { logger } from './logger';
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  PORT: z
+    .string()
+    .default('3000')
+    .transform((val) => val.toString()),
+  HOST: z.string().default('localhost'),
+  CORS_ORIGIN: z
+    .string()
+    .default('http://localhost:3000')
+    .refine(
+      (val) => {
+        if (process.env.NODE_ENV === 'production' && (val === '*' || val.includes('localhost'))) {
+          return false;
+        }
+        return true;
+      },
+      {
+        message: 'CORS_ORIGIN must not be wildcard or localhost in production',
+      }
+    ),
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  DATABASE_URL: z.url(),
+  BETTER_AUTH_SECRET: z
+    .string()
+    .min(32, 'BETTER_AUTH_SECRET must be at least 32 characters')
+    .refine(
+      (val) => {
+        if (process.env.NODE_ENV === 'production' && val.includes('change')) {
+          return false;
+        }
+        return true;
+      },
+      {
+        message: 'BETTER_AUTH_SECRET must be changed from default in production',
+      }
+    ),
+  BETTER_AUTH_URL: z.url().default('http://localhost:3000'),
+  RESEND_API_KEY: z.string().optional(),
+});
+
+const parseEnv = () => {
+  const parsed = envSchema.safeParse(process.env);
+
+  if (!parsed.success) {
+    logger.error('Invalid environment variables:');
+    logger.error(parsed.error.issues);
+    throw new Error('Invalid environment variables');
+  }
+
+  return parsed.data;
+};
+
+export const env = parseEnv();
+
+export type Env = z.infer<typeof envSchema>;

@@ -1,0 +1,66 @@
+import { sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+
+import { DATABASE } from '../config/constants';
+import { env } from '../config/env';
+import { logger } from '../config/logger';
+import * as schema from './schema/index';
+
+const client = postgres(env.DATABASE_URL, {
+  max: DATABASE.MAX_CONNECTIONS,
+  idle_timeout: DATABASE.IDLE_TIMEOUT,
+  connect_timeout: DATABASE.CONNECT_TIMEOUT,
+  onnotice: () => {},
+});
+
+export const db = drizzle(client, { schema });
+
+export type Database = typeof db;
+
+export async function checkDatabaseHealth(): Promise<{
+  connected: boolean;
+  latency?: number;
+  poolConfig?: {
+    maxConnections: number;
+    idleTimeout: number;
+    connectTimeout: number;
+  };
+  error?: string;
+}> {
+  try {
+    const start = Date.now();
+    await db.execute(sql`SELECT 1`);
+    const latency = Date.now() - start;
+
+    return {
+      connected: true,
+      latency,
+      poolConfig: {
+        maxConnections: DATABASE.MAX_CONNECTIONS,
+        idleTimeout: DATABASE.IDLE_TIMEOUT,
+        connectTimeout: DATABASE.CONNECT_TIMEOUT,
+      },
+    };
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : 'Unknown database error';
+    logger.error('Database health check failed:', errorMessage);
+
+    return { connected: false, error: errorMessage };
+  }
+}
+
+logger.info('Database pool configured', {
+  maxConnections: DATABASE.MAX_CONNECTIONS,
+  idleTimeout: DATABASE.IDLE_TIMEOUT,
+  connectTimeout: DATABASE.CONNECT_TIMEOUT,
+});
+
+export async function closeDatabaseConnection(): Promise<void> {
+  try {
+    await client.end();
+    logger.info('Database connection closed');
+  } catch (error) {
+    logger.error('Error closing database connection:', error);
+  }
+}

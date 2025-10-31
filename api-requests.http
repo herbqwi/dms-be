@@ -1,0 +1,119 @@
+### Authentication
+
+# Sign Up
+POST http://localhost:3000/api/auth/sign-up/email
+Content-Type: application/json
+Origin: http://localhost:3000
+
+{
+  "name": "John Doe",
+  "email": "john@example.com",
+  "password": "password123"
+}
+
+###
+
+# Sign In
+POST http://localhost:3000/api/auth/sign-in/email
+Content-Type: application/json
+Origin: http://localhost:3000
+
+{
+  "email": "john@example.com",
+  "password": "password123"
+}
+
+###
+
+# Get Session (check if logged in)
+GET http://localhost:3000/api/auth/get-session
+
+###
+
+# Sign Out
+POST http://localhost:3000/api/auth/sign-out
+Origin: http://localhost:3000
+
+###
+### Health Checks
+
+# Basic Health Check
+GET http://localhost:3000/api/v1/health
+
+###
+
+# Detailed Health Check
+GET http://localhost:3000/api/v1/health/detailed
+
+###
+### Clinics (Requires Authentication)
+
+# Create Clinic
+POST http://localhost:3000/api/v1/clinics
+Content-Type: application/json
+Origin: http://localhost:3000
+
+{
+  "name": "Main Clinic",
+  "description": "Primary healthcare facility",
+  "phone": "+1234567890",
+  "address": "123 Health Street, City",
+  "logo": "https://example.com/logo.png"
+}
+
+###
+
+# Get All Clinics
+GET http://localhost:3000/api/v1/clinics
+
+###
+
+# Get Clinic by ID (replace with actual UUID)
+GET http://localhost:3000/api/v1/clinics/550e8400-e29b-41d4-a716-446655440000
+
+###
+
+# Update Clinic (replace with actual UUID)
+PUT http://localhost:3000/api/v1/clinics/550e8400-e29b-41d4-a716-446655440000
+Content-Type: application/json
+Origin: http://localhost:3000
+
+{
+  "name": "Updated Clinic Name",
+  "description": "Updated description",
+  "phone": "+0987654321",
+  "address": "456 New Address"
+}
+
+###
+
+# Delete Clinic (replace with actual UUID)
+DELETE http://localhost:3000/api/v1/clinics/550e8400-e29b-41d4-a716-446655440000
+Origin: http://localhost:3000
+
+###
+
+# Switch Active Clinic (replace with actual UUID)
+POST http://localhost:3000/api/v1/clinics/switch
+Content-Type: application/json
+Origin: http://localhost:3000
+
+{
+  "clinicId": "550e8400-e29b-41d4-a716-446655440000"
+}
+
+###
+
+# Get Active Clinic
+GET http://localhost:3000/api/v1/clinics/active
+
+###
+### OpenAPI Documentation
+
+# Get OpenAPI Specification
+GET http://localhost:3000/api/v1/openapi.json
+
+###
+
+# Open Swagger UI (paste in browser)
+# http://localhost:3000/api/v1/docs
