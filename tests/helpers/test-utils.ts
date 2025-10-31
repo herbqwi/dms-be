@@ -1,5 +1,7 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 
+const TEST_BASE_URL = process.env.BETTER_AUTH_URL || 'http://localhost:3000';
+
 export const createTestRequest = (
   method: string,
   path: string,
@@ -9,7 +11,7 @@ export const createTestRequest = (
     query?: Record<string, string>;
   }
 ): Request => {
-  const url = new URL(path, 'http://localhost:3000');
+  const url = new URL(path, TEST_BASE_URL);
 
   if (options?.query) {
     Object.entries(options.query).forEach(([key, value]) => {

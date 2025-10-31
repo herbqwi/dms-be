@@ -1,11 +1,13 @@
 import { swaggerUI } from '@hono/swagger-ui';
 import { OpenAPIHono } from '@hono/zod-openapi';
 
+import { env } from '../../config/env';
 import type { Database } from '../../db';
 import { protectedFeatures, publicFeatures } from './registry';
 
 export const createV1Routes = (db: Database) => {
   const v1 = new OpenAPIHono();
+  const baseUrl = env.BETTER_AUTH_URL;
 
   v1.openAPIRegistry.registerComponent('securitySchemes', 'cookieAuth', {
     type: 'apiKey',
@@ -34,8 +36,8 @@ export const createV1Routes = (db: Database) => {
     },
     servers: [
       {
-        url: 'http://localhost:3000/api/v1',
-        description: 'Development server',
+        url: `${baseUrl}/api/v1`,
+        description: 'API server',
       },
     ],
     tags: [

@@ -1,9 +1,11 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 
 import { auth } from '../config/auth';
+import { env } from '../config/env';
 
 export const generateCombinedOpenAPISchema = async (v1Router: OpenAPIHono) => {
   const authSchema = await auth.api.generateOpenAPISchema();
+  const baseUrl = env.BETTER_AUTH_URL;
 
   const dmsSchema = v1Router.getOpenAPIDocument({
     openapi: '3.0.0',
@@ -14,8 +16,8 @@ export const generateCombinedOpenAPISchema = async (v1Router: OpenAPIHono) => {
     },
     servers: [
       {
-        url: 'http://localhost:3000/api/v1',
-        description: 'Development server',
+        url: `${baseUrl}/api/v1`,
+        description: 'API server',
       },
     ],
   });
@@ -30,8 +32,8 @@ export const generateCombinedOpenAPISchema = async (v1Router: OpenAPIHono) => {
     },
     servers: [
       {
-        url: 'http://localhost:3000',
-        description: 'Development server',
+        url: baseUrl,
+        description: 'API server',
       },
     ],
     paths: {
