@@ -33,8 +33,7 @@
     "docker:dev": "docker-compose up -d",
     "docker:prod": "docker-compose -f docker-compose.prod.yml up -d",
     "docker:down": "docker-compose down",
-    "docker:logs": "docker-compose logs -f",
-    "preinstall": "command -v bun >/dev/null 2>&1 || (echo 'Error: Bun is not installed. Visit https://bun.sh' && exit 1)"
+    "docker:logs": "docker-compose logs -f"
   },
   "dependencies": {
     "@aws-sdk/client-sesv2": "^3.922.0",
