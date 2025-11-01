@@ -47,39 +47,3 @@ export function createSuccessResponse<T>(
     timestamp: getCurrentUTC(),
   };
 }
-
-export function createErrorResponse(
-  message: string,
-  code: string,
-  status: number,
-  path: string,
-  details?: unknown,
-  stack?: string
-): ErrorResponse {
-  return {
-    success: false,
-    error: {
-      message,
-      code,
-      status,
-      details,
-      stack,
-    },
-    timestamp: getCurrentUTC(),
-    path,
-  };
-}
-
-export function createPaginationMeta(
-  page: number,
-  limit: number,
-  total: number,
-  totalPages: number
-): PaginationMeta {
-  return {
-    page,
-    limit,
-    total,
-    totalPages,
-  };
-}

@@ -21,6 +21,7 @@ app.use('*', secureHeaders());
 app.use('*', requestId());
 app.use('*', timing());
 app.use('*', requestLogger());
+
 if (env.NODE_ENV === 'production' && (!env.CORS_ORIGIN || env.CORS_ORIGIN === '*')) {
   logger.warn('⚠️  CORS is set to wildcard (*) in production - this is a security risk!');
 }
@@ -32,8 +33,12 @@ app.use(
     credentials: true,
   })
 );
+
 app.use('*', etag());
-app.use('*', prettyJSON());
+
+if (env.NODE_ENV === 'development') {
+  app.use('*', prettyJSON());
+}
 
 app.use(
   '/api/auth/*',
@@ -58,8 +63,7 @@ app.use('*', async (c, next) => {
     c.set('user', null);
     c.set('session', null);
     c.set('activeClinicId', null);
-    await next();
-    return;
+    return next();
   }
 
   c.set('user', session.user);
@@ -70,13 +74,9 @@ app.use('*', async (c, next) => {
   };
 
   const activeClinicId = sessionData.activeClinicId;
-  if (activeClinicId === null || activeClinicId === undefined || activeClinicId === '') {
-    c.set('activeClinicId', null);
-  } else {
-    c.set('activeClinicId', activeClinicId);
-  }
+  c.set('activeClinicId', activeClinicId || null);
 
-  await next();
+  return next();
 });
 
 app.on(['POST', 'GET'], '/api/auth/*', async (c) => {

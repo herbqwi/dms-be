@@ -1,10 +1,14 @@
-import { eq } from 'drizzle-orm';
+import { count, eq, or } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { clinic } from '../../../db/schema';
+import { clinic, clinicMember } from '../../../db/schema';
 import { serializeModel } from '../../../db/serializers';
-import { paginateArray, type PaginatedResponse } from '../../../lib';
 import { BadRequestException } from '../../../lib/exceptions';
+import {
+  calculateOffset,
+  createPaginatedResponse,
+  type PaginatedResponse,
+} from '../../../lib/pagination';
 import { checkClinicAccess, handleDuplicateError } from './clinics.helpers';
 import type { ClinicResponse, CreateClinicInput, UpdateClinicInput } from './clinics.schema';
 
@@ -40,23 +44,40 @@ export class ClinicsService {
     page = 1,
     limit = 50
   ): Promise<PaginatedResponse<ClinicResponse>> {
-    const ownedClinics = await this.db.query.clinic.findMany({
-      where: (clinics, { eq }) => eq(clinics.ownerId, userId),
-    });
+    const offset = calculateOffset(page, limit);
 
-    const memberClinics = await this.db.query.clinicMember.findMany({
-      where: (members, { eq }) => eq(members.userId, userId),
-      with: {
-        clinic: true,
-      },
-    });
+    const clinicsQuery = this.db
+      .select({
+        id: clinic.id,
+        name: clinic.name,
+        description: clinic.description,
+        phone: clinic.phone,
+        address: clinic.address,
+        logo: clinic.logo,
+        ownerId: clinic.ownerId,
+        createdAt: clinic.createdAt,
+        updatedAt: clinic.updatedAt,
+      })
+      .from(clinic)
+      .where(or(eq(clinic.ownerId, userId), eq(clinicMember.userId, userId)))
+      .leftJoin(clinicMember, eq(clinic.id, clinicMember.clinicId))
+      .groupBy(clinic.id)
+      .limit(limit)
+      .offset(offset);
 
-    const allClinics = [
-      ...ownedClinics.map((c) => serializeModel(c)),
-      ...memberClinics.map((m) => serializeModel(m.clinic)),
-    ];
+    const countQuery = this.db
+      .select({ count: count() })
+      .from(clinic)
+      .where(or(eq(clinic.ownerId, userId), eq(clinicMember.userId, userId)))
+      .leftJoin(clinicMember, eq(clinic.id, clinicMember.clinicId))
+      .groupBy(clinic.id);
 
-    return paginateArray(allClinics, page, limit);
+    const [clinics, totalResult] = await Promise.all([clinicsQuery, countQuery]);
+
+    const serialized = clinics.map((c) => serializeModel(c));
+    const total = totalResult.length;
+
+    return createPaginatedResponse(serialized, total, page, limit);
   }
 
   async getClinic(userId: string, clinicId: string) {

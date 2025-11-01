@@ -40,7 +40,12 @@ const envSchema = z.object({
       }
     ),
   BETTER_AUTH_URL: z.url().default('http://localhost:3000'),
-  RESEND_API_KEY: z.string().optional(),
+  AWS_SES_REGION: z.string().default('us-east-1'),
+  AWS_SES_ACCESS_KEY_ID: z.string().optional(),
+  AWS_SES_SECRET_ACCESS_KEY: z.string().optional(),
+  AWS_SES_FROM_EMAIL: z.string().optional(),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
 });
 
 const parseEnv = () => {

@@ -1,10 +1,14 @@
-import { eq } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { branch } from '../../../db/schema';
 import { serializeModel } from '../../../db/serializers';
-import { paginateArray, type PaginatedResponse } from '../../../lib';
 import { BadRequestException } from '../../../lib/exceptions';
+import {
+  calculateOffset,
+  createPaginatedResponse,
+  type PaginatedResponse,
+} from '../../../lib/pagination';
 import {
   checkBranchAccess,
   ensureClinicAccess,
@@ -59,13 +63,21 @@ export class BranchesService {
   ): Promise<PaginatedResponse<BranchResponse>> {
     await ensureClinicAccess(this.db, clinicId, userId);
 
-    const branches = await this.db.query.branch.findMany({
-      where: (branches, { eq }) => eq(branches.clinicId, clinicId),
-    });
+    const offset = calculateOffset(page, limit);
+
+    const [branches, totalResult] = await Promise.all([
+      this.db.query.branch.findMany({
+        where: (branches, { eq }) => eq(branches.clinicId, clinicId),
+        limit,
+        offset,
+      }),
+      this.db.select({ count: count() }).from(branch).where(eq(branch.clinicId, clinicId)),
+    ]);
 
     const serializedBranches = branches.map((b) => serializeModel(b));
+    const total = totalResult[0]?.count ?? 0;
 
-    return paginateArray(serializedBranches, page, limit);
+    return createPaginatedResponse(serializedBranches, total, page, limit);
   }
 
   async getBranch(userId: string, branchId: string): Promise<BranchResponse> {
