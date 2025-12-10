@@ -5,10 +5,12 @@ import { requestId } from 'hono/request-id';
 import { secureHeaders } from 'hono/secure-headers';
 import { timing } from 'hono/timing';
 import { rateLimiter } from 'hono-rate-limiter';
+import { swaggerUI } from '@hono/swagger-ui';
 import { OpenAPIHono } from '@hono/zod-openapi';
 
 import { createV1Routes } from './api/v1';
 import { auth } from './config/auth';
+import { RATE_LIMIT } from './config/constants';
 import { env } from './config/env';
 import { logger, requestLogger } from './config/logger';
 import { checkDatabaseHealth, closeDatabaseConnection, db } from './db';
@@ -43,8 +45,8 @@ if (env.NODE_ENV === 'development') {
 app.use(
   '/api/auth/*',
   rateLimiter({
-    windowMs: 15 * 60 * 1000,
-    limit: 100,
+    windowMs: RATE_LIMIT.WINDOW_MS,
+    limit: RATE_LIMIT.MAX_REQUESTS,
     standardHeaders: 'draft-7',
     keyGenerator: (c) => {
       const ip =
@@ -62,7 +64,7 @@ app.use('*', async (c, next) => {
   if (!session) {
     c.set('user', null);
     c.set('session', null);
-    c.set('activeClinicId', null);
+    c.set('activeOrganizationId', null);
     return next();
   }
 
@@ -70,11 +72,10 @@ app.use('*', async (c, next) => {
   c.set('session', session.session);
 
   const sessionData = session.session as typeof session.session & {
-    activeClinicId?: string | null | undefined;
+    activeOrganizationId?: string | null | undefined;
   };
 
-  const activeClinicId = sessionData.activeClinicId;
-  c.set('activeClinicId', activeClinicId || null);
+  c.set('activeOrganizationId', sessionData.activeOrganizationId || null);
 
   return next();
 });
@@ -90,6 +91,8 @@ app.get('/api/openapi.json', async (c) => {
   const combinedSchema = await generateCombinedOpenAPISchema(v1Router);
   return c.json(combinedSchema);
 });
+
+app.get('/api-docs', swaggerUI({ url: '/api/openapi.json' }));
 
 app.route('/api/v1', v1Router);
 

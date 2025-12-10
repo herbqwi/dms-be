@@ -40,16 +40,10 @@
     // Type Acquisition
     "types": ["bun-types"],
 
-    // Paths (for cleaner imports)
+    // Paths (for cleaner imports - optional)
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"],
-      "@routes/*": ["./src/routes/*"],
-      "@middlewares/*": ["./src/middlewares/*"],
-      "@services/*": ["./src/services/*"],
-      "@utils/*": ["./src/utils/*"],
-      "@types/*": ["./src/types/*"],
-      "@config/*": ["./src/config/*"]
+      "@/*": ["./src/*"]
     },
 
     // Advanced

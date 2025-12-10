@@ -4,7 +4,6 @@ import {
   calculateOffset,
   calculateTotalPages,
   createPaginatedResponse,
-  paginateArray,
 } from '../../src/lib/pagination';
 
 describe('Pagination Utilities', () => {
@@ -95,61 +94,6 @@ describe('Pagination Utilities', () => {
         hasNextPage: false,
         hasPrevPage: false,
       });
-    });
-  });
-
-  describe('paginateArray', () => {
-    const items = Array.from({ length: 55 }, (_, i) => i + 1);
-
-    it('should paginate array correctly for page 1', () => {
-      const result = paginateArray(items, 1, 10);
-
-      expect(result.data).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-      expect(result.meta).toMatchObject({
-        total: 55,
-        page: 1,
-        limit: 10,
-        totalPages: 6,
-        hasNextPage: true,
-        hasPrevPage: false,
-      });
-    });
-
-    it('should paginate array correctly for middle page', () => {
-      const result = paginateArray(items, 3, 10);
-
-      expect(result.data).toEqual([21, 22, 23, 24, 25, 26, 27, 28, 29, 30]);
-      expect(result.meta).toMatchObject({
-        page: 3,
-        hasNextPage: true,
-        hasPrevPage: true,
-      });
-    });
-
-    it('should paginate array correctly for last page', () => {
-      const result = paginateArray(items, 6, 10);
-
-      expect(result.data).toEqual([51, 52, 53, 54, 55]);
-      expect(result.meta).toMatchObject({
-        page: 6,
-        totalPages: 6,
-        hasNextPage: false,
-        hasPrevPage: true,
-      });
-    });
-
-    it('should handle page beyond total pages', () => {
-      const result = paginateArray(items, 10, 10);
-
-      expect(result.data).toEqual([]);
-      expect(result.meta.page).toBe(10);
-    });
-
-    it('should handle empty array', () => {
-      const result = paginateArray([], 1, 10);
-
-      expect(result.data).toEqual([]);
-      expect(result.meta.total).toBe(0);
     });
   });
 });

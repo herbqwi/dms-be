@@ -19,49 +19,47 @@ export const branchesRoutes = (db: Database) => {
   app.use('*', requireAuth);
 
   app.openapi(createBranchRoute, async (c) => {
-    const user = c.get('user');
-    const activeClinicId = c.get('activeClinicId');
+    const activeOrganizationId = c.get('activeOrganizationId');
     const input = c.req.valid('json');
 
-    const branch = await branchesService.createBranch(user!.id, activeClinicId!, input);
+    const branch = await branchesService.createBranch(activeOrganizationId, input);
 
     return c.json(branch, 201);
   });
 
   app.openapi(getBranchesRoute, async (c) => {
-    const user = c.get('user');
-    const activeClinicId = c.get('activeClinicId');
+    const activeOrganizationId = c.get('activeOrganizationId');
     const { page, limit } = c.req.valid('query');
 
-    const branches = await branchesService.getBranches(user!.id, activeClinicId!, page, limit);
+    const branches = await branchesService.getBranches(activeOrganizationId, page, limit);
 
     return c.json(branches, 200);
   });
 
   app.openapi(getBranchRoute, async (c) => {
-    const user = c.get('user');
+    const activeOrganizationId = c.get('activeOrganizationId');
     const { branchId } = c.req.valid('param');
 
-    const branch = await branchesService.getBranch(user!.id, branchId);
+    const branch = await branchesService.getBranch(activeOrganizationId, branchId);
 
     return c.json(branch, 200);
   });
 
   app.openapi(updateBranchRoute, async (c) => {
-    const user = c.get('user');
+    const activeOrganizationId = c.get('activeOrganizationId');
     const { branchId } = c.req.valid('param');
     const input = c.req.valid('json');
 
-    const branch = await branchesService.updateBranch(user!.id, branchId, input);
+    const branch = await branchesService.updateBranch(activeOrganizationId, branchId, input);
 
     return c.json(branch, 200);
   });
 
   app.openapi(deleteBranchRoute, async (c) => {
-    const user = c.get('user');
+    const activeOrganizationId = c.get('activeOrganizationId');
     const { branchId } = c.req.valid('param');
 
-    await branchesService.deleteBranch(user!.id, branchId);
+    await branchesService.deleteBranch(activeOrganizationId, branchId);
 
     return c.body(null, 204);
   });

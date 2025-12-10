@@ -1,12 +1,13 @@
 import type { Context, Next } from 'hono';
-import { HTTPException } from 'hono/http-exception';
+
+import { UnauthorizedException } from '../lib/exceptions';
 
 export const requireAuth = async (c: Context, next: Next) => {
   const user = c.get('user');
   const session = c.get('session');
 
   if (!user || !session) {
-    throw new HTTPException(401, { message: 'Unauthorized' });
+    throw new UnauthorizedException();
   }
 
   await next();

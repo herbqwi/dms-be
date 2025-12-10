@@ -1,7 +1,7 @@
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
-import { ERROR_MESSAGES } from '../config/constants';
+import { ERROR_CODES, ERROR_MESSAGES } from '../config/constants';
 import { logger } from '../config/logger';
 import type { ErrorResponse } from '../lib/error-schema';
 import {
@@ -11,6 +11,24 @@ import {
   NotFoundException,
 } from '../lib/exceptions';
 import { getCurrentUTC } from '../lib/timestamps';
+
+const STATUS_TO_ERROR_CODE: Record<number, string> = {
+  400: ERROR_CODES.BAD_REQUEST,
+  401: ERROR_CODES.UNAUTHORIZED,
+  403: ERROR_CODES.FORBIDDEN,
+  404: ERROR_CODES.NOT_FOUND,
+  405: ERROR_CODES.METHOD_NOT_ALLOWED,
+  409: ERROR_CODES.CONFLICT,
+  422: ERROR_CODES.UNPROCESSABLE_ENTITY,
+  429: ERROR_CODES.TOO_MANY_REQUESTS,
+  500: ERROR_CODES.INTERNAL_SERVER_ERROR,
+  502: ERROR_CODES.BAD_GATEWAY,
+  503: ERROR_CODES.SERVICE_UNAVAILABLE,
+};
+
+const getErrorCode = (status: number): string => {
+  return STATUS_TO_ERROR_CODE[status] || 'UNKNOWN_ERROR';
+};
 
 export const errorHandler = (err: Error | HTTPException, c: Context) => {
   if (err instanceof HTTPException) {
@@ -130,21 +148,3 @@ export const parseQueryInt = (
 
   return isNaN(parsed) || parsed < 1 ? defaultValue : parsed;
 };
-
-function getErrorCode(status: number): string {
-  const codes: Record<number, string> = {
-    400: 'BAD_REQUEST',
-    401: 'UNAUTHORIZED',
-    403: 'FORBIDDEN',
-    404: 'NOT_FOUND',
-    405: 'METHOD_NOT_ALLOWED',
-    409: 'CONFLICT',
-    422: 'UNPROCESSABLE_ENTITY',
-    429: 'TOO_MANY_REQUESTS',
-    500: 'INTERNAL_SERVER_ERROR',
-    502: 'BAD_GATEWAY',
-    503: 'SERVICE_UNAVAILABLE',
-  };
-
-  return codes[status] || 'UNKNOWN_ERROR';
-}

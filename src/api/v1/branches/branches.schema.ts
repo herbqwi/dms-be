@@ -1,54 +1,42 @@
 import { z } from 'zod';
 
-import { createPaginatedResponseSchema, timestampsSchema } from '../../../lib/schema-helpers';
+import { BRANCH, VALIDATION } from '../../../config/constants';
+import {
+  createPaginatedResponseSchema,
+  sanitizedString,
+  timestampsSchema,
+} from '../../../lib/schema-helpers';
 
-const sanitizeString = (str: string) => {
-  return str
-    .replace(/<[^>]*>/g, '')
-    .replace(/javascript:/gi, '')
-    .replace(/on\w+=/gi, '')
-    .trim();
-};
-
-const sanitizedString = (minLength?: number, maxLength?: number) => {
-  let schema = z.string();
-  if (minLength) schema = schema.min(minLength, `Must be at least ${minLength} characters`);
-  if (maxLength) schema = schema.max(maxLength, `Must be less than ${maxLength} characters`);
-  return schema.transform(sanitizeString);
-};
+const phoneSchema = z
+  .string()
+  .max(BRANCH.PHONE_MAX_LENGTH, `Phone must be less than ${BRANCH.PHONE_MAX_LENGTH} characters`)
+  .regex(/^[+\d\s()-]+$/, 'Invalid phone format')
+  .optional();
 
 export const createBranchSchema = z.object({
-  name: sanitizedString(2, 255),
-  code: sanitizedString(2, 50),
-  phone: z
-    .string()
-    .max(20, 'Phone must be less than 20 characters')
-    .regex(/^[+\d\s()-]+$/, 'Invalid phone format')
-    .optional(),
-  email: z.email('Invalid email format').max(255).optional(),
-  address: sanitizedString(undefined, 500).optional(),
-  city: sanitizedString(undefined, 100).optional(),
-  state: sanitizedString(undefined, 100).optional(),
-  postalCode: sanitizedString(undefined, 20).optional(),
-  country: sanitizedString(undefined, 100).optional(),
+  name: sanitizedString(BRANCH.NAME_MIN_LENGTH, BRANCH.NAME_MAX_LENGTH),
+  code: sanitizedString(BRANCH.CODE_MIN_LENGTH, BRANCH.CODE_MAX_LENGTH),
+  phone: phoneSchema,
+  email: z.email('Invalid email format').max(VALIDATION.USER.EMAIL_MAX_LENGTH).optional(),
+  address: sanitizedString(undefined, BRANCH.ADDRESS_MAX_LENGTH).optional(),
+  city: sanitizedString(undefined, BRANCH.CITY_MAX_LENGTH).optional(),
+  state: sanitizedString(undefined, BRANCH.STATE_MAX_LENGTH).optional(),
+  postalCode: sanitizedString(undefined, BRANCH.POSTAL_CODE_MAX_LENGTH).optional(),
+  country: sanitizedString(undefined, BRANCH.COUNTRY_MAX_LENGTH).optional(),
   isMain: z.boolean().optional(),
   isActive: z.boolean().optional(),
 });
 
 export const updateBranchSchema = z.object({
-  name: sanitizedString(2, 255).optional(),
-  code: sanitizedString(2, 50).optional(),
-  phone: z
-    .string()
-    .max(20, 'Phone must be less than 20 characters')
-    .regex(/^[+\d\s()-]+$/, 'Invalid phone format')
-    .optional(),
-  email: z.email('Invalid email format').max(255).optional(),
-  address: sanitizedString(undefined, 500).optional(),
-  city: sanitizedString(undefined, 100).optional(),
-  state: sanitizedString(undefined, 100).optional(),
-  postalCode: sanitizedString(undefined, 20).optional(),
-  country: sanitizedString(undefined, 100).optional(),
+  name: sanitizedString(BRANCH.NAME_MIN_LENGTH, BRANCH.NAME_MAX_LENGTH).optional(),
+  code: sanitizedString(BRANCH.CODE_MIN_LENGTH, BRANCH.CODE_MAX_LENGTH).optional(),
+  phone: phoneSchema,
+  email: z.email('Invalid email format').max(VALIDATION.USER.EMAIL_MAX_LENGTH).optional(),
+  address: sanitizedString(undefined, BRANCH.ADDRESS_MAX_LENGTH).optional(),
+  city: sanitizedString(undefined, BRANCH.CITY_MAX_LENGTH).optional(),
+  state: sanitizedString(undefined, BRANCH.STATE_MAX_LENGTH).optional(),
+  postalCode: sanitizedString(undefined, BRANCH.POSTAL_CODE_MAX_LENGTH).optional(),
+  country: sanitizedString(undefined, BRANCH.COUNTRY_MAX_LENGTH).optional(),
   isMain: z.boolean().optional(),
   isActive: z.boolean().optional(),
 });
@@ -66,7 +54,7 @@ export const branchResponseSchema = z.object({
   country: z.string().nullish(),
   isMain: z.boolean(),
   isActive: z.boolean(),
-  clinicId: z.uuid(),
+  organizationId: z.string(),
   ...timestampsSchema,
 });
 

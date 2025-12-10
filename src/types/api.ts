@@ -1,5 +1,8 @@
 import { getCurrentUTC } from '../lib/timestamps';
 
+export type { ErrorResponse } from '../lib/error-schema';
+export type { PaginatedResponse, PaginationMeta } from '../lib/pagination';
+
 export interface ApiResponse<T = unknown> {
   success: true;
   data: T;
@@ -12,26 +15,6 @@ export interface ApiResponse<T = unknown> {
     [key: string]: unknown;
   };
   timestamp?: string;
-}
-
-export interface ErrorResponse {
-  success: false;
-  error: {
-    message: string;
-    code: string;
-    status: number;
-    details?: unknown;
-    stack?: string;
-  };
-  timestamp: string;
-  path: string;
-}
-
-export interface PaginationMeta {
-  page: number;
-  limit: number;
-  total: number;
-  totalPages: number;
 }
 
 export function createSuccessResponse<T>(

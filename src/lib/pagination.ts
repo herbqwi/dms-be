@@ -1,5 +1,7 @@
 import { z } from '@hono/zod-openapi';
 
+import { PAGINATION } from '../config/constants';
+
 export interface PaginationParams {
   page: number;
   limit: number;
@@ -20,9 +22,7 @@ export interface PaginatedResponse<T> {
   meta: PaginationMeta;
 }
 
-export const DEFAULT_PAGE = 1;
-export const DEFAULT_LIMIT = 50;
-export const MAX_LIMIT = 100;
+export const { DEFAULT_PAGE, DEFAULT_LIMIT, MAX_LIMIT } = PAGINATION;
 
 export const basePaginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(DEFAULT_PAGE),
@@ -89,10 +89,4 @@ export const createPaginatedResponse = <T>(
       hasPrevPage: page > 1,
     },
   };
-};
-
-export const paginateArray = <T>(items: T[], page: number, limit: number): PaginatedResponse<T> => {
-  const offset = calculateOffset(page, limit);
-  const paginatedItems = items.slice(offset, offset + limit);
-  return createPaginatedResponse(paginatedItems, items.length, page, limit);
 };

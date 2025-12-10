@@ -36,6 +36,20 @@
       "when": 1761921676821,
       "tag": "0004_married_misty_knight",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1765389293106,
+      "tag": "0005_careless_dust",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1765392254096,
+      "tag": "0006_whole_nebula",
+      "breakpoints": true
     }
   ]
 }

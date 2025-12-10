@@ -1,60 +1,57 @@
+import { ERROR_MESSAGES } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { ConflictException, ForbiddenException, NotFoundException } from '../../../lib/exceptions';
-import { checkClinicAccess } from '../clinics/clinics.helpers';
 
 export const checkBranchAccess = async (
   db: Database,
   branchId: string,
-  userId: string,
-  requireOwner = false
+  activeOrganizationId: string | null
 ): Promise<void> => {
+  if (!activeOrganizationId) {
+    throw new ForbiddenException(ERROR_MESSAGES.NO_ACTIVE_ORGANIZATION);
+  }
+
   const existingBranch = await db.query.branch.findFirst({
     where: (branches, { eq }) => eq(branches.id, branchId),
   });
 
   if (!existingBranch) {
-    throw new NotFoundException('Branch not found');
+    throw new NotFoundException(ERROR_MESSAGES.BRANCH_NOT_FOUND);
   }
 
-  await checkClinicAccess(db, existingBranch.clinicId, userId, requireOwner);
+  if (existingBranch.organizationId !== activeOrganizationId) {
+    throw new ForbiddenException(ERROR_MESSAGES.BRANCH_ACCESS_DENIED);
+  }
 };
 
 export const handleBranchDuplicateError = (error: unknown): never => {
   if (error instanceof Error) {
     const errorJson = JSON.stringify(error, Object.getOwnPropertyNames(error));
     const isNameDuplicate =
-      errorJson.includes('branch_clinic_name_unique') ||
-      error.message.includes('branch_clinic_name_unique');
+      errorJson.includes('branch_organization_name_unique') ||
+      error.message.includes('branch_organization_name_unique');
     const isCodeDuplicate =
-      errorJson.includes('branch_clinic_code_unique') ||
-      error.message.includes('branch_clinic_code_unique');
+      errorJson.includes('branch_organization_code_unique') ||
+      error.message.includes('branch_organization_code_unique');
 
     if (isNameDuplicate) {
-      throw new ConflictException('A branch with this name already exists in this clinic');
+      throw new ConflictException(ERROR_MESSAGES.BRANCH_NAME_DUPLICATE);
     }
 
     if (isCodeDuplicate) {
-      throw new ConflictException('A branch with this code already exists in this clinic');
+      throw new ConflictException(ERROR_MESSAGES.BRANCH_CODE_DUPLICATE);
     }
 
     if (errorJson.includes('duplicate key') || errorJson.includes('23505')) {
-      throw new ConflictException('This branch already exists');
+      throw new ConflictException(ERROR_MESSAGES.DUPLICATE_RESOURCE);
     }
   }
   throw error;
 };
 
-export const ensureClinicAccess = async (
-  db: Database,
-  clinicId: string,
-  userId: string
-): Promise<void> => {
-  try {
-    await checkClinicAccess(db, clinicId, userId);
-  } catch (error) {
-    if (error instanceof NotFoundException) {
-      throw new ForbiddenException('You do not have access to this clinic');
-    }
-    throw error;
+export const ensureOrganizationAccess = (activeOrganizationId: string | null): string => {
+  if (!activeOrganizationId) {
+    throw new ForbiddenException(ERROR_MESSAGES.NO_ACTIVE_ORGANIZATION);
   }
+  return activeOrganizationId;
 };

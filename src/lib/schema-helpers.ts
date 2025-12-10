@@ -20,3 +20,27 @@ export const timestampsSchema = {
   createdAt: z.string(),
   updatedAt: z.string(),
 };
+
+const sanitizeString = (str: string): string => {
+  return str
+    .replace(/<[^>]*>/g, '')
+    .replace(/javascript:/gi, '')
+    .replace(/on\w+=/gi, '')
+    .trim();
+};
+
+export const sanitizedString = (minLength?: number, maxLength?: number) => {
+  let schema = z.string();
+  if (minLength) schema = schema.min(minLength, `Must be at least ${minLength} characters`);
+  if (maxLength) schema = schema.max(maxLength, `Must be less than ${maxLength} characters`);
+  return schema.transform(sanitizeString);
+};
+
+export const uuidParamSchema = z.object({
+  id: z.uuid(),
+});
+
+export const createUuidParamSchema = (paramName: string) =>
+  z.object({
+    [paramName]: z.uuid(),
+  });

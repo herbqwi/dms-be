@@ -1,12 +1,11 @@
 import { parseISO } from 'date-fns';
-import { toZonedTime } from 'date-fns-tz';
 
 export const toUTC = (date: Date): string => {
-  return toZonedTime(date, 'UTC').toISOString();
+  return date.toISOString();
 };
 
 export const getCurrentUTC = (): string => {
-  return toZonedTime(new Date(), 'UTC').toISOString();
+  return new Date().toISOString();
 };
 
 export const parseUTC = (dateString: string): Date => {

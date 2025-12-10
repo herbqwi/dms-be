@@ -1,6 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 
-import { errorResponseSchema } from '../../../lib/error-schema';
+import { authErrorResponses, commonErrorResponses } from '../../../lib/error-schema';
 import { paginationQuerySchema } from '../../../lib/pagination';
 import {
   branchListResponseSchema,
@@ -8,6 +8,10 @@ import {
   createBranchSchema,
   updateBranchSchema,
 } from './branches.schema';
+
+const branchIdParam = z.object({
+  branchId: z.uuid().openapi({ example: '123e4567-e89b-12d3-a456-426614174000' }),
+});
 
 export const createBranchRoute = createRoute({
   method: 'post',
@@ -32,38 +36,10 @@ export const createBranchRoute = createRoute({
         },
       },
     },
-    400: {
-      description: 'Bad request',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
-    401: {
-      description: 'Unauthorized',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
-    403: {
-      description: 'Forbidden',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
-    409: {
-      description: 'Conflict',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
+    400: commonErrorResponses[400],
+    401: commonErrorResponses[401],
+    403: commonErrorResponses[403],
+    409: commonErrorResponses[409],
   },
 });
 
@@ -84,22 +60,7 @@ export const getBranchesRoute = createRoute({
         },
       },
     },
-    401: {
-      description: 'Unauthorized',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
-    403: {
-      description: 'Forbidden',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
+    ...authErrorResponses,
   },
 });
 
@@ -109,9 +70,7 @@ export const getBranchRoute = createRoute({
   tags: ['Branches'],
   summary: 'Get a branch by ID',
   request: {
-    params: z.object({
-      branchId: z.uuid().openapi({ example: '123e4567-e89b-12d3-a456-426614174000' }),
-    }),
+    params: branchIdParam,
   },
   responses: {
     200: {
@@ -122,30 +81,9 @@ export const getBranchRoute = createRoute({
         },
       },
     },
-    401: {
-      description: 'Unauthorized',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
-    403: {
-      description: 'Forbidden',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
-    404: {
-      description: 'Not found',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
+    401: commonErrorResponses[401],
+    403: commonErrorResponses[403],
+    404: commonErrorResponses[404],
   },
 });
 
@@ -155,9 +93,7 @@ export const updateBranchRoute = createRoute({
   tags: ['Branches'],
   summary: 'Update a branch',
   request: {
-    params: z.object({
-      branchId: z.uuid().openapi({ example: '123e4567-e89b-12d3-a456-426614174000' }),
-    }),
+    params: branchIdParam,
     body: {
       content: {
         'application/json': {
@@ -175,46 +111,11 @@ export const updateBranchRoute = createRoute({
         },
       },
     },
-    400: {
-      description: 'Bad request',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
-    401: {
-      description: 'Unauthorized',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
-    403: {
-      description: 'Forbidden',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
-    404: {
-      description: 'Not found',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
-    409: {
-      description: 'Conflict',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
+    400: commonErrorResponses[400],
+    401: commonErrorResponses[401],
+    403: commonErrorResponses[403],
+    404: commonErrorResponses[404],
+    409: commonErrorResponses[409],
   },
 });
 
@@ -224,37 +125,14 @@ export const deleteBranchRoute = createRoute({
   tags: ['Branches'],
   summary: 'Delete a branch',
   request: {
-    params: z.object({
-      branchId: z.uuid().openapi({ example: '123e4567-e89b-12d3-a456-426614174000' }),
-    }),
+    params: branchIdParam,
   },
   responses: {
     204: {
       description: 'Branch deleted successfully',
     },
-    401: {
-      description: 'Unauthorized',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
-    403: {
-      description: 'Forbidden',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
-    404: {
-      description: 'Not found',
-      content: {
-        'application/json': {
-          schema: errorResponseSchema,
-        },
-      },
-    },
+    401: commonErrorResponses[401],
+    403: commonErrorResponses[403],
+    404: commonErrorResponses[404],
   },
 });

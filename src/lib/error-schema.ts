@@ -14,3 +14,34 @@ export const errorResponseSchema = z.object({
 });
 
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;
+
+const createErrorResponse = (description: string) => ({
+  description,
+  content: {
+    'application/json': {
+      schema: errorResponseSchema,
+    },
+  },
+});
+
+export const commonErrorResponses = {
+  400: createErrorResponse('Bad request'),
+  401: createErrorResponse('Unauthorized'),
+  403: createErrorResponse('Forbidden'),
+  404: createErrorResponse('Not found'),
+  409: createErrorResponse('Conflict'),
+  422: createErrorResponse('Unprocessable entity'),
+  500: createErrorResponse('Internal server error'),
+} as const;
+
+export const authErrorResponses = {
+  401: commonErrorResponses[401],
+  403: commonErrorResponses[403],
+} as const;
+
+export const crudErrorResponses = {
+  ...authErrorResponses,
+  400: commonErrorResponses[400],
+  404: commonErrorResponses[404],
+  409: commonErrorResponses[409],
+} as const;

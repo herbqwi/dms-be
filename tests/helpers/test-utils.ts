@@ -71,7 +71,7 @@ export const createMockUser = () => ({
   updatedAt: new Date(),
 });
 
-export const createMockSession = (userId: string) => ({
+export const createMockSession = (userId: string, activeOrganizationId: string | null = null) => ({
   id: crypto.randomUUID(),
   expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
   token: crypto.randomUUID(),
@@ -80,22 +80,19 @@ export const createMockSession = (userId: string) => ({
   ipAddress: '127.0.0.1',
   userAgent: 'test-agent',
   userId,
-  activeClinicId: null,
+  activeOrganizationId,
 });
 
-export const createMockClinic = (ownerId: string) => ({
+export const createMockOrganization = () => ({
   id: crypto.randomUUID(),
-  name: `Test Clinic ${Date.now()}`,
-  description: 'Test clinic description',
-  ownerId,
-  phone: '+1234567890',
-  address: '123 Test St',
+  name: `Test Organization ${Date.now()}`,
+  slug: `test-org-${Date.now()}`,
   logo: null,
+  metadata: null,
   createdAt: new Date(),
-  updatedAt: new Date(),
 });
 
-export const createMockBranch = (clinicId: string) => ({
+export const createMockBranch = (organizationId: string) => ({
   id: crypto.randomUUID(),
   name: `Test Branch ${Date.now()}`,
   code: `BR${Date.now()}`,
@@ -108,7 +105,7 @@ export const createMockBranch = (clinicId: string) => ({
   country: 'Test Country',
   isMain: false,
   isActive: true,
-  clinicId,
+  organizationId,
   createdAt: new Date(),
   updatedAt: new Date(),
 });

@@ -1,3 +1,4 @@
 export * from './auth.schema';
 export * from './branches.schema';
-export * from './clinics.schema';
+export * from './organization.schema';
+export * from './relations';

@@ -37,7 +37,12 @@ export class UnauthorizedException extends BaseHttpException {
 
 export class ForbiddenException extends BaseHttpException {
   constructor(message?: string, details?: unknown) {
-    super(HTTP_STATUS.FORBIDDEN, message || 'Access forbidden', ERROR_CODES.FORBIDDEN, details);
+    super(
+      HTTP_STATUS.FORBIDDEN,
+      message || ERROR_MESSAGES.ACCESS_FORBIDDEN,
+      ERROR_CODES.FORBIDDEN,
+      details
+    );
   }
 }
 
@@ -67,7 +72,7 @@ export class UnprocessableEntityException extends BaseHttpException {
   constructor(message?: string, details?: unknown) {
     super(
       HTTP_STATUS.UNPROCESSABLE_ENTITY,
-      message || 'Unprocessable entity',
+      message || ERROR_MESSAGES.UNPROCESSABLE_ENTITY,
       ERROR_CODES.UNPROCESSABLE_ENTITY,
       details
     );
@@ -78,7 +83,7 @@ export class TooManyRequestsException extends BaseHttpException {
   constructor(message?: string, details?: unknown) {
     super(
       HTTP_STATUS.TOO_MANY_REQUESTS,
-      message || 'Too many requests',
+      message || ERROR_MESSAGES.TOO_MANY_REQUESTS,
       ERROR_CODES.TOO_MANY_REQUESTS,
       details
     );
@@ -100,7 +105,7 @@ export class ServiceUnavailableException extends BaseHttpException {
   constructor(message?: string, details?: unknown) {
     super(
       HTTP_STATUS.SERVICE_UNAVAILABLE,
-      message || 'Service unavailable',
+      message || ERROR_MESSAGES.SERVICE_UNAVAILABLE,
       ERROR_CODES.SERVICE_UNAVAILABLE,
       details
     );

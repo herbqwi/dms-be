@@ -18,8 +18,6 @@ export const createTestDb = () => {
 
 export const cleanDatabase = async (db: ReturnType<typeof createTestDb>['db']) => {
   await db.delete(schema.branch);
-  await db.delete(schema.clinicMember);
-  await db.delete(schema.clinic);
   await db.delete(schema.session);
   await db.delete(schema.account);
   await db.delete(schema.verification);

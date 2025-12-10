@@ -1,10 +1,11 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { openAPI } from 'better-auth/plugins';
+import { openAPI, organization } from 'better-auth/plugins';
 
 import { db } from '../db';
+import { ORGANIZATION } from './constants';
 import { sendEmail } from './email';
-import { getVerificationEmailTemplate } from './email-templates';
+import { getOrganizationInviteTemplate, getVerificationEmailTemplate } from './email-templates';
 import { env } from './env';
 
 const isGoogleOAuthEnabled = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
@@ -37,7 +38,30 @@ export const auth = betterAuth({
   secret: env.BETTER_AUTH_SECRET,
   baseURL: env.BETTER_AUTH_URL,
   trustedOrigins: [env.CORS_ORIGIN],
-  plugins: [openAPI()],
+  plugins: [
+    openAPI(),
+    organization({
+      allowUserToCreateOrganization: true,
+      organizationLimit: ORGANIZATION.MAX_PER_USER,
+      creatorRole: 'owner',
+      membershipLimit: ORGANIZATION.MAX_MEMBERS,
+      invitationExpiresIn: ORGANIZATION.INVITATION_EXPIRES_IN,
+      requireEmailVerificationOnInvitation: true,
+      async sendInvitationEmail(data) {
+        const inviteUrl = `${env.BETTER_AUTH_URL}/accept-invitation/${data.id}`;
+        const emailTemplate = getOrganizationInviteTemplate(
+          data.inviter.user.name || data.inviter.user.email,
+          data.organization.name,
+          inviteUrl
+        );
+        await sendEmail(
+          data.email,
+          `You've been invited to join ${data.organization.name} - DMS`,
+          emailTemplate
+        );
+      },
+    }),
+  ],
 });
 
 export type AuthSession = typeof auth.$Infer.Session;
