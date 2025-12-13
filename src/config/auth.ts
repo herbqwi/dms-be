@@ -20,7 +20,11 @@ export const auth = betterAuth({
   },
   emailVerification: {
     sendVerificationEmail: async ({ user, url }) => {
-      const emailTemplate = getVerificationEmailTemplate(user.name || user.email, url);
+      const emailTemplate = getVerificationEmailTemplate(
+        user.name || user.email,
+        url,
+        user.image || undefined
+      );
       await sendEmail(user.email, 'Verify Your Email - Naab App', emailTemplate);
     },
   },

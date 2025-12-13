@@ -1,4 +1,8 @@
-export const getVerificationEmailTemplate = (userName: string, verificationUrl: string): string => {
+export const getVerificationEmailTemplate = (
+  userName: string,
+  verificationUrl: string,
+  userImage?: string
+): string => {
   return `
     <!DOCTYPE html>
     <html lang="en">
@@ -14,13 +18,7 @@ export const getVerificationEmailTemplate = (userName: string, verificationUrl: 
               <table role="presentation" style="max-width: 600px; width: 100%; border-collapse: collapse; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);">
                 <tr>
                   <td style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 48px 40px; text-align: center;">
-                    <div style="width: 80px; height: 80px; background: rgba(255, 255, 255, 0.2); border-radius: 50%; margin: 0 auto 20px; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(10px);">
-                      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M12 2L2 7L12 12L22 7L12 2Z" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                        <path d="M2 17L12 22L22 17" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                        <path d="M2 12L12 17L22 12" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                      </svg>
-                    </div>
+                    ${userImage ? `<table role="presentation" style="margin: 0 auto 20px;"><tr><td><img src="${userImage}" alt="${userName}" style="width: 80px; height: 80px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.3); display: block;" /></td></tr></table>` : `<table role="presentation" style="width: 80px; height: 80px; margin: 0 auto 20px; background: rgba(255, 255, 255, 0.3); border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2);"><tr><td style="text-align: center; vertical-align: middle; height: 80px;"><span style="font-size: 32px; color: #ffffff; font-weight: 700; line-height: 80px;">${userName.charAt(0).toUpperCase()}</span></td></tr></table>`}
                     <h1 style="margin: 0; font-size: 32px; color: #ffffff; font-weight: 700; letter-spacing: -0.5px;">
                       Welcome to Naab App
                     </h1>
