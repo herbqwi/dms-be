@@ -1,0 +1,110 @@
+import { z } from 'zod';
+
+import {
+  createPaginatedResponseSchema,
+  sanitizedString,
+  timestampsSchema,
+} from '../../../lib/schema-helpers';
+
+const INVOICE = {
+  NOTES_MAX_LENGTH: 2000,
+} as const;
+
+const PAYMENT = {
+  REFERENCE_MAX_LENGTH: 255,
+  NOTES_MAX_LENGTH: 1000,
+} as const;
+
+export const invoiceStatusSchema = z.enum([
+  'draft',
+  'pending',
+  'partial',
+  'paid',
+  'overdue',
+  'cancelled',
+]);
+export const paymentMethodSchema = z.string();
+
+export const createInvoiceSchema = z.object({
+  patientId: z.uuid(),
+  treatmentPlanId: z.uuid().optional().nullable(),
+  title: sanitizedString(1, 255),
+  totalAmount: z.number().int().min(0),
+  dueDate: z.iso.datetime().optional().nullable(),
+  notes: sanitizedString(undefined, INVOICE.NOTES_MAX_LENGTH).optional().nullable(),
+});
+
+export const updateInvoiceSchema = z.object({
+  title: sanitizedString(1, 255).optional(),
+  totalAmount: z.number().int().min(0).optional(),
+  dueDate: z.iso.datetime().optional().nullable(),
+  status: invoiceStatusSchema.optional(),
+  notes: sanitizedString(undefined, INVOICE.NOTES_MAX_LENGTH).optional().nullable(),
+});
+
+export const createPaymentSchema = z.object({
+  amount: z.number().int().min(1),
+  paymentMethod: paymentMethodSchema,
+  reference: sanitizedString(undefined, PAYMENT.REFERENCE_MAX_LENGTH).optional().nullable(),
+  receivedAt: z.iso.datetime().optional(),
+  notes: sanitizedString(undefined, PAYMENT.NOTES_MAX_LENGTH).optional().nullable(),
+});
+
+export const paymentResponseSchema = z.object({
+  id: z.uuid(),
+  invoiceId: z.uuid(),
+  amount: z.number().int(),
+  paymentMethod: paymentMethodSchema,
+  reference: z.string().nullish(),
+  receivedAt: z.string(),
+  notes: z.string().nullish(),
+  ...timestampsSchema,
+});
+
+export const invoiceResponseSchema = z.object({
+  id: z.uuid(),
+  invoiceNumber: z.string(),
+  patientId: z.uuid(),
+  treatmentPlanId: z.uuid().nullish(),
+  organizationId: z.string(),
+  title: z.string(),
+  totalAmount: z.number().int(),
+  paidAmount: z.number().int(),
+  status: invoiceStatusSchema,
+  dueDate: z.string().nullish(),
+  notes: z.string().nullish(),
+  balance: z.number().int(),
+  patient: z
+    .object({
+      id: z.uuid(),
+      firstName: z.string(),
+      lastName: z.string(),
+    })
+    .optional(),
+  treatmentPlan: z
+    .object({
+      id: z.uuid(),
+      title: z.string(),
+    })
+    .nullish(),
+  payments: z.array(paymentResponseSchema).optional(),
+  ...timestampsSchema,
+});
+
+export const invoiceListResponseSchema = createPaginatedResponseSchema(
+  invoiceResponseSchema.omit({ payments: true })
+);
+
+export const invoiceQuerySchema = z.object({
+  patientId: z.uuid().optional(),
+  treatmentPlanId: z.uuid().optional(),
+  status: invoiceStatusSchema.optional(),
+});
+
+export type InvoiceStatus = z.infer<typeof invoiceStatusSchema>;
+export type PaymentMethod = z.infer<typeof paymentMethodSchema>;
+export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
+export type UpdateInvoiceInput = z.infer<typeof updateInvoiceSchema>;
+export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
+export type InvoiceResponse = z.infer<typeof invoiceResponseSchema>;
+export type PaymentResponse = z.infer<typeof paymentResponseSchema>;

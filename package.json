@@ -1,7 +1,7 @@
 {
-  "name": "dms",
+  "name": "naab-app",
   "version": "1.0.0",
-  "description": "Dental Management System - Modern clinic management platform",
+  "description": "Naab App - Modern dental clinic management platform",
   "author": "Your Name",
   "license": "MIT",
   "private": true,
@@ -29,7 +29,7 @@
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "prepare": "husky",
-    "docker:build": "docker build -t dms:latest .",
+    "docker:build": "docker build -t naab-app:latest .",
     "docker:dev": "docker-compose up -d",
     "docker:prod": "docker-compose -f docker-compose.prod.yml up -d",
     "docker:down": "docker-compose down",

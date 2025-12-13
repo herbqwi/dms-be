@@ -1,0 +1,73 @@
+import { index, integer, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+
+import { timestamps } from './helpers';
+import { organization } from './organization.schema';
+
+export const treatmentPlanStatusEnum = pgEnum('treatment_plan_status', [
+  'pending',
+  'in_progress',
+  'completed',
+  'cancelled',
+]);
+
+export const procedureStatusEnum = pgEnum('procedure_status', [
+  'pending',
+  'in_progress',
+  'completed',
+  'cancelled',
+]);
+
+export const treatmentPlan = pgTable(
+  'treatment_plan',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    patientId: uuid('patient_id').notNull(),
+    dentistId: uuid('dentist_id').notNull(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    description: text('description'),
+    toothNumber: text('tooth_number'),
+    status: treatmentPlanStatusEnum('status').notNull().default('pending'),
+    estimatedCost: integer('estimated_cost').notNull().default(0),
+    notes: text('notes'),
+    ...timestamps,
+  },
+  (table) => [
+    index('treatment_plan_organization_idx').on(table.organizationId),
+    index('treatment_plan_patient_idx').on(table.patientId),
+    index('treatment_plan_dentist_idx').on(table.dentistId),
+    index('treatment_plan_status_idx').on(table.status),
+  ]
+);
+
+export const treatmentProcedure = pgTable(
+  'treatment_procedure',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    treatmentPlanId: uuid('treatment_plan_id')
+      .notNull()
+      .references(() => treatmentPlan.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description'),
+    toothNumber: text('tooth_number'),
+    status: procedureStatusEnum('status').notNull().default('pending'),
+    stepOrder: integer('step_order').notNull().default(1),
+    cost: integer('cost').notNull().default(0),
+    notes: text('notes'),
+    ...timestamps,
+  },
+  (table) => [
+    index('treatment_procedure_plan_idx').on(table.treatmentPlanId),
+    index('treatment_procedure_status_idx').on(table.status),
+  ]
+);
+
+export type TreatmentPlan = typeof treatmentPlan.$inferSelect;
+export type NewTreatmentPlan = typeof treatmentPlan.$inferInsert;
+export type TreatmentPlanStatus = (typeof treatmentPlanStatusEnum.enumValues)[number];
+
+export type TreatmentProcedure = typeof treatmentProcedure.$inferSelect;
+export type NewTreatmentProcedure = typeof treatmentProcedure.$inferInsert;
+export type ProcedureStatus = (typeof procedureStatusEnum.enumValues)[number];

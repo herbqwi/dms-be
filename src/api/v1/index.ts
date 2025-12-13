@@ -29,10 +29,10 @@ export const createV1Routes = (db: Database) => {
   v1.doc('/openapi.json', {
     openapi: '3.0.0',
     info: {
-      title: 'DMS API (Business Endpoints Only)',
+      title: 'Naab App API (Business Endpoints Only)',
       version: '1.0.0',
       description:
-        'Dental Management System API - Business endpoints only. For complete API with auth, use /api/openapi.json',
+        'Naab App API - Business endpoints only. For complete API with auth, use /api/openapi.json',
     },
     servers: [
       {

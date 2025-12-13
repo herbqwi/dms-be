@@ -1,0 +1,140 @@
+import { z } from 'zod';
+
+import {
+  createPaginatedResponseSchema,
+  sanitizedString,
+  timestampsSchema,
+} from '../../../lib/schema-helpers';
+
+const TREATMENT_PLAN = {
+  TITLE_MIN_LENGTH: 2,
+  TITLE_MAX_LENGTH: 255,
+  DESCRIPTION_MAX_LENGTH: 2000,
+  TOOTH_NUMBER_MAX_LENGTH: 20,
+  NOTES_MAX_LENGTH: 2000,
+} as const;
+
+const PROCEDURE = {
+  NAME_MIN_LENGTH: 2,
+  NAME_MAX_LENGTH: 255,
+  DESCRIPTION_MAX_LENGTH: 1000,
+  TOOTH_NUMBER_MAX_LENGTH: 20,
+  NOTES_MAX_LENGTH: 1000,
+} as const;
+
+export const treatmentPlanStatusSchema = z.enum([
+  'pending',
+  'in_progress',
+  'completed',
+  'cancelled',
+]);
+export const procedureStatusSchema = z.enum(['pending', 'in_progress', 'completed', 'cancelled']);
+
+export const createProcedureSchema = z.object({
+  name: sanitizedString(PROCEDURE.NAME_MIN_LENGTH, PROCEDURE.NAME_MAX_LENGTH),
+  description: sanitizedString(undefined, PROCEDURE.DESCRIPTION_MAX_LENGTH).optional().nullable(),
+  toothNumber: sanitizedString(undefined, PROCEDURE.TOOTH_NUMBER_MAX_LENGTH).optional().nullable(),
+  status: procedureStatusSchema.optional(),
+  stepOrder: z.number().int().min(1).optional(),
+  cost: z.number().int().min(0).optional(),
+  notes: sanitizedString(undefined, PROCEDURE.NOTES_MAX_LENGTH).optional().nullable(),
+});
+
+export const updateProcedureSchema = createProcedureSchema.partial();
+
+export const createTreatmentPlanSchema = z.object({
+  patientId: z.uuid(),
+  dentistId: z.uuid(),
+  title: sanitizedString(TREATMENT_PLAN.TITLE_MIN_LENGTH, TREATMENT_PLAN.TITLE_MAX_LENGTH),
+  description: sanitizedString(undefined, TREATMENT_PLAN.DESCRIPTION_MAX_LENGTH)
+    .optional()
+    .nullable(),
+  toothNumber: sanitizedString(undefined, TREATMENT_PLAN.TOOTH_NUMBER_MAX_LENGTH)
+    .optional()
+    .nullable(),
+  status: treatmentPlanStatusSchema.optional(),
+  estimatedCost: z.number().int().min(0).optional(),
+  notes: sanitizedString(undefined, TREATMENT_PLAN.NOTES_MAX_LENGTH).optional().nullable(),
+  procedures: z.array(createProcedureSchema).optional(),
+});
+
+export const updateTreatmentPlanSchema = z.object({
+  dentistId: z.uuid().optional(),
+  title: sanitizedString(
+    TREATMENT_PLAN.TITLE_MIN_LENGTH,
+    TREATMENT_PLAN.TITLE_MAX_LENGTH
+  ).optional(),
+  description: sanitizedString(undefined, TREATMENT_PLAN.DESCRIPTION_MAX_LENGTH)
+    .optional()
+    .nullable(),
+  toothNumber: sanitizedString(undefined, TREATMENT_PLAN.TOOTH_NUMBER_MAX_LENGTH)
+    .optional()
+    .nullable(),
+  status: treatmentPlanStatusSchema.optional(),
+  estimatedCost: z.number().int().min(0).optional(),
+  notes: sanitizedString(undefined, TREATMENT_PLAN.NOTES_MAX_LENGTH).optional().nullable(),
+});
+
+export const procedureResponseSchema = z.object({
+  id: z.uuid(),
+  treatmentPlanId: z.uuid(),
+  name: z.string(),
+  description: z.string().nullish(),
+  toothNumber: z.string().nullish(),
+  status: procedureStatusSchema,
+  stepOrder: z.number().int(),
+  cost: z.number().int(),
+  notes: z.string().nullish(),
+  ...timestampsSchema,
+});
+
+export const treatmentPlanResponseSchema = z.object({
+  id: z.uuid(),
+  patientId: z.uuid(),
+  dentistId: z.uuid(),
+  organizationId: z.string(),
+  title: z.string(),
+  description: z.string().nullish(),
+  toothNumber: z.string().nullish(),
+  status: treatmentPlanStatusSchema,
+  estimatedCost: z.number().int(),
+  totalPaid: z.number().int(),
+  notes: z.string().nullish(),
+  procedures: z.array(procedureResponseSchema).optional(),
+  patient: z
+    .object({
+      id: z.uuid(),
+      firstName: z.string(),
+      lastName: z.string(),
+    })
+    .optional(),
+  dentist: z
+    .object({
+      id: z.uuid(),
+      user: z.object({
+        id: z.string(),
+        name: z.string(),
+      }),
+    })
+    .optional(),
+  ...timestampsSchema,
+});
+
+export const treatmentPlanListResponseSchema = createPaginatedResponseSchema(
+  treatmentPlanResponseSchema.omit({ procedures: true })
+);
+
+export const treatmentPlanQuerySchema = z.object({
+  patientId: z.uuid().optional(),
+  dentistId: z.uuid().optional(),
+  status: treatmentPlanStatusSchema.optional(),
+});
+
+export type TreatmentPlanStatus = z.infer<typeof treatmentPlanStatusSchema>;
+export type ProcedureStatus = z.infer<typeof procedureStatusSchema>;
+export type CreateProcedureInput = z.infer<typeof createProcedureSchema>;
+export type UpdateProcedureInput = z.infer<typeof updateProcedureSchema>;
+export type CreateTreatmentPlanInput = z.infer<typeof createTreatmentPlanSchema>;
+export type UpdateTreatmentPlanInput = z.infer<typeof updateTreatmentPlanSchema>;
+export type ProcedureResponse = z.infer<typeof procedureResponseSchema>;
+export type TreatmentPlanResponse = z.infer<typeof treatmentPlanResponseSchema>;

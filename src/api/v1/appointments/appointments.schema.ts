@@ -1,0 +1,117 @@
+import { z } from 'zod';
+
+import {
+  createPaginatedResponseSchema,
+  sanitizedString,
+  timestampsSchema,
+} from '../../../lib/schema-helpers';
+
+const APPOINTMENT = {
+  NOTES_MAX_LENGTH: 2000,
+  CANCELLATION_REASON_MAX_LENGTH: 500,
+} as const;
+
+export const appointmentStatusSchema = z.enum([
+  'scheduled',
+  'confirmed',
+  'in_progress',
+  'completed',
+  'cancelled',
+  'no_show',
+]);
+
+export const createAppointmentSchema = z
+  .object({
+    patientId: z.uuid(),
+    dentistId: z.uuid(),
+    branchId: z.uuid().optional().nullable(),
+    treatmentPlanId: z.uuid().optional().nullable(),
+    startTime: z.coerce.date(),
+    endTime: z.coerce.date(),
+    status: appointmentStatusSchema.optional(),
+    notes: sanitizedString(undefined, APPOINTMENT.NOTES_MAX_LENGTH).optional().nullable(),
+  })
+  .refine((data) => data.endTime > data.startTime, {
+    message: 'End time must be after start time',
+    path: ['endTime'],
+  });
+
+export const updateAppointmentSchema = z
+  .object({
+    dentistId: z.uuid().optional(),
+    branchId: z.uuid().optional().nullable(),
+    treatmentPlanId: z.uuid().optional().nullable(),
+    startTime: z.coerce.date().optional(),
+    endTime: z.coerce.date().optional(),
+    status: appointmentStatusSchema.optional(),
+    notes: sanitizedString(undefined, APPOINTMENT.NOTES_MAX_LENGTH).optional().nullable(),
+    cancellationReason: sanitizedString(undefined, APPOINTMENT.CANCELLATION_REASON_MAX_LENGTH)
+      .optional()
+      .nullable(),
+  })
+  .refine(
+    (data) => {
+      if (data.startTime && data.endTime) {
+        return data.endTime > data.startTime;
+      }
+      return true;
+    },
+    {
+      message: 'End time must be after start time',
+      path: ['endTime'],
+    }
+  );
+
+export const appointmentResponseSchema = z.object({
+  id: z.uuid(),
+  patientId: z.uuid(),
+  dentistId: z.uuid(),
+  branchId: z.uuid().nullish(),
+  treatmentPlanId: z.uuid().nullish(),
+  organizationId: z.string(),
+  startTime: z.string(),
+  endTime: z.string(),
+  status: appointmentStatusSchema,
+  notes: z.string().nullish(),
+  cancellationReason: z.string().nullish(),
+  patient: z
+    .object({
+      id: z.uuid(),
+      firstName: z.string(),
+      lastName: z.string(),
+      photoUrl: z.string().nullish(),
+    })
+    .optional(),
+  dentist: z
+    .object({
+      id: z.uuid(),
+      userId: z.string(),
+      specialization: z.string().nullish(),
+      user: z.object({
+        id: z.string(),
+        name: z.string(),
+        image: z.string().nullish(),
+      }),
+    })
+    .optional(),
+  ...timestampsSchema,
+});
+
+export const appointmentListResponseSchema =
+  createPaginatedResponseSchema(appointmentResponseSchema);
+
+export const appointmentQuerySchema = z.object({
+  patientId: z.uuid().optional(),
+  dentistId: z.uuid().optional(),
+  branchId: z.uuid().optional(),
+  status: appointmentStatusSchema.optional(),
+  startDate: z.coerce.date().optional(),
+  endDate: z.coerce.date().optional(),
+  upcoming: z.coerce.boolean().optional(),
+  past: z.coerce.boolean().optional(),
+});
+
+export type AppointmentStatus = z.infer<typeof appointmentStatusSchema>;
+export type CreateAppointmentInput = z.infer<typeof createAppointmentSchema>;
+export type UpdateAppointmentInput = z.infer<typeof updateAppointmentSchema>;
+export type AppointmentResponse = z.infer<typeof appointmentResponseSchema>;

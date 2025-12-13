@@ -1,13 +1,19 @@
 import { relations } from 'drizzle-orm';
 
+import { appointment } from './appointments.schema';
 import { account, session, user } from './auth.schema';
 import { branch } from './branches.schema';
+import { dentist } from './dentists.schema';
+import { invoice, payment } from './invoices.schema';
 import { invitation, member, organization } from './organization.schema';
+import { patient } from './patients.schema';
+import { treatmentPlan, treatmentProcedure } from './treatment-plans.schema';
 
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),
   accounts: many(account),
   members: many(member),
+  dentistProfiles: many(dentist),
 }));
 
 export const sessionRelations = relations(session, ({ one }) => ({
@@ -28,6 +34,11 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   members: many(member),
   invitations: many(invitation),
   branches: many(branch),
+  patients: many(patient),
+  dentists: many(dentist),
+  appointments: many(appointment),
+  treatmentPlans: many(treatmentPlan),
+  invoices: many(invoice),
 }));
 
 export const memberRelations = relations(member, ({ one }) => ({
@@ -52,9 +63,109 @@ export const invitationRelations = relations(invitation, ({ one }) => ({
   }),
 }));
 
-export const branchRelations = relations(branch, ({ one }) => ({
+export const branchRelations = relations(branch, ({ one, many }) => ({
   organization: one(organization, {
     fields: [branch.organizationId],
     references: [organization.id],
+  }),
+  appointments: many(appointment),
+}));
+
+export const patientRelations = relations(patient, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [patient.organizationId],
+    references: [organization.id],
+  }),
+  primaryDentist: one(dentist, {
+    fields: [patient.primaryDentistId],
+    references: [dentist.id],
+  }),
+  appointments: many(appointment),
+  treatmentPlans: many(treatmentPlan),
+  invoices: many(invoice),
+}));
+
+export const dentistRelations = relations(dentist, ({ one, many }) => ({
+  user: one(user, {
+    fields: [dentist.userId],
+    references: [user.id],
+  }),
+  organization: one(organization, {
+    fields: [dentist.organizationId],
+    references: [organization.id],
+  }),
+  appointments: many(appointment),
+  treatmentPlans: many(treatmentPlan),
+  primaryPatients: many(patient),
+}));
+
+export const appointmentRelations = relations(appointment, ({ one }) => ({
+  organization: one(organization, {
+    fields: [appointment.organizationId],
+    references: [organization.id],
+  }),
+  patient: one(patient, {
+    fields: [appointment.patientId],
+    references: [patient.id],
+  }),
+  dentist: one(dentist, {
+    fields: [appointment.dentistId],
+    references: [dentist.id],
+  }),
+  branch: one(branch, {
+    fields: [appointment.branchId],
+    references: [branch.id],
+  }),
+  treatmentPlan: one(treatmentPlan, {
+    fields: [appointment.treatmentPlanId],
+    references: [treatmentPlan.id],
+  }),
+}));
+
+export const treatmentPlanRelations = relations(treatmentPlan, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [treatmentPlan.organizationId],
+    references: [organization.id],
+  }),
+  patient: one(patient, {
+    fields: [treatmentPlan.patientId],
+    references: [patient.id],
+  }),
+  dentist: one(dentist, {
+    fields: [treatmentPlan.dentistId],
+    references: [dentist.id],
+  }),
+  procedures: many(treatmentProcedure),
+  invoices: many(invoice),
+  appointments: many(appointment),
+}));
+
+export const treatmentProcedureRelations = relations(treatmentProcedure, ({ one }) => ({
+  treatmentPlan: one(treatmentPlan, {
+    fields: [treatmentProcedure.treatmentPlanId],
+    references: [treatmentPlan.id],
+  }),
+}));
+
+export const invoiceRelations = relations(invoice, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [invoice.organizationId],
+    references: [organization.id],
+  }),
+  patient: one(patient, {
+    fields: [invoice.patientId],
+    references: [patient.id],
+  }),
+  treatmentPlan: one(treatmentPlan, {
+    fields: [invoice.treatmentPlanId],
+    references: [treatmentPlan.id],
+  }),
+  payments: many(payment),
+}));
+
+export const paymentRelations = relations(payment, ({ one }) => ({
+  invoice: one(invoice, {
+    fields: [payment.invoiceId],
+    references: [invoice.id],
   }),
 }));

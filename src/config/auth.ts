@@ -17,15 +17,11 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: true,
-    sendVerificationEmail: async ({
-      user,
-      url,
-    }: {
-      user: { id: string; email: string; name?: string };
-      url: string;
-    }) => {
+  },
+  emailVerification: {
+    sendVerificationEmail: async ({ user, url }) => {
       const emailTemplate = getVerificationEmailTemplate(user.name || user.email, url);
-      await sendEmail(user.email, 'Verify Your Email - DMS', emailTemplate);
+      await sendEmail(user.email, 'Verify Your Email - Naab App', emailTemplate);
     },
   },
   socialProviders: {
@@ -56,7 +52,7 @@ export const auth = betterAuth({
         );
         await sendEmail(
           data.email,
-          `You've been invited to join ${data.organization.name} - DMS`,
+          `You've been invited to join ${data.organization.name} - Naab App`,
           emailTemplate
         );
       },

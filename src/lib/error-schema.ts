@@ -15,6 +15,14 @@ export const errorResponseSchema = z.object({
 
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;
 
+export const badRequestErrorSchema = errorResponseSchema;
+export const unauthorizedErrorSchema = errorResponseSchema;
+export const forbiddenErrorSchema = errorResponseSchema;
+export const notFoundErrorSchema = errorResponseSchema;
+export const conflictErrorSchema = errorResponseSchema;
+export const unprocessableEntityErrorSchema = errorResponseSchema;
+export const internalServerErrorSchema = errorResponseSchema;
+
 const createErrorResponse = (description: string) => ({
   description,
   content: {
