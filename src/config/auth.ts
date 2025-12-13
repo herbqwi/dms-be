@@ -52,7 +52,8 @@ export const auth = betterAuth({
         const emailTemplate = getOrganizationInviteTemplate(
           data.inviter.user.name || data.inviter.user.email,
           data.organization.name,
-          inviteUrl
+          inviteUrl,
+          data.inviter.user.image || undefined
         );
         await sendEmail(
           data.email,
