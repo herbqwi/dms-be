@@ -12,6 +12,7 @@ import { toUTC } from '../../../lib/timestamps';
 import { checkDentistAccess, ensureOrganizationAccess } from './dentists.helpers';
 import type {
   CreateDentistInput,
+  DentistQueryFilters,
   DentistResponse,
   DentistScheduleResponse,
   DentistSummary,
@@ -46,16 +47,15 @@ export class DentistsService {
     activeOrganizationId: string | null,
     page: number,
     limit: number,
-    search?: string,
-    specialization?: string
+    query: DentistQueryFilters
   ): Promise<PaginatedResponse<DentistResponse>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
     const conditions = [eq(dentist.organizationId, organizationId)];
 
-    if (specialization) {
-      conditions.push(ilike(dentist.specialization, `%${specialization}%`));
+    if (query.specialization) {
+      conditions.push(ilike(dentist.specialization, `%${query.specialization}%`));
     }
 
     const whereClause = and(...conditions);
@@ -73,8 +73,11 @@ export class DentistsService {
       .from(dentist)
       .innerJoin(user, eq(dentist.userId, user.id))
       .where(
-        search
-          ? and(whereClause, or(ilike(user.name, `%${search}%`), ilike(user.email, `%${search}%`)))
+        query.search
+          ? and(
+              whereClause,
+              or(ilike(user.name, `%${query.search}%`), ilike(user.email, `%${query.search}%`))
+            )
           : whereClause
       )
       .limit(limit)
@@ -85,8 +88,11 @@ export class DentistsService {
       .from(dentist)
       .innerJoin(user, eq(dentist.userId, user.id))
       .where(
-        search
-          ? and(whereClause, or(ilike(user.name, `%${search}%`), ilike(user.email, `%${search}%`)))
+        query.search
+          ? and(
+              whereClause,
+              or(ilike(user.name, `%${query.search}%`), ilike(user.email, `%${query.search}%`))
+            )
           : whereClause
       );
 
@@ -104,14 +110,14 @@ export class DentistsService {
     activeOrganizationId: string | null,
     page: number,
     limit: number,
-    search?: string
+    query: DentistQueryFilters
   ): Promise<PaginatedResponse<DentistSummary>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
     const baseCondition = eq(dentist.organizationId, organizationId);
-    const searchCondition = search
-      ? and(baseCondition, ilike(user.name, `%${search}%`))
+    const searchCondition = query.search
+      ? and(baseCondition, ilike(user.name, `%${query.search}%`))
       : baseCondition;
 
     const dentistsWithUsers = await this.db

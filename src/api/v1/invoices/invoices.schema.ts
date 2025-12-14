@@ -101,6 +101,7 @@ export const invoiceQuerySchema = z.object({
   status: invoiceStatusSchema.optional(),
 });
 
+export type InvoiceQueryFilters = z.infer<typeof invoiceQuerySchema>;
 export type InvoiceStatus = z.infer<typeof invoiceStatusSchema>;
 export type PaymentMethod = z.infer<typeof paymentMethodSchema>;
 export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;

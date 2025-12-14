@@ -11,22 +11,11 @@ import {
 import { toUTC } from '../../../lib/timestamps';
 import { checkAppointmentAccess, ensureOrganizationAccess } from './appointments.helpers';
 import type {
+  AppointmentQueryFilters,
   AppointmentResponse,
-  AppointmentStatus,
   CreateAppointmentInput,
   UpdateAppointmentInput,
 } from './appointments.schema';
-
-interface AppointmentQuery {
-  patientId?: string;
-  dentistId?: string;
-  branchId?: string;
-  status?: AppointmentStatus;
-  startDate?: Date;
-  endDate?: Date;
-  upcoming?: boolean;
-  past?: boolean;
-}
 
 export class AppointmentsService {
   constructor(private db: Database) {}
@@ -59,7 +48,7 @@ export class AppointmentsService {
     activeOrganizationId: string | null,
     page: number,
     limit: number,
-    query: AppointmentQuery
+    query: AppointmentQueryFilters
   ): Promise<PaginatedResponse<AppointmentResponse>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);

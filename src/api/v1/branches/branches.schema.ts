@@ -60,6 +60,13 @@ export const branchResponseSchema = z.object({
 
 export const branchListResponseSchema = createPaginatedResponseSchema(branchResponseSchema);
 
+export const branchQuerySchema = z.object({
+  search: z.string().optional(),
+  isActive: z.coerce.boolean().optional(),
+  isMain: z.coerce.boolean().optional(),
+});
+
 export type CreateBranchInput = z.infer<typeof createBranchSchema>;
 export type UpdateBranchInput = z.infer<typeof updateBranchSchema>;
 export type BranchResponse = z.infer<typeof branchResponseSchema>;
+export type BranchQueryFilters = z.infer<typeof branchQuerySchema>;

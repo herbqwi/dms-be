@@ -1,4 +1,4 @@
-import { and, count, eq } from 'drizzle-orm';
+import { and, count, eq, ilike, or } from 'drizzle-orm';
 
 import { ERROR_MESSAGES } from '../../../config/constants';
 import type { Database } from '../../../db';
@@ -15,7 +15,12 @@ import {
   ensureOrganizationAccess,
   handleBranchDuplicateError,
 } from './branches.helpers';
-import type { BranchResponse, CreateBranchInput, UpdateBranchInput } from './branches.schema';
+import type {
+  BranchQueryFilters,
+  BranchResponse,
+  CreateBranchInput,
+  UpdateBranchInput,
+} from './branches.schema';
 
 export class BranchesService {
   constructor(private db: Database) {}
@@ -58,22 +63,38 @@ export class BranchesService {
   async getBranches(
     activeOrganizationId: string | null,
     page = 1,
-    limit = 50
+    limit = 50,
+    query: BranchQueryFilters = {}
   ): Promise<PaginatedResponse<BranchResponse>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
 
     const offset = calculateOffset(page, limit);
 
+    const conditions = [eq(branch.organizationId, organizationId)];
+
+    if (query.search) {
+      conditions.push(
+        or(ilike(branch.name, `%${query.search}%`), ilike(branch.code, `%${query.search}%`))!
+      );
+    }
+
+    if (query.isActive !== undefined) {
+      conditions.push(eq(branch.isActive, query.isActive));
+    }
+
+    if (query.isMain !== undefined) {
+      conditions.push(eq(branch.isMain, query.isMain));
+    }
+
+    const whereClause = and(...conditions);
+
     const [branches, totalResult] = await Promise.all([
       this.db.query.branch.findMany({
-        where: (branches, { eq }) => eq(branches.organizationId, organizationId),
+        where: whereClause,
         limit,
         offset,
       }),
-      this.db
-        .select({ count: count() })
-        .from(branch)
-        .where(eq(branch.organizationId, organizationId)),
+      this.db.select({ count: count() }).from(branch).where(whereClause),
     ]);
 
     const serializedBranches = branches.map((b) => serializeModel(b));

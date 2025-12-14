@@ -29,9 +29,9 @@ export const branchesRoutes = (db: Database) => {
 
   app.openapi(getBranchesRoute, async (c) => {
     const activeOrganizationId = c.get('activeOrganizationId');
-    const { page, limit } = c.req.valid('query');
+    const { page, limit, ...query } = c.req.valid('query');
 
-    const branches = await branchesService.getBranches(activeOrganizationId, page, limit);
+    const branches = await branchesService.getBranches(activeOrganizationId, page, limit, query);
 
     return c.json(branches, 200);
   });

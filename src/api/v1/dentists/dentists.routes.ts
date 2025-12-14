@@ -31,28 +31,22 @@ export const dentistsRoutes = (db: Database) => {
 
   app.openapi(getDentistsRoute, async (c) => {
     const activeOrganizationId = c.get('activeOrganizationId');
-    const { page, limit, search, specialization } = c.req.valid('query');
+    const { page, limit, ...query } = c.req.valid('query');
 
-    const dentists = await dentistsService.getDentists(
-      activeOrganizationId,
-      page,
-      limit,
-      search,
-      specialization
-    );
+    const dentists = await dentistsService.getDentists(activeOrganizationId, page, limit, query);
 
     return c.json(dentists, 200);
   });
 
   app.openapi(getDentistsSummaryRoute, async (c) => {
     const activeOrganizationId = c.get('activeOrganizationId');
-    const { page, limit, search } = c.req.valid('query');
+    const { page, limit, ...query } = c.req.valid('query');
 
     const dentists = await dentistsService.getDentistsSummary(
       activeOrganizationId,
       page,
       limit,
-      search
+      query
     );
 
     return c.json(dentists, 200);

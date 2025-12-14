@@ -16,6 +16,7 @@ import {
 } from './patients.helpers';
 import type {
   CreatePatientInput,
+  PatientQueryFilters,
   PatientResponse,
   PatientSummary,
   UpdatePatientInput,
@@ -63,28 +64,27 @@ export class PatientsService {
     activeOrganizationId: string | null,
     page: number,
     limit: number,
-    search?: string,
-    primaryDentistId?: string
+    query: PatientQueryFilters
   ): Promise<PaginatedResponse<PatientResponse>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
     const conditions = [eq(patient.organizationId, organizationId)];
 
-    if (search) {
+    if (query.search) {
       conditions.push(
         or(
-          ilike(patient.firstName, `%${search}%`),
-          ilike(patient.lastName, `%${search}%`),
-          ilike(patient.email, `%${search}%`),
-          ilike(patient.phone, `%${search}%`),
-          ilike(patient.customId, `%${search}%`)
+          ilike(patient.firstName, `%${query.search}%`),
+          ilike(patient.lastName, `%${query.search}%`),
+          ilike(patient.email, `%${query.search}%`),
+          ilike(patient.phone, `%${query.search}%`),
+          ilike(patient.customId, `%${query.search}%`)
         )!
       );
     }
 
-    if (primaryDentistId) {
-      conditions.push(eq(patient.primaryDentistId, primaryDentistId));
+    if (query.primaryDentistId) {
+      conditions.push(eq(patient.primaryDentistId, query.primaryDentistId));
     }
 
     const whereClause = and(...conditions);
@@ -109,19 +109,19 @@ export class PatientsService {
     activeOrganizationId: string | null,
     page: number,
     limit: number,
-    search?: string
+    query: PatientQueryFilters
   ): Promise<PaginatedResponse<PatientSummary>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
     const conditions = [eq(patient.organizationId, organizationId)];
 
-    if (search) {
+    if (query.search) {
       conditions.push(
         or(
-          ilike(patient.firstName, `%${search}%`),
-          ilike(patient.lastName, `%${search}%`),
-          ilike(patient.customId, `%${search}%`)
+          ilike(patient.firstName, `%${query.search}%`),
+          ilike(patient.lastName, `%${query.search}%`),
+          ilike(patient.customId, `%${query.search}%`)
         )!
       );
     }

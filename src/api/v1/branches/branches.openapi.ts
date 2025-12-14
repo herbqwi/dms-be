@@ -4,6 +4,7 @@ import { authErrorResponses, commonErrorResponses } from '../../../lib/error-sch
 import { paginationQuerySchema } from '../../../lib/pagination';
 import {
   branchListResponseSchema,
+  branchQuerySchema,
   branchResponseSchema,
   createBranchSchema,
   updateBranchSchema,
@@ -49,7 +50,7 @@ export const getBranchesRoute = createRoute({
   tags: ['Branches'],
   summary: 'Get all branches for active clinic',
   request: {
-    query: paginationQuerySchema,
+    query: paginationQuerySchema.extend(branchQuerySchema.shape),
   },
   responses: {
     200: {

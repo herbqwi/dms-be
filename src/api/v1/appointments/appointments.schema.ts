@@ -111,6 +111,7 @@ export const appointmentQuerySchema = z.object({
   past: z.coerce.boolean().optional(),
 });
 
+export type AppointmentQueryFilters = z.infer<typeof appointmentQuerySchema>;
 export type AppointmentStatus = z.infer<typeof appointmentStatusSchema>;
 export type CreateAppointmentInput = z.infer<typeof createAppointmentSchema>;
 export type UpdateAppointmentInput = z.infer<typeof updateAppointmentSchema>;

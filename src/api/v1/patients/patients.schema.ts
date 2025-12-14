@@ -87,6 +87,7 @@ export const patientQuerySchema = z.object({
   primaryDentistId: z.uuid().optional(),
 });
 
+export type PatientQueryFilters = z.infer<typeof patientQuerySchema>;
 export type CreatePatientInput = z.infer<typeof createPatientSchema>;
 export type UpdatePatientInput = z.infer<typeof updatePatientSchema>;
 export type PatientResponse = z.infer<typeof patientResponseSchema>;

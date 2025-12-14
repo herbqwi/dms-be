@@ -24,17 +24,11 @@ import type {
   CreateProcedureInput,
   CreateTreatmentPlanInput,
   ProcedureResponse,
+  TreatmentPlanQueryFilters,
   TreatmentPlanResponse,
-  TreatmentPlanStatus,
   UpdateProcedureInput,
   UpdateTreatmentPlanInput,
 } from './treatment-plans.schema';
-
-interface TreatmentPlanQuery {
-  patientId?: string;
-  dentistId?: string;
-  status?: TreatmentPlanStatus;
-}
 
 export class TreatmentPlansService {
   constructor(private db: Database) {}
@@ -82,7 +76,7 @@ export class TreatmentPlansService {
     activeOrganizationId: string | null,
     page: number,
     limit: number,
-    query: TreatmentPlanQuery
+    query: TreatmentPlanQueryFilters
   ): Promise<PaginatedResponse<Omit<TreatmentPlanResponse, 'procedures'>>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);

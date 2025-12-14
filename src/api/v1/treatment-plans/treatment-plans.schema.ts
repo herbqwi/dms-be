@@ -130,6 +130,7 @@ export const treatmentPlanQuerySchema = z.object({
   status: treatmentPlanStatusSchema.optional(),
 });
 
+export type TreatmentPlanQueryFilters = z.infer<typeof treatmentPlanQuerySchema>;
 export type TreatmentPlanStatus = z.infer<typeof treatmentPlanStatusSchema>;
 export type ProcedureStatus = z.infer<typeof procedureStatusSchema>;
 export type CreateProcedureInput = z.infer<typeof createProcedureSchema>;

@@ -20,17 +20,12 @@ import {
 import type {
   CreateInvoiceInput,
   CreatePaymentInput,
+  InvoiceQueryFilters,
   InvoiceResponse,
   InvoiceStatus,
   PaymentResponse,
   UpdateInvoiceInput,
 } from './invoices.schema';
-
-interface InvoiceQuery {
-  patientId?: string;
-  treatmentPlanId?: string;
-  status?: InvoiceStatus;
-}
 
 export class InvoicesService {
   constructor(private db: Database) {}
@@ -66,7 +61,7 @@ export class InvoicesService {
     activeOrganizationId: string | null,
     page: number,
     limit: number,
-    query: InvoiceQuery
+    query: InvoiceQueryFilters
   ): Promise<PaginatedResponse<Omit<InvoiceResponse, 'payments'>>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);

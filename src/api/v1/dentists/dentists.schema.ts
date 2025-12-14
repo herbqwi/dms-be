@@ -102,6 +102,7 @@ export const scheduleQuerySchema = z.object({
   endDate: z.coerce.date(),
 });
 
+export type DentistQueryFilters = z.infer<typeof dentistQuerySchema>;
 export type CreateDentistInput = z.infer<typeof createDentistSchema>;
 export type UpdateDentistInput = z.infer<typeof updateDentistSchema>;
 export type DentistResponse = z.infer<typeof dentistResponseSchema>;

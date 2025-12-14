@@ -30,28 +30,22 @@ export const patientsRoutes = (db: Database) => {
 
   app.openapi(getPatientsRoute, async (c) => {
     const activeOrganizationId = c.get('activeOrganizationId');
-    const { page, limit, search, primaryDentistId } = c.req.valid('query');
+    const { page, limit, ...query } = c.req.valid('query');
 
-    const patients = await patientsService.getPatients(
-      activeOrganizationId,
-      page,
-      limit,
-      search,
-      primaryDentistId
-    );
+    const patients = await patientsService.getPatients(activeOrganizationId, page, limit, query);
 
     return c.json(patients, 200);
   });
 
   app.openapi(getPatientsSummaryRoute, async (c) => {
     const activeOrganizationId = c.get('activeOrganizationId');
-    const { page, limit, search } = c.req.valid('query');
+    const { page, limit, ...query } = c.req.valid('query');
 
     const patients = await patientsService.getPatientsSummary(
       activeOrganizationId,
       page,
       limit,
-      search
+      query
     );
 
     return c.json(patients, 200);
