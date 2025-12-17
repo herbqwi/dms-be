@@ -8,6 +8,7 @@ import {
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
+import { checkSubscriptionLimit } from '../../../lib/subscription-limits';
 import {
   calculateAge,
   checkPatientAccess,
@@ -30,6 +31,7 @@ export class PatientsService {
     input: CreatePatientInput
   ): Promise<PatientResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    await checkSubscriptionLimit(this.db, organizationId, 'patients');
 
     try {
       const [newPatient] = await this.db

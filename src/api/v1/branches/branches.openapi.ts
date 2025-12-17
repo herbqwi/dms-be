@@ -16,7 +16,7 @@ const branchIdParam = z.object({
 
 export const createBranchRoute = createRoute({
   method: 'post',
-  path: '/v1/branches',
+  path: '/',
   tags: ['Branches'],
   summary: 'Create a new branch',
   request: {
@@ -46,7 +46,7 @@ export const createBranchRoute = createRoute({
 
 export const getBranchesRoute = createRoute({
   method: 'get',
-  path: '/v1/branches',
+  path: '/',
   tags: ['Branches'],
   summary: 'Get all branches for active clinic',
   request: {
@@ -67,7 +67,7 @@ export const getBranchesRoute = createRoute({
 
 export const getBranchRoute = createRoute({
   method: 'get',
-  path: '/v1/branches/{branchId}',
+  path: '/{branchId}',
   tags: ['Branches'],
   summary: 'Get a branch by ID',
   request: {
@@ -90,7 +90,7 @@ export const getBranchRoute = createRoute({
 
 export const updateBranchRoute = createRoute({
   method: 'patch',
-  path: '/v1/branches/{branchId}',
+  path: '/{branchId}',
   tags: ['Branches'],
   summary: 'Update a branch',
   request: {
@@ -122,7 +122,7 @@ export const updateBranchRoute = createRoute({
 
 export const deleteBranchRoute = createRoute({
   method: 'delete',
-  path: '/v1/branches/{branchId}',
+  path: '/{branchId}',
   tags: ['Branches'],
   summary: 'Delete a branch',
   request: {

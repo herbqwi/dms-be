@@ -118,3 +118,58 @@ export const BRANCH = {
   POSTAL_CODE_MAX_LENGTH: 20,
   COUNTRY_MAX_LENGTH: 100,
 } as const;
+
+export const SUBSCRIPTION = {
+  DEFAULT_TRIAL_DAYS: 14,
+  MAX_TRIAL_DAYS: 30,
+  GRACE_PERIOD_DAYS: 3,
+  DEFAULT_CURRENCY: 'usd',
+  PLANS: {
+    STARTER: 'starter',
+    PROFESSIONAL: 'professional',
+    ENTERPRISE: 'enterprise',
+  },
+  LIMITS: {
+    STARTER: {
+      maxBranches: 1,
+      maxDentists: 5,
+      maxPatients: 500,
+      maxAppointmentsPerMonth: 500,
+      maxStorageMb: 2048,
+      maxTeamMembers: 5,
+    },
+    PROFESSIONAL: {
+      maxBranches: 3,
+      maxDentists: 15,
+      maxPatients: 2000,
+      maxAppointmentsPerMonth: 2000,
+      maxStorageMb: 10240,
+      maxTeamMembers: 15,
+    },
+    ENTERPRISE: {
+      maxBranches: -1,
+      maxDentists: -1,
+      maxPatients: -1,
+      maxAppointmentsPerMonth: -1,
+      maxStorageMb: -1,
+      maxTeamMembers: -1,
+    },
+  },
+  ACTIVE_STATUSES: ['active', 'trialing'] as const,
+  CANCELLABLE_STATUSES: ['active', 'trialing', 'past_due'] as const,
+} as const;
+
+export const SUBSCRIPTION_MESSAGES = {
+  PLAN_NOT_FOUND: 'Subscription plan not found',
+  SUBSCRIPTION_NOT_FOUND: 'Subscription not found',
+  SUBSCRIPTION_ALREADY_EXISTS: 'Organization already has an active subscription',
+  SUBSCRIPTION_EXPIRED: 'Subscription has expired',
+  SUBSCRIPTION_CANCELED: 'Subscription is canceled',
+  SUBSCRIPTION_LIMIT_REACHED: 'Subscription limit reached',
+  TRIAL_ALREADY_USED: 'Free trial has already been used for this organization',
+  INVALID_PLAN_UPGRADE: 'Invalid plan upgrade',
+  STRIPE_CUSTOMER_NOT_FOUND: 'Stripe customer not found',
+  STRIPE_SUBSCRIPTION_NOT_FOUND: 'Stripe subscription not found',
+  MANUAL_SUBSCRIPTION_ONLY: 'This subscription is managed manually',
+  CANNOT_CANCEL_MANUAL: 'Cannot cancel manual subscription via Stripe',
+} as const;

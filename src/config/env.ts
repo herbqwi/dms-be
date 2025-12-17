@@ -46,6 +46,15 @@ const envSchema = z.object({
   AWS_SES_FROM_EMAIL: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  STRIPE_PUBLISHABLE_KEY: z.string().optional(),
+  STRIPE_STARTER_PRICE_ID: z.string().optional(),
+  STRIPE_STARTER_ANNUAL_PRICE_ID: z.string().optional(),
+  STRIPE_PROFESSIONAL_PRICE_ID: z.string().optional(),
+  STRIPE_PROFESSIONAL_ANNUAL_PRICE_ID: z.string().optional(),
+  STRIPE_ENTERPRISE_PRICE_ID: z.string().optional(),
+  STRIPE_ENTERPRISE_ANNUAL_PRICE_ID: z.string().optional(),
 });
 
 const parseEnv = () => {

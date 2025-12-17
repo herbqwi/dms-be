@@ -1,17 +1,8 @@
-import { ERROR_MESSAGES } from '../../../config/constants';
 import type { Database } from '../../../db';
-import {
-  BadRequestException,
-  ForbiddenException,
-  NotFoundException,
-} from '../../../lib/exceptions';
+import { ForbiddenException, NotFoundException } from '../../../lib/exceptions';
+import { ensureOrganizationAccess } from '../../../lib/subscription-limits';
 
-export const ensureOrganizationAccess = (activeOrganizationId: string | null): string => {
-  if (!activeOrganizationId) {
-    throw new BadRequestException(ERROR_MESSAGES.NO_ACTIVE_ORGANIZATION);
-  }
-  return activeOrganizationId;
-};
+export { ensureOrganizationAccess };
 
 export const checkInvoiceAccess = async (
   db: Database,

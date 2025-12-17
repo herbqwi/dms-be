@@ -8,6 +8,7 @@ import {
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
+import { checkSubscriptionLimit } from '../../../lib/subscription-limits';
 import { toUTC } from '../../../lib/timestamps';
 import { checkDentistAccess, ensureOrganizationAccess } from './dentists.helpers';
 import type {
@@ -27,6 +28,7 @@ export class DentistsService {
     input: CreateDentistInput
   ): Promise<DentistResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    await checkSubscriptionLimit(this.db, organizationId, 'dentists');
 
     const [newDentist] = await this.db
       .insert(dentist)

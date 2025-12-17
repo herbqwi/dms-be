@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-sesv2": "^3.948.0",
+    "@better-auth/stripe": "^1.4.7",
     "@hono/swagger-ui": "^0.5.2",
     "@hono/zod-openapi": "^1.1.5",
     "better-auth": "^1.4.6",
@@ -44,7 +45,8 @@
     "drizzle-orm": "^0.44.7",
     "hono": "^4.10.8",
     "hono-rate-limiter": "^0.4.2",
-    "postgres": "^3.4.7"
+    "postgres": "^3.4.7",
+    "stripe": "^20.0.0"
   },
   "devDependencies": {
     "@hono/node-server": "^1.19.7",

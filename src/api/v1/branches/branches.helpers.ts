@@ -1,6 +1,9 @@
 import { ERROR_MESSAGES } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { ConflictException, ForbiddenException, NotFoundException } from '../../../lib/exceptions';
+import { ensureOrganizationAccess } from '../../../lib/subscription-limits';
+
+export { ensureOrganizationAccess };
 
 export const checkBranchAccess = async (
   db: Database,
@@ -47,11 +50,4 @@ export const handleBranchDuplicateError = (error: unknown): never => {
     }
   }
   throw error;
-};
-
-export const ensureOrganizationAccess = (activeOrganizationId: string | null): string => {
-  if (!activeOrganizationId) {
-    throw new ForbiddenException(ERROR_MESSAGES.NO_ACTIVE_ORGANIZATION);
-  }
-  return activeOrganizationId;
 };

@@ -8,6 +8,7 @@ import {
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
+import { checkSubscriptionLimit } from '../../../lib/subscription-limits';
 import { toUTC } from '../../../lib/timestamps';
 import { checkAppointmentAccess, ensureOrganizationAccess } from './appointments.helpers';
 import type {
@@ -25,6 +26,7 @@ export class AppointmentsService {
     input: CreateAppointmentInput
   ): Promise<AppointmentResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    await checkSubscriptionLimit(this.db, organizationId, 'appointments');
 
     const [newAppointment] = await this.db
       .insert(appointment)

@@ -10,6 +10,7 @@ import {
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
+import { checkSubscriptionLimit } from '../../../lib/subscription-limits';
 import {
   checkBranchAccess,
   ensureOrganizationAccess,
@@ -30,6 +31,7 @@ export class BranchesService {
     input: CreateBranchInput
   ): Promise<BranchResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    await checkSubscriptionLimit(this.db, organizationId, 'branches');
 
     try {
       const [newBranch] = await this.db
