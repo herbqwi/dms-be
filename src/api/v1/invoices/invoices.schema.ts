@@ -56,7 +56,7 @@ export const paymentResponseSchema = z.object({
   amount: z.number().int(),
   paymentMethod: paymentMethodSchema,
   reference: z.string().nullish(),
-  receivedAt: z.string(),
+  receivedAt: z.union([z.string(), z.date()]),
   notes: z.string().nullish(),
   ...timestampsSchema,
 });
@@ -71,7 +71,7 @@ export const invoiceResponseSchema = z.object({
   totalAmount: z.number().int(),
   paidAmount: z.number().int(),
   status: invoiceStatusSchema,
-  dueDate: z.string().nullish(),
+  dueDate: z.union([z.string(), z.date()]).nullish(),
   notes: z.string().nullish(),
   balance: z.number().int(),
   patient: z

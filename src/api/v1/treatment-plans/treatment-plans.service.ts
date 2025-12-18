@@ -9,7 +9,6 @@ import {
   treatmentProcedure,
   user,
 } from '../../../db/schema';
-import { serializeModel } from '../../../db/serializers';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -133,7 +132,7 @@ export class TreatmentPlansService {
       .where(whereClause);
 
     const serializedPlans = plansWithRelations.map((row) => ({
-      ...serializeModel(row.treatmentPlan),
+      ...row.treatmentPlan,
       totalPaid: Number(row.totalPaid),
       patient: row.patient,
       dentist: {
@@ -189,14 +188,14 @@ export class TreatmentPlansService {
     });
 
     return {
-      ...serializeModel(row.treatmentPlan),
+      ...row.treatmentPlan,
       totalPaid: Number(row.totalPaid),
       patient: row.patient,
       dentist: {
         id: row.dentist.id,
         user: row.user,
       },
-      procedures: procedures.map((p) => serializeModel(p)),
+      procedures,
     };
   }
 
@@ -259,7 +258,7 @@ export class TreatmentPlansService {
       })
       .returning();
 
-    return serializeModel(newProcedure!);
+    return newProcedure!;
   }
 
   async updateProcedure(
@@ -285,7 +284,7 @@ export class TreatmentPlansService {
       .where(eq(treatmentProcedure.id, procedureId))
       .returning();
 
-    return serializeModel(updatedProcedure!);
+    return updatedProcedure!;
   }
 
   async deleteProcedure(

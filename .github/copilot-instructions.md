@@ -280,6 +280,8 @@ return c.json(
 
 **CRITICAL: Always paginate at the database level, NEVER in memory**
 
+**CRITICAL: Always use `Promise.all()` for parallel query execution**
+
 Use centralized utilities from `src/lib/pagination.ts`:
 
 ```typescript
@@ -294,7 +296,7 @@ export const listRoute = createRoute({
   },
 });
 
-// ✅ CORRECT - Database-level pagination
+// ✅ CORRECT - Database-level pagination with parallel queries
 app.openapi(listRoute, async (c) => {
   const { page, limit } = c.req.valid('query');
   const offset = calculateOffset(page, limit);
@@ -318,6 +320,11 @@ app.openapi(listRoute, async (c) => {
 // ❌ WRONG - Never fetch all records then paginate in memory
 const allItems = await db.query.item.findMany({ where: ... });
 return paginateArray(allItems, page, limit); // BAD: loads all records into memory
+
+// ❌ WRONG - Never run queries sequentially when they can run in parallel
+const items = await db.query.item.findMany({ ... });     // Wait for this
+const [totalResult] = await db.select({ count: ... });   // Then wait for this
+// This doubles your response time!
 ```
 
 **Response Format**:

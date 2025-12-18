@@ -1,15 +1,13 @@
-import { and, between, count, eq, ilike, or } from 'drizzle-orm';
+import { and, between, count, eq, getTableColumns, ilike, or } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { appointment, dentist, patient, treatmentPlan, user } from '../../../db/schema';
-import { serializeModel } from '../../../db/serializers';
 import {
   calculateOffset,
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
 import { checkSubscriptionLimit } from '../../../lib/subscription-limits';
-import { toUTC } from '../../../lib/timestamps';
 import { checkDentistAccess, ensureOrganizationAccess } from './dentists.helpers';
 import type {
   CreateDentistInput,
@@ -62,9 +60,9 @@ export class DentistsService {
 
     const whereClause = and(...conditions);
 
-    const dentistsWithUsers = await this.db
+    const dentists = await this.db
       .select({
-        dentist: dentist,
+        ...getTableColumns(dentist),
         user: {
           id: user.id,
           name: user.name,
@@ -98,14 +96,9 @@ export class DentistsService {
           : whereClause
       );
 
-    const serializedDentists = dentistsWithUsers.map((row) => ({
-      ...serializeModel(row.dentist),
-      user: row.user,
-    }));
-
     const total = totalResult?.count ?? 0;
 
-    return createPaginatedResponse(serializedDentists, total, page, limit);
+    return createPaginatedResponse(dentists, total, page, limit);
   }
 
   async getDentistsSummary(
@@ -156,9 +149,9 @@ export class DentistsService {
   ): Promise<DentistResponse> {
     await checkDentistAccess(this.db, dentistId, activeOrganizationId);
 
-    const result = await this.db
+    const [result] = await this.db
       .select({
-        dentist: dentist,
+        ...getTableColumns(dentist),
         user: {
           id: user.id,
           name: user.name,
@@ -171,11 +164,7 @@ export class DentistsService {
       .where(eq(dentist.id, dentistId))
       .limit(1);
 
-    const row = result[0]!;
-    return {
-      ...serializeModel(row.dentist),
-      user: row.user,
-    };
+    return result!;
   }
 
   async getDentistSchedule(
@@ -214,8 +203,8 @@ export class DentistsService {
       appointmentId: row.appointment.id,
       patientId: row.patient.id,
       patientName: `${row.patient.firstName} ${row.patient.lastName}`,
-      startTime: toUTC(row.appointment.startTime),
-      endTime: toUTC(row.appointment.endTime),
+      startTime: row.appointment.startTime,
+      endTime: row.appointment.endTime,
       status: row.appointment.status,
       treatmentPlanId: row.treatmentPlan?.id || null,
       treatmentPlanTitle: row.treatmentPlan?.title || null,

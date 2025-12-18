@@ -26,7 +26,7 @@ export const invoice = pgTable(
     totalAmount: integer('total_amount').notNull().default(0),
     paidAmount: integer('paid_amount').notNull().default(0),
     status: invoiceStatusEnum('status').notNull().default('pending'),
-    dueDate: timestamp('due_date', { mode: 'date', withTimezone: true }),
+    dueDate: timestamp('due_date', { withTimezone: true }),
     notes: text('notes'),
     ...timestamps,
   },
@@ -50,9 +50,7 @@ export const payment = pgTable(
     paymentMethod: text('payment_method'),
     reference: text('reference'),
     notes: text('notes'),
-    receivedAt: timestamp('received_at', { mode: 'date', withTimezone: true })
-      .notNull()
-      .defaultNow(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
     ...timestamps,
   },
   (table) => [

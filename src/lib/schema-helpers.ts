@@ -16,9 +16,11 @@ export const createPaginatedResponseSchema = <T extends z.ZodType>(dataSchema: T
   });
 };
 
+export const dateTimeSchema = z.union([z.date(), z.string()]);
+
 export const timestampsSchema = {
-  createdAt: z.string(),
-  updatedAt: z.string(),
+  createdAt: dateTimeSchema,
+  updatedAt: dateTimeSchema,
 };
 
 const sanitizeString = (str: string): string => {

@@ -3,7 +3,6 @@ import { and, count, eq, ilike, or } from 'drizzle-orm';
 import { ERROR_MESSAGES } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { branch } from '../../../db/schema';
-import { serializeModel } from '../../../db/serializers';
 import { BadRequestException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -56,7 +55,7 @@ export class BranchesService {
         throw new BadRequestException(ERROR_MESSAGES.BRANCH_CREATE_FAILED);
       }
 
-      return serializeModel(newBranch);
+      return newBranch;
     } catch (error) {
       return handleBranchDuplicateError(error);
     }
@@ -99,10 +98,9 @@ export class BranchesService {
       this.db.select({ count: count() }).from(branch).where(whereClause),
     ]);
 
-    const serializedBranches = branches.map((b) => serializeModel(b));
     const total = totalResult[0]?.count ?? 0;
 
-    return createPaginatedResponse(serializedBranches, total, page, limit);
+    return createPaginatedResponse(branches, total, page, limit);
   }
 
   async getBranch(activeOrganizationId: string | null, branchId: string): Promise<BranchResponse> {
@@ -112,7 +110,7 @@ export class BranchesService {
       where: (branches, { eq }) => eq(branches.id, branchId),
     });
 
-    return serializeModel(existingBranch!);
+    return existingBranch!;
   }
 
   async updateBranch(
@@ -149,7 +147,7 @@ export class BranchesService {
         throw new BadRequestException(ERROR_MESSAGES.BRANCH_UPDATE_FAILED);
       }
 
-      return serializeModel(updatedBranch);
+      return updatedBranch;
     } catch (error) {
       return handleBranchDuplicateError(error);
     }

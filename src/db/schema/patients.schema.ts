@@ -12,7 +12,7 @@ export const patient = pgTable(
     customId: text('custom_id'),
     firstName: text('first_name').notNull(),
     lastName: text('last_name').notNull(),
-    dateOfBirth: date('date_of_birth', { mode: 'date' }),
+    dateOfBirth: date('date_of_birth'),
     gender: genderEnum('gender'),
     email: text('email'),
     phone: text('phone'),

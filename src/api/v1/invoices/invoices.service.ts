@@ -2,15 +2,12 @@ import { and, count, eq, type SQL } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { invoice, patient, payment, treatmentPlan } from '../../../db/schema';
-import { serializeModel } from '../../../db/serializers';
 import { BadRequestException } from '../../../lib/exceptions';
 import {
   calculateOffset,
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
-import { toUTC } from '../../../lib/timestamps';
-import { getCurrentUTC } from '../../../lib/timestamps';
 import {
   checkInvoiceAccess,
   checkPaymentAccess,
@@ -106,8 +103,7 @@ export class InvoicesService {
     const [totalResult] = await this.db.select({ count: count() }).from(invoice).where(whereClause);
 
     const serializedInvoices = invoicesWithRelations.map((row) => ({
-      ...serializeModel(row.invoice),
-      dueDate: row.invoice.dueDate ? toUTC(row.invoice.dueDate) : null,
+      ...row.invoice,
       balance: row.invoice.totalAmount - row.invoice.paidAmount,
       patient: row.patient,
       treatmentPlan: row.treatmentPlan,
@@ -151,15 +147,13 @@ export class InvoicesService {
     });
 
     return {
-      ...serializeModel(row.invoice),
-      dueDate: row.invoice.dueDate ? toUTC(row.invoice.dueDate) : null,
+      ...row.invoice,
       balance: row.invoice.totalAmount - row.invoice.paidAmount,
       patient: row.patient,
       treatmentPlan: row.treatmentPlan,
       payments: payments.map((p) => ({
-        ...serializeModel(p),
+        ...p,
         paymentMethod: p.paymentMethod || 'other',
-        receivedAt: toUTC(p.receivedAt),
       })),
     };
   }
@@ -276,7 +270,7 @@ export class InvoicesService {
         amount: input.amount,
         paymentMethod: input.paymentMethod,
         reference: input.reference || null,
-        receivedAt: input.receivedAt ? new Date(input.receivedAt) : new Date(getCurrentUTC()),
+        receivedAt: input.receivedAt ? new Date(input.receivedAt) : new Date(),
         notes: input.notes || null,
       })
       .returning();
@@ -290,9 +284,8 @@ export class InvoicesService {
       .where(eq(invoice.id, invoiceId));
 
     return {
-      ...serializeModel(newPayment!),
+      ...newPayment!,
       paymentMethod: newPayment!.paymentMethod || 'other',
-      receivedAt: toUTC(newPayment!.receivedAt),
     };
   }
 

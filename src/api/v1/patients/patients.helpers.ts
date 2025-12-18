@@ -34,11 +34,11 @@ export const handlePatientDuplicateError = (error: unknown): never => {
   throw error;
 };
 
-export const calculateAge = (dateOfBirth: Date | null): number | null => {
+export const calculateAge = (dateOfBirth: Date | string | null): number | null => {
   if (!dateOfBirth) return null;
 
   const today = new Date();
-  const birthDate = new Date(dateOfBirth);
+  const birthDate = dateOfBirth instanceof Date ? dateOfBirth : new Date(dateOfBirth);
   let age = today.getFullYear() - birthDate.getFullYear();
   const monthDiff = today.getMonth() - birthDate.getMonth();
 

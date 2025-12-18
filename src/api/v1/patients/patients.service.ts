@@ -2,7 +2,6 @@ import { and, count, eq, ilike, or } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { patient } from '../../../db/schema';
-import { serializeModel } from '../../../db/serializers';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -40,7 +39,7 @@ export class PatientsService {
           customId: input.customId || null,
           firstName: input.firstName,
           lastName: input.lastName,
-          dateOfBirth: input.dateOfBirth || null,
+          dateOfBirth: input.dateOfBirth ? input.dateOfBirth.toISOString().split('T')[0] : null,
           gender: input.gender || null,
           email: input.email || null,
           phone: input.phone || null,
@@ -179,7 +178,9 @@ export class PatientsService {
           ...(input.customId !== undefined && { customId: input.customId || null }),
           ...(input.firstName !== undefined && { firstName: input.firstName }),
           ...(input.lastName !== undefined && { lastName: input.lastName }),
-          ...(input.dateOfBirth !== undefined && { dateOfBirth: input.dateOfBirth || null }),
+          ...(input.dateOfBirth !== undefined && {
+            dateOfBirth: input.dateOfBirth ? input.dateOfBirth.toISOString().split('T')[0] : null,
+          }),
           ...(input.gender !== undefined && { gender: input.gender || null }),
           ...(input.email !== undefined && { email: input.email || null }),
           ...(input.phone !== undefined && { phone: input.phone || null }),
@@ -209,10 +210,9 @@ export class PatientsService {
   }
 
   private serializePatient(p: typeof patient.$inferSelect): PatientResponse {
-    const serialized = serializeModel(p);
     return {
-      ...serialized,
-      dateOfBirth: p.dateOfBirth ? p.dateOfBirth.toISOString().split('T')[0] : null,
+      ...p,
+      dateOfBirth: p.dateOfBirth || null,
       age: calculateAge(p.dateOfBirth),
     };
   }

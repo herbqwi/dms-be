@@ -2,14 +2,12 @@ import { and, between, count, eq, gt, lt, type SQL } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { appointment, dentist, patient, user } from '../../../db/schema';
-import { serializeModel } from '../../../db/serializers';
 import {
   calculateOffset,
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
 import { checkSubscriptionLimit } from '../../../lib/subscription-limits';
-import { toUTC } from '../../../lib/timestamps';
 import { checkAppointmentAccess, ensureOrganizationAccess } from './appointments.helpers';
 import type {
   AppointmentQueryFilters,
@@ -90,9 +88,9 @@ export class AppointmentsService {
 
     const whereClause = and(...conditions);
 
-    const appointmentsWithRelations = await this.db
+    const results = await this.db
       .select({
-        appointment: appointment,
+        appointment,
         patient: {
           id: patient.id,
           firstName: patient.firstName,
@@ -124,13 +122,18 @@ export class AppointmentsService {
       .from(appointment)
       .where(whereClause);
 
-    const serializedAppointments = appointmentsWithRelations.map((row) =>
-      this.serializeAppointment(row)
-    );
-
     const total = totalResult?.count ?? 0;
 
-    return createPaginatedResponse(serializedAppointments, total, page, limit);
+    const appointments = results.map((row) => ({
+      ...row.appointment,
+      patient: row.patient,
+      dentist: {
+        ...row.dentist,
+        user: row.user,
+      },
+    }));
+
+    return createPaginatedResponse(appointments, total, page, limit);
   }
 
   async getAppointment(
@@ -139,9 +142,9 @@ export class AppointmentsService {
   ): Promise<AppointmentResponse> {
     await checkAppointmentAccess(this.db, appointmentId, activeOrganizationId);
 
-    const result = await this.db
+    const [result] = await this.db
       .select({
-        appointment: appointment,
+        appointment,
         patient: {
           id: patient.id,
           firstName: patient.firstName,
@@ -166,7 +169,14 @@ export class AppointmentsService {
       .where(eq(appointment.id, appointmentId))
       .limit(1);
 
-    return this.serializeAppointment(result[0]!);
+    return {
+      ...result!.appointment,
+      patient: result!.patient,
+      dentist: {
+        ...result!.dentist,
+        user: result!.user,
+      },
+    };
   }
 
   async updateAppointment(
@@ -203,24 +213,5 @@ export class AppointmentsService {
   ): Promise<void> {
     await checkAppointmentAccess(this.db, appointmentId, activeOrganizationId);
     await this.db.delete(appointment).where(eq(appointment.id, appointmentId));
-  }
-
-  private serializeAppointment(row: {
-    appointment: typeof appointment.$inferSelect;
-    patient: { id: string; firstName: string; lastName: string; photoUrl: string | null };
-    dentist: { id: string; userId: string; specialization: string | null };
-    user: { id: string; name: string; image: string | null };
-  }): AppointmentResponse {
-    const serialized = serializeModel(row.appointment);
-    return {
-      ...serialized,
-      startTime: toUTC(row.appointment.startTime),
-      endTime: toUTC(row.appointment.endTime),
-      patient: row.patient,
-      dentist: {
-        ...row.dentist,
-        user: row.user,
-      },
-    };
   }
 }

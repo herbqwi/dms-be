@@ -1,13 +1,8 @@
-import { addTimestamps } from '../lib/timestamps';
-
 type ModelWithTimestamps = {
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: Date | string;
+  updatedAt: Date | string;
 };
 
-export const serializeModel = <T extends ModelWithTimestamps>(
-  model: T
-): Omit<T, 'createdAt' | 'updatedAt'> & { createdAt: string; updatedAt: string } => {
-  const { createdAt, updatedAt, ...rest } = model;
-  return addTimestamps(rest, createdAt, updatedAt);
+export const serializeModel = <T extends ModelWithTimestamps>(model: T): T => {
+  return model;
 };

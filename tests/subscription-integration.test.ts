@@ -226,7 +226,7 @@ describe('Subscription Limit Logic Tests', () => {
           referenceId: upgradeOrgId,
           status: 'active',
           periodStart: new Date(),
-          periodEnd,
+          periodEnd: periodEnd,
         })
         .returning();
       upgradeSubId = created!.id;
@@ -290,7 +290,7 @@ describe('Subscription Limit Logic Tests', () => {
           referenceId: cancelOrgId,
           status: 'active',
           periodStart: new Date(),
-          periodEnd,
+          periodEnd: periodEnd,
           cancelAtPeriodEnd: false,
         })
         .returning();
@@ -361,7 +361,7 @@ describe('Subscription Limit Logic Tests', () => {
           referenceId: restoreOrgId,
           status: 'active',
           periodStart: new Date(),
-          periodEnd,
+          periodEnd: periodEnd,
           cancelAtPeriodEnd: true,
         })
         .returning();
@@ -413,7 +413,7 @@ describe('Subscription Limit Logic Tests', () => {
           referenceId: paymentOrgId,
           status: 'active',
           periodStart: new Date(),
-          periodEnd,
+          periodEnd: periodEnd,
         })
         .returning();
       paymentSubId = created!.id;

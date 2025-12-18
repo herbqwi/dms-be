@@ -2,9 +2,11 @@ import { stripe } from '@better-auth/stripe';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { openAPI, organization } from 'better-auth/plugins';
+import { isNotNull, or } from 'drizzle-orm';
 import Stripe from 'stripe';
 
 import { db } from '../db';
+import { subscription } from '../db/schema';
 import { ORGANIZATION, SUBSCRIPTION } from './constants';
 import { sendEmail } from './email';
 import { getOrganizationInviteTemplate, getVerificationEmailTemplate } from './email-templates';
@@ -13,6 +15,37 @@ import { logger } from './logger';
 
 const isGoogleOAuthEnabled = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 const isStripeEnabled = !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
+
+async function hasUserEverHadTrial(userId: string): Promise<boolean> {
+  const subscriptionsWithTrial = await db.query.subscription.findMany({
+    where: (s, { eq, and }) =>
+      and(eq(s.referenceId, userId), or(isNotNull(s.trialStart), eq(s.status, 'trialing'))),
+  });
+
+  if (subscriptionsWithTrial.length > 0) {
+    return true;
+  }
+
+  const orgMemberships = await db.query.member.findMany({
+    where: (m, { eq }) => eq(m.userId, userId),
+    columns: { organizationId: true },
+  });
+
+  for (const membership of orgMemberships) {
+    const orgSubscription = await db.query.subscription.findFirst({
+      where: (s, { eq, and }) =>
+        and(
+          eq(s.referenceId, membership.organizationId),
+          or(isNotNull(s.trialStart), eq(s.status, 'trialing'))
+        ),
+    });
+    if (orgSubscription) {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 const stripeClient = isStripeEnabled
   ? new Stripe(env.STRIPE_SECRET_KEY!, {
@@ -72,6 +105,68 @@ export const auth = betterAuth({
           `You've been invited to join ${data.organization.name} - Naab App`,
           emailTemplate
         );
+      },
+      organizationHooks: {
+        afterCreateOrganization: async ({ organization: org, user }) => {
+          if (!isStripeEnabled || !stripeClient) {
+            logger.info({
+              event: 'organization_created_no_stripe',
+              organizationId: org.id,
+              userId: user.id,
+              message: 'Stripe not enabled, skipping trial subscription creation',
+            });
+            return;
+          }
+
+          try {
+            const userHadTrial = await hasUserEverHadTrial(user.id);
+
+            if (userHadTrial) {
+              logger.info({
+                event: 'organization_created_trial_skipped',
+                organizationId: org.id,
+                userId: user.id,
+                reason: 'User has already used a trial',
+              });
+              return;
+            }
+
+            const now = new Date();
+            const trialEnd = new Date(
+              now.getTime() + SUBSCRIPTION.DEFAULT_TRIAL_DAYS * 24 * 60 * 60 * 1000
+            );
+
+            await db.insert(subscription).values({
+              id: crypto.randomUUID(),
+              plan: SUBSCRIPTION.PLANS.STARTER,
+              referenceId: org.id,
+              stripeCustomerId: user.stripeCustomerId || null,
+              status: 'trialing',
+              trialStart: now,
+              trialEnd: trialEnd,
+              periodStart: now,
+              periodEnd: trialEnd,
+              createdAt: now,
+              updatedAt: now,
+            });
+
+            logger.info({
+              event: 'organization_trial_started',
+              organizationId: org.id,
+              userId: user.id,
+              plan: SUBSCRIPTION.PLANS.STARTER,
+              trialDays: SUBSCRIPTION.DEFAULT_TRIAL_DAYS,
+              trialEnd: trialEnd.toISOString(),
+            });
+          } catch (error) {
+            logger.error({
+              event: 'organization_trial_creation_failed',
+              organizationId: org.id,
+              userId: user.id,
+              error: error instanceof Error ? error.message : 'Unknown error',
+            });
+          }
+        },
       },
     }),
     ...(isStripeEnabled && stripeClient
