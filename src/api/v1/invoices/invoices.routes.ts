@@ -1,6 +1,7 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 
 import type { Database } from '../../../db';
+import { createAuditLogger, extractAuditContext } from '../../../lib/audit';
 import { requireAuth } from '../../../middlewares/auth';
 import type { AppVariables } from '../../../types/hono';
 import {
@@ -19,6 +20,10 @@ export const invoicesRoutes = (db: Database) => {
   const app = new OpenAPIHono<{ Variables: AppVariables }>();
   const invoicesService = new InvoicesService(db);
 
+  const getAuditLogger = (c: Parameters<typeof extractAuditContext>[0]) => {
+    return createAuditLogger(db, extractAuditContext(c));
+  };
+
   app.use('*', requireAuth);
 
   app.openapi(createInvoiceRoute, async (c) => {
@@ -26,6 +31,12 @@ export const invoicesRoutes = (db: Database) => {
     const input = c.req.valid('json');
 
     const inv = await invoicesService.createInvoice(activeOrganizationId, input);
+
+    getAuditLogger(c).logCreate('invoice', inv.id, {
+      invoiceNumber: inv.invoiceNumber,
+      totalAmount: inv.totalAmount,
+      patientId: inv.patientId,
+    });
 
     return c.json(inv, 201);
   });
@@ -64,6 +75,13 @@ export const invoicesRoutes = (db: Database) => {
 
     const inv = await invoicesService.issueInvoice(activeOrganizationId, invoiceId!);
 
+    getAuditLogger(c).log({
+      action: 'update',
+      entityType: 'invoice',
+      entityId: inv.id,
+      metadata: { action: 'issued', invoiceNumber: inv.invoiceNumber },
+    });
+
     return c.json(inv, 200);
   });
 
@@ -72,6 +90,13 @@ export const invoicesRoutes = (db: Database) => {
     const { invoiceId } = c.req.valid('param');
 
     const inv = await invoicesService.cancelInvoice(activeOrganizationId, invoiceId!);
+
+    getAuditLogger(c).log({
+      action: 'update',
+      entityType: 'invoice',
+      entityId: inv.id,
+      metadata: { action: 'cancelled', invoiceNumber: inv.invoiceNumber },
+    });
 
     return c.json(inv, 200);
   });
@@ -83,6 +108,12 @@ export const invoicesRoutes = (db: Database) => {
 
     const pmt = await invoicesService.addPayment(activeOrganizationId, invoiceId!, input);
 
+    getAuditLogger(c).logCreate('payment', pmt.id, {
+      invoiceId,
+      amount: pmt.amount,
+      paymentMethod: pmt.paymentMethod,
+    });
+
     return c.json(pmt, 201);
   });
 
@@ -91,6 +122,8 @@ export const invoicesRoutes = (db: Database) => {
     const { invoiceId, paymentId } = c.req.valid('param');
 
     await invoicesService.deletePayment(activeOrganizationId, invoiceId!, paymentId!);
+
+    getAuditLogger(c).logDelete('payment', paymentId!, { invoiceId });
 
     return c.body(null, 204);
   });

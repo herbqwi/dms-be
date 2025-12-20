@@ -20,9 +20,14 @@ export const branchesRoutes = (db: Database) => {
 
   app.openapi(createBranchRoute, async (c) => {
     const activeOrganizationId = c.get('activeOrganizationId');
+    const subscriptionCache = c.get('subscriptionCache');
     const input = c.req.valid('json');
 
-    const branch = await branchesService.createBranch(activeOrganizationId, input);
+    const branch = await branchesService.createBranch(
+      activeOrganizationId,
+      input,
+      subscriptionCache
+    );
 
     return c.json(branch, 201);
   });

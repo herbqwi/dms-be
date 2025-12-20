@@ -39,37 +39,41 @@ export class TreatmentPlansService {
   ): Promise<TreatmentPlanResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
 
-    const [newPlan] = await this.db
-      .insert(treatmentPlan)
-      .values({
-        patientId: input.patientId,
-        dentistId: input.dentistId,
-        title: input.title,
-        description: input.description || null,
-        toothNumber: input.toothNumber || null,
-        status: input.status || 'pending',
-        estimatedCost: input.estimatedCost || 0,
-        notes: input.notes || null,
-        organizationId,
-      })
-      .returning();
+    const newPlan = await this.db.transaction(async (tx) => {
+      const [plan] = await tx
+        .insert(treatmentPlan)
+        .values({
+          patientId: input.patientId,
+          dentistId: input.dentistId,
+          title: input.title,
+          description: input.description || null,
+          toothNumber: input.toothNumber || null,
+          status: input.status || 'pending',
+          estimatedCost: input.estimatedCost || 0,
+          notes: input.notes || null,
+          organizationId,
+        })
+        .returning();
 
-    if (input.procedures && input.procedures.length > 0) {
-      await this.db.insert(treatmentProcedure).values(
-        input.procedures.map((proc, index) => ({
-          treatmentPlanId: newPlan!.id,
-          name: proc.name,
-          description: proc.description || null,
-          toothNumber: proc.toothNumber || null,
-          status: proc.status || 'pending',
-          stepOrder: proc.stepOrder || index + 1,
-          cost: proc.cost || 0,
-          notes: proc.notes || null,
-        }))
-      );
-    }
+      if (input.procedures && input.procedures.length > 0) {
+        await tx.insert(treatmentProcedure).values(
+          input.procedures.map((proc, index) => ({
+            treatmentPlanId: plan!.id,
+            name: proc.name,
+            description: proc.description || null,
+            toothNumber: proc.toothNumber || null,
+            status: proc.status || 'pending',
+            stepOrder: proc.stepOrder || index + 1,
+            cost: proc.cost || 0,
+            notes: proc.notes || null,
+          }))
+        );
+      }
 
-    return this.getTreatmentPlan(activeOrganizationId, newPlan!.id);
+      return plan!;
+    });
+
+    return this.getTreatmentPlan(activeOrganizationId, newPlan.id);
   }
 
   async getTreatmentPlans(

@@ -78,6 +78,13 @@
       "when": 1766041294299,
       "tag": "0010_wise_rockslide",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1766249455731,
+      "tag": "0011_bent_fixer",
+      "breakpoints": true
     }
   ]
 }

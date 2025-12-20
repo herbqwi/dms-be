@@ -1,6 +1,13 @@
+import { ERROR_MESSAGES } from '../config/constants';
 import type { Database } from '../db';
-import { ForbiddenException, NotFoundException } from './exceptions';
-import { ensureOrganizationAccess } from './subscription-limits';
+import { BadRequestException, ForbiddenException, NotFoundException } from './exceptions';
+
+export const ensureOrganizationAccess = (activeOrganizationId: string | null): string => {
+  if (!activeOrganizationId) {
+    throw new BadRequestException(ERROR_MESSAGES.NO_ACTIVE_ORGANIZATION);
+  }
+  return activeOrganizationId;
+};
 
 export interface OrganizationScopedEntity {
   id: string;
@@ -56,5 +63,3 @@ export const checkEntityAccess = <T extends OrganizationScopedEntity>(
 
   return entity;
 };
-
-export { ensureOrganizationAccess };

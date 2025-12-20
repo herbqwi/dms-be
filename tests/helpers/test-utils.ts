@@ -5,8 +5,10 @@ import { branchesRoutes } from '../../src/api/v1/branches';
 import { dentistsRoutes } from '../../src/api/v1/dentists';
 import { invoicesRoutes } from '../../src/api/v1/invoices';
 import { patientsRoutes } from '../../src/api/v1/patients';
+import { subscriptionRoutes } from '../../src/api/v1/subscription';
 import { treatmentPlansRoutes } from '../../src/api/v1/treatment-plans';
 import type { Database } from '../../src/db';
+import { createSubscriptionCache } from '../../src/lib/subscription-limits';
 import { errorHandler, notFoundHandler } from '../../src/middlewares/error-handler';
 import type { AppVariables } from '../../src/types/hono';
 
@@ -81,6 +83,8 @@ export const createTestApp = (db: Database, options: TestAppOptions = {}) => {
   const app = new OpenAPIHono<{ Variables: AppVariables }>();
 
   app.use('*', async (c, next) => {
+    c.set('subscriptionCache', createSubscriptionCache());
+
     if (options.authenticated === false) {
       c.set('user', null);
       c.set('session', null);
@@ -117,6 +121,7 @@ export const createTestApp = (db: Database, options: TestAppOptions = {}) => {
   app.route('/appointments', appointmentsRoutes(db));
   app.route('/invoices', invoicesRoutes(db));
   app.route('/treatment-plans', treatmentPlansRoutes(db));
+  app.route('/subscription', subscriptionRoutes(db));
 
   app.onError(errorHandler);
   app.notFound(notFoundHandler);

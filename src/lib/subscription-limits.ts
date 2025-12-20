@@ -1,16 +1,14 @@
 import { and, count, eq, gte, lt, or } from 'drizzle-orm';
 
-import { ERROR_MESSAGES, SUBSCRIPTION } from '../config/constants';
+import { SUBSCRIPTION } from '../config/constants';
 import type { Database } from '../db';
 import { appointment, branch, dentist, member, patient, subscription } from '../db/schema';
-import { BadRequestException, ForbiddenException } from './exceptions';
+import { ensureOrganizationAccess } from './access-control';
+import { ForbiddenException } from './exceptions';
 
-export const ensureOrganizationAccess = (activeOrganizationId: string | null): string => {
-  if (!activeOrganizationId) {
-    throw new BadRequestException(ERROR_MESSAGES.NO_ACTIVE_ORGANIZATION);
-  }
-  return activeOrganizationId;
-};
+export { ensureOrganizationAccess };
+
+const GRACE_PERIOD_MS = SUBSCRIPTION.GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000;
 
 export type SubscriptionPlan = keyof typeof SUBSCRIPTION.LIMITS;
 
@@ -52,6 +50,8 @@ export interface SubscriptionInfo {
   cancelAtPeriodEnd?: boolean;
   stripeSubscriptionId?: string | null;
   isTrialExpired: boolean;
+  isInGracePeriod: boolean;
+  gracePeriodEnd?: Date | null;
   hasAccess: boolean;
 }
 
@@ -80,15 +80,36 @@ const getMonthDateRange = (): { start: Date; end: Date } => {
   return { start, end };
 };
 
-const ACTIVE_STATUSES: SubscriptionStatus[] = ['active', 'trialing'];
+const hasActiveSubscription = (
+  status: SubscriptionStatus,
+  periodEnd: Date | null = null
+): boolean => {
+  if (status === 'active' || status === 'trialing') {
+    return true;
+  }
 
-const hasActiveSubscription = (status: SubscriptionStatus): boolean => {
-  return ACTIVE_STATUSES.includes(status);
+  if (status === 'past_due' && periodEnd) {
+    const graceEndDate = new Date(periodEnd.getTime() + GRACE_PERIOD_MS);
+    return new Date() < graceEndDate;
+  }
+
+  return false;
 };
 
 const isTrialExpired = (status: SubscriptionStatus, trialEnd: Date | null): boolean => {
   if (status !== 'trialing' || !trialEnd) return false;
   return new Date() > trialEnd;
+};
+
+const isInGracePeriod = (status: SubscriptionStatus, periodEnd: Date | null): boolean => {
+  if (status !== 'past_due' || !periodEnd) return false;
+  const graceEndDate = new Date(periodEnd.getTime() + GRACE_PERIOD_MS);
+  return new Date() < graceEndDate;
+};
+
+const getGracePeriodEnd = (status: SubscriptionStatus, periodEnd: Date | null): Date | null => {
+  if (status !== 'past_due' || !periodEnd) return null;
+  return new Date(periodEnd.getTime() + GRACE_PERIOD_MS);
 };
 
 export type LimitType = 'branches' | 'dentists' | 'patients' | 'appointments' | 'teamMembers';
@@ -216,7 +237,9 @@ export const getSubscriptionInfo = async (
   const usage = await getCurrentUsage(db, organizationId);
 
   const trialExpired = isTrialExpired(status, trialEnd);
-  const hasAccess = hasActiveSubscription(status) && !trialExpired;
+  const inGracePeriod = isInGracePeriod(status, periodEnd);
+  const gracePeriodEnd = getGracePeriodEnd(status, periodEnd);
+  const hasAccess = hasActiveSubscription(status, periodEnd) && !trialExpired;
 
   return {
     plan,
@@ -228,6 +251,8 @@ export const getSubscriptionInfo = async (
     cancelAtPeriodEnd: sub?.cancelAtPeriodEnd ?? false,
     stripeSubscriptionId: sub?.stripeSubscriptionId,
     isTrialExpired: trialExpired,
+    isInGracePeriod: inGracePeriod,
+    gracePeriodEnd,
     hasAccess,
   };
 };
@@ -284,20 +309,47 @@ const validateSubscriptionLimit = (
   }
 };
 
+export type SubscriptionCache = Map<string, SubscriptionInfo>;
+
+export const createSubscriptionCache = (): SubscriptionCache => new Map();
+
+export const getSubscriptionInfoCached = async (
+  db: Database,
+  organizationId: string,
+  cache?: SubscriptionCache
+): Promise<SubscriptionInfo> => {
+  if (cache) {
+    const cached = cache.get(organizationId);
+    if (cached) {
+      return cached;
+    }
+  }
+
+  const info = await getSubscriptionInfo(db, organizationId);
+
+  if (cache) {
+    cache.set(organizationId, info);
+  }
+
+  return info;
+};
+
 export const checkSubscriptionAccess = async (
   db: Database,
-  organizationId: string
+  organizationId: string,
+  cache?: SubscriptionCache
 ): Promise<void> => {
-  const subscriptionInfo = await getSubscriptionInfo(db, organizationId);
+  const subscriptionInfo = await getSubscriptionInfoCached(db, organizationId, cache);
   validateSubscriptionAccess(subscriptionInfo);
 };
 
 export const checkSubscriptionLimit = async (
   db: Database,
   organizationId: string,
-  limitType: LimitType
+  limitType: LimitType,
+  cache?: SubscriptionCache
 ): Promise<void> => {
-  const subscriptionInfo = await getSubscriptionInfo(db, organizationId);
+  const subscriptionInfo = await getSubscriptionInfoCached(db, organizationId, cache);
   validateSubscriptionAccess(subscriptionInfo);
   validateSubscriptionLimit(subscriptionInfo, limitType);
 };
@@ -305,9 +357,10 @@ export const checkSubscriptionLimit = async (
 export const checkMultipleSubscriptionLimits = async (
   db: Database,
   organizationId: string,
-  limitTypes: LimitType[]
+  limitTypes: LimitType[],
+  cache?: SubscriptionCache
 ): Promise<void> => {
-  const subscriptionInfo = await getSubscriptionInfo(db, organizationId);
+  const subscriptionInfo = await getSubscriptionInfoCached(db, organizationId, cache);
   validateSubscriptionAccess(subscriptionInfo);
 
   for (const limitType of limitTypes) {
@@ -318,10 +371,11 @@ export const checkMultipleSubscriptionLimits = async (
 export const getRemainingQuota = async (
   db: Database,
   organizationId: string,
-  limitType: LimitType
+  limitType: LimitType,
+  cache?: SubscriptionCache
 ): Promise<{ remaining: number; limit: number; used: number; unlimited: boolean }> => {
   const config = LIMIT_CONFIG[limitType];
-  const subscriptionInfo = await getSubscriptionInfo(db, organizationId);
+  const subscriptionInfo = await getSubscriptionInfoCached(db, organizationId, cache);
   const limit = subscriptionInfo.limits[config.limitKey];
   const used = subscriptionInfo.usage[config.usageKey];
 

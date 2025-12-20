@@ -8,7 +8,7 @@ import {
   type PaginatedResponse,
 } from '../../../lib/pagination';
 import { pickDefinedFields } from '../../../lib/schema-helpers';
-import { checkSubscriptionLimit } from '../../../lib/subscription-limits';
+import { checkSubscriptionLimit, type SubscriptionCache } from '../../../lib/subscription-limits';
 import { checkAppointmentAccess, ensureOrganizationAccess } from './appointments.helpers';
 import type {
   AppointmentQueryFilters,
@@ -22,10 +22,11 @@ export class AppointmentsService {
 
   async createAppointment(
     activeOrganizationId: string | null,
-    input: CreateAppointmentInput
+    input: CreateAppointmentInput,
+    cache?: SubscriptionCache
   ): Promise<AppointmentResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
-    await checkSubscriptionLimit(this.db, organizationId, 'appointments');
+    await checkSubscriptionLimit(this.db, organizationId, 'appointments', cache);
 
     const [newAppointment] = await this.db
       .insert(appointment)

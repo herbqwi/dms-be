@@ -22,9 +22,14 @@ export const dentistsRoutes = (db: Database) => {
 
   app.openapi(createDentistRoute, async (c) => {
     const activeOrganizationId = c.get('activeOrganizationId');
+    const subscriptionCache = c.get('subscriptionCache');
     const input = c.req.valid('json');
 
-    const dentist = await dentistsService.createDentist(activeOrganizationId, input);
+    const dentist = await dentistsService.createDentist(
+      activeOrganizationId,
+      input,
+      subscriptionCache
+    );
 
     return c.json(dentist, 201);
   });

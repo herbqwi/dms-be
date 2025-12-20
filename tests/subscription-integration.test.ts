@@ -424,10 +424,30 @@ describe('Subscription Limit Logic Tests', () => {
       await db.delete(organization).where(eq(organization.id, paymentOrgId));
     });
 
-    test('should lose access with past_due status', async () => {
+    test('should have access with past_due during grace period', async () => {
+      // Set periodEnd to recent past (within grace period)
+      const recentPast = new Date();
+      recentPast.setDate(recentPast.getDate() - 1); // 1 day ago
+
       await db
         .update(subscription)
-        .set({ status: 'past_due' })
+        .set({ status: 'past_due', periodEnd: recentPast })
+        .where(eq(subscription.id, paymentSubId));
+
+      const info = await getSubscriptionInfo(db, paymentOrgId);
+      expect(info.status).toBe('past_due');
+      expect(info.hasAccess).toBe(true);
+      expect(info.isInGracePeriod).toBe(true);
+    });
+
+    test('should lose access with past_due after grace period', async () => {
+      // Set periodEnd to long ago (after grace period)
+      const longAgo = new Date();
+      longAgo.setDate(longAgo.getDate() - 30); // 30 days ago
+
+      await db
+        .update(subscription)
+        .set({ status: 'past_due', periodEnd: longAgo })
         .where(eq(subscription.id, paymentSubId));
 
       const info = await getSubscriptionInfo(db, paymentOrgId);

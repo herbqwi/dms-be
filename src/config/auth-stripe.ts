@@ -1,0 +1,248 @@
+import { stripe } from '@better-auth/stripe';
+import type { BetterAuthPlugin } from 'better-auth';
+import Stripe from 'stripe';
+
+import { db } from '../db';
+import { subscriptionEvents } from '../lib/subscription-events';
+import { SUBSCRIPTION } from './constants';
+import { env } from './env';
+import { logger } from './logger';
+
+export const isStripeEnabled = !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
+
+export const stripeClient = isStripeEnabled
+  ? new Stripe(env.STRIPE_SECRET_KEY!, {
+      apiVersion: '2025-12-15.clover',
+    })
+  : null;
+
+export function createStripePlugin(): BetterAuthPlugin[] {
+  if (!isStripeEnabled || !stripeClient) {
+    return [];
+  }
+
+  return [
+    stripe({
+      stripeClient,
+      stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET!,
+      createCustomerOnSignUp: true,
+      onCustomerCreate: async ({ stripeCustomer, user }) => {
+        logger.info({
+          event: 'stripe_customer_created',
+          stripeCustomerId: stripeCustomer.id,
+          userId: user.id,
+        });
+      },
+      subscription: {
+        enabled: true,
+        plans: [
+          {
+            name: SUBSCRIPTION.PLANS.STARTER,
+            priceId: env.STRIPE_STARTER_PRICE_ID || 'price_starter',
+            annualDiscountPriceId: env.STRIPE_STARTER_ANNUAL_PRICE_ID,
+            limits: SUBSCRIPTION.LIMITS.STARTER,
+            freeTrial: {
+              days: SUBSCRIPTION.DEFAULT_TRIAL_DAYS,
+              onTrialStart: async (subscription) => {
+                logger.info({
+                  event: 'trial_started',
+                  subscriptionId: subscription.id,
+                  referenceId: subscription.referenceId,
+                  plan: subscription.plan,
+                  trialEnd: subscription.trialEnd,
+                });
+                subscriptionEvents.emit('trial_started', {
+                  subscriptionId: subscription.id,
+                  referenceId: subscription.referenceId,
+                  plan: subscription.plan,
+                  status: subscription.status,
+                  metadata: { trialEnd: subscription.trialEnd },
+                });
+              },
+              onTrialEnd: async ({ subscription }) => {
+                logger.info({
+                  event: 'trial_ended',
+                  subscriptionId: subscription.id,
+                  referenceId: subscription.referenceId,
+                  plan: subscription.plan,
+                });
+                subscriptionEvents.emit('trial_ended', {
+                  subscriptionId: subscription.id,
+                  referenceId: subscription.referenceId,
+                  plan: subscription.plan,
+                  status: subscription.status,
+                });
+              },
+              onTrialExpired: async (subscription) => {
+                logger.warn({
+                  event: 'trial_expired',
+                  subscriptionId: subscription.id,
+                  referenceId: subscription.referenceId,
+                  plan: subscription.plan,
+                });
+                subscriptionEvents.emit('trial_expired', {
+                  subscriptionId: subscription.id,
+                  referenceId: subscription.referenceId,
+                  plan: subscription.plan,
+                  status: subscription.status,
+                });
+              },
+            },
+          },
+          {
+            name: SUBSCRIPTION.PLANS.PROFESSIONAL,
+            priceId: env.STRIPE_PROFESSIONAL_PRICE_ID || 'price_professional',
+            annualDiscountPriceId: env.STRIPE_PROFESSIONAL_ANNUAL_PRICE_ID,
+            limits: SUBSCRIPTION.LIMITS.PROFESSIONAL,
+          },
+          {
+            name: SUBSCRIPTION.PLANS.ENTERPRISE,
+            priceId: env.STRIPE_ENTERPRISE_PRICE_ID || 'price_enterprise',
+            annualDiscountPriceId: env.STRIPE_ENTERPRISE_ANNUAL_PRICE_ID,
+            limits: SUBSCRIPTION.LIMITS.ENTERPRISE,
+          },
+        ],
+        authorizeReference: async ({ user, referenceId, action }) => {
+          const memberRecord = await db.query.member.findFirst({
+            where: (m, { eq, and }) =>
+              and(eq(m.userId, user.id), eq(m.organizationId, referenceId)),
+          });
+          if (
+            action === 'upgrade-subscription' ||
+            action === 'cancel-subscription' ||
+            action === 'restore-subscription'
+          ) {
+            return memberRecord?.role === 'owner' || memberRecord?.role === 'admin';
+          }
+          return !!memberRecord;
+        },
+        onSubscriptionComplete: async ({ subscription, plan, stripeSubscription }) => {
+          logger.info({
+            event: 'subscription_complete',
+            subscriptionId: subscription.id,
+            referenceId: subscription.referenceId,
+            plan: plan.name,
+            status: subscription.status,
+            stripeSubscriptionId: stripeSubscription?.id,
+          });
+          subscriptionEvents.emit('subscription_activated', {
+            subscriptionId: subscription.id,
+            referenceId: subscription.referenceId,
+            plan: plan.name,
+            status: subscription.status,
+            metadata: { stripeSubscriptionId: stripeSubscription?.id },
+          });
+        },
+        onSubscriptionUpdate: async ({ subscription, event }) => {
+          logger.info({
+            event: 'subscription_updated',
+            subscriptionId: subscription.id,
+            referenceId: subscription.referenceId,
+            status: subscription.status,
+            cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+            stripeEvent: event.type,
+          });
+          subscriptionEvents.emit('subscription_updated', {
+            subscriptionId: subscription.id,
+            referenceId: subscription.referenceId,
+            status: subscription.status,
+            metadata: {
+              cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
+              stripeEvent: event.type,
+            },
+          });
+        },
+        onSubscriptionCancel: async ({ subscription, cancellationDetails }) => {
+          logger.info({
+            event: 'subscription_canceled',
+            subscriptionId: subscription.id,
+            referenceId: subscription.referenceId,
+            reason: cancellationDetails?.reason,
+            feedback: cancellationDetails?.feedback,
+          });
+          subscriptionEvents.emit('subscription_canceled', {
+            subscriptionId: subscription.id,
+            referenceId: subscription.referenceId,
+            status: 'canceled',
+            metadata: {
+              reason: cancellationDetails?.reason,
+              feedback: cancellationDetails?.feedback,
+            },
+          });
+        },
+        onSubscriptionDeleted: async ({ subscription }) => {
+          logger.info({
+            event: 'subscription_deleted',
+            subscriptionId: subscription.id,
+            referenceId: subscription.referenceId,
+          });
+          subscriptionEvents.emit('subscription_deleted', {
+            subscriptionId: subscription.id,
+            referenceId: subscription.referenceId,
+          });
+        },
+      },
+      onEvent: async (event) => {
+        switch (event.type) {
+          case 'invoice.paid': {
+            const paidInvoice = event.data.object;
+            const paidSubscriptionId =
+              'subscription' in paidInvoice ? paidInvoice.subscription : null;
+            logger.info({
+              event: 'invoice_paid',
+              invoiceId: paidInvoice.id,
+              customerId: paidInvoice.customer,
+              amountPaid: paidInvoice.amount_paid,
+            });
+            if (paidSubscriptionId) {
+              subscriptionEvents.emit('payment_succeeded', {
+                subscriptionId: String(paidSubscriptionId),
+                referenceId: String(paidInvoice.customer),
+                metadata: {
+                  invoiceId: paidInvoice.id,
+                  amountPaid: paidInvoice.amount_paid,
+                },
+              });
+            }
+            break;
+          }
+          case 'invoice.payment_failed': {
+            const failedInvoice = event.data.object;
+            const failedSubscriptionId =
+              'subscription' in failedInvoice ? failedInvoice.subscription : null;
+            logger.warn({
+              event: 'invoice_payment_failed',
+              invoiceId: failedInvoice.id,
+              customerId: failedInvoice.customer,
+            });
+            if (failedSubscriptionId) {
+              subscriptionEvents.emit('payment_failed', {
+                subscriptionId: String(failedSubscriptionId),
+                referenceId: String(failedInvoice.customer),
+                metadata: {
+                  invoiceId: failedInvoice.id,
+                },
+              });
+            }
+            break;
+          }
+          case 'customer.subscription.trial_will_end':
+            logger.info({
+              event: 'trial_will_end_soon',
+              subscriptionId: event.data.object.id,
+              customerId: event.data.object.customer,
+              trialEnd: event.data.object.trial_end,
+            });
+            subscriptionEvents.emit('trial_ending_soon', {
+              subscriptionId: event.data.object.id,
+              referenceId: String(event.data.object.customer),
+              metadata: {
+                trialEnd: event.data.object.trial_end,
+              },
+            });
+            break;
+        }
+      },
+    }),
+  ];
+}

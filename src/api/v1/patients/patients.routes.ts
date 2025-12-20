@@ -21,9 +21,14 @@ export const patientsRoutes = (db: Database) => {
 
   app.openapi(createPatientRoute, async (c) => {
     const activeOrganizationId = c.get('activeOrganizationId');
+    const subscriptionCache = c.get('subscriptionCache');
     const input = c.req.valid('json');
 
-    const patient = await patientsService.createPatient(activeOrganizationId, input);
+    const patient = await patientsService.createPatient(
+      activeOrganizationId,
+      input,
+      subscriptionCache
+    );
 
     return c.json(patient, 201);
   });

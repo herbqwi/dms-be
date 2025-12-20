@@ -20,9 +20,14 @@ export const appointmentsRoutes = (db: Database) => {
 
   app.openapi(createAppointmentRoute, async (c) => {
     const activeOrganizationId = c.get('activeOrganizationId');
+    const subscriptionCache = c.get('subscriptionCache');
     const input = c.req.valid('json');
 
-    const appointment = await appointmentsService.createAppointment(activeOrganizationId, input);
+    const appointment = await appointmentsService.createAppointment(
+      activeOrganizationId,
+      input,
+      subscriptionCache
+    );
 
     return c.json(appointment, 201);
   });

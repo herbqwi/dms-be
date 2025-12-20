@@ -9,7 +9,7 @@ import {
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
-import { checkSubscriptionLimit } from '../../../lib/subscription-limits';
+import { checkSubscriptionLimit, type SubscriptionCache } from '../../../lib/subscription-limits';
 import {
   checkBranchAccess,
   ensureOrganizationAccess,
@@ -27,10 +27,11 @@ export class BranchesService {
 
   async createBranch(
     activeOrganizationId: string | null,
-    input: CreateBranchInput
+    input: CreateBranchInput,
+    cache?: SubscriptionCache
   ): Promise<BranchResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
-    await checkSubscriptionLimit(this.db, organizationId, 'branches');
+    await checkSubscriptionLimit(this.db, organizationId, 'branches', cache);
 
     try {
       const [newBranch] = await this.db

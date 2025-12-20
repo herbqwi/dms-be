@@ -8,7 +8,7 @@ import {
   type PaginatedResponse,
 } from '../../../lib/pagination';
 import { pickDefinedFields } from '../../../lib/schema-helpers';
-import { checkSubscriptionLimit } from '../../../lib/subscription-limits';
+import { checkSubscriptionLimit, type SubscriptionCache } from '../../../lib/subscription-limits';
 import {
   calculateAge,
   checkPatientAccess,
@@ -28,10 +28,11 @@ export class PatientsService {
 
   async createPatient(
     activeOrganizationId: string | null,
-    input: CreatePatientInput
+    input: CreatePatientInput,
+    cache?: SubscriptionCache
   ): Promise<PatientResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
-    await checkSubscriptionLimit(this.db, organizationId, 'patients');
+    await checkSubscriptionLimit(this.db, organizationId, 'patients', cache);
 
     try {
       const [newPatient] = await this.db

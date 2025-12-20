@@ -36,7 +36,10 @@
     "docker:logs": "docker-compose logs -f"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.956.0",
     "@aws-sdk/client-sesv2": "^3.948.0",
+    "@aws-sdk/lib-storage": "^3.956.0",
+    "@aws-sdk/s3-request-presigner": "^3.956.0",
     "@better-auth/stripe": "^1.4.7",
     "@hono/swagger-ui": "^0.5.2",
     "@hono/zod-openapi": "^1.1.5",
@@ -46,12 +49,14 @@
     "hono": "^4.10.8",
     "hono-rate-limiter": "^0.4.2",
     "postgres": "^3.4.7",
+    "sharp": "^0.34.5",
     "stripe": "^20.0.0"
   },
   "devDependencies": {
     "@hono/node-server": "^1.19.7",
     "@hono/zod-validator": "^0.7.5",
     "@types/bun": "latest",
+    "@types/sharp": "^0.32.0",
     "drizzle-kit": "^0.31.8",
     "eslint": "^9.39.1",
     "eslint-config-prettier": "^10.1.8",

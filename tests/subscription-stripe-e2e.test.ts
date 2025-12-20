@@ -126,7 +126,8 @@ describe('Stripe E2E Tests (requires Stripe CLI)', () => {
           return;
         }
 
-        const response = await auth.api.upgradeSubscription({
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const response = await (auth.api as any).upgradeSubscription({
           body: {
             plan: SUBSCRIPTION.PLANS.STARTER,
             referenceId: testOrganizationId,

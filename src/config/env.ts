@@ -55,6 +55,13 @@ const envSchema = z.object({
   STRIPE_PROFESSIONAL_ANNUAL_PRICE_ID: z.string().optional(),
   STRIPE_ENTERPRISE_PRICE_ID: z.string().optional(),
   STRIPE_ENTERPRISE_ANNUAL_PRICE_ID: z.string().optional(),
+
+  AWS_S3_REGION: z.string().optional(),
+  AWS_S3_ACCESS_KEY_ID: z.string().optional(),
+  AWS_S3_SECRET_ACCESS_KEY: z.string().optional(),
+  AWS_S3_BUCKET: z.string().optional(),
+  AWS_S3_ENDPOINT: z.string().optional(),
+  AWS_CLOUDFRONT_URL: z.string().optional(),
 });
 
 const parseEnv = () => {

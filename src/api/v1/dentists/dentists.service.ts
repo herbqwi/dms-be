@@ -8,7 +8,7 @@ import {
   type PaginatedResponse,
 } from '../../../lib/pagination';
 import { pickDefinedFields } from '../../../lib/schema-helpers';
-import { checkSubscriptionLimit } from '../../../lib/subscription-limits';
+import { checkSubscriptionLimit, type SubscriptionCache } from '../../../lib/subscription-limits';
 import { checkDentistAccess, ensureOrganizationAccess } from './dentists.helpers';
 import type {
   CreateDentistInput,
@@ -24,10 +24,11 @@ export class DentistsService {
 
   async createDentist(
     activeOrganizationId: string | null,
-    input: CreateDentistInput
+    input: CreateDentistInput,
+    cache?: SubscriptionCache
   ): Promise<DentistResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
-    await checkSubscriptionLimit(this.db, organizationId, 'dentists');
+    await checkSubscriptionLimit(this.db, organizationId, 'dentists', cache);
 
     const [newDentist] = await this.db
       .insert(dentist)

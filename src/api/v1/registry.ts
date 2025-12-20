@@ -4,8 +4,10 @@ import { dentistsRoutes } from './dentists';
 import { healthRoutes } from './health';
 import { invoicesRoutes } from './invoices';
 import { patientsRoutes } from './patients';
+import { subscriptionRoutes } from './subscription';
 import { treatmentPlansRoutes } from './treatment-plans';
 import type { FeatureModule, PublicFeatureModule } from './types';
+import { uploadsRoutes } from './uploads';
 
 export const protectedFeatures: FeatureModule[] = [
   {
@@ -42,6 +44,18 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'invoices',
     path: '/invoices',
     routes: invoicesRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'subscription',
+    path: '/subscription',
+    routes: subscriptionRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'uploads',
+    path: '/uploads',
+    routes: uploadsRoutes,
     requiresAuth: true,
   },
 ];
