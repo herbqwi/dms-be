@@ -1,29 +1,17 @@
 import type { Database } from '../../../db';
-import { ForbiddenException, NotFoundException } from '../../../lib/exceptions';
-import { ensureOrganizationAccess } from '../../../lib/subscription-limits';
+import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
+import { NotFoundException } from '../../../lib/exceptions';
 
 export { ensureOrganizationAccess };
 
-export const checkTreatmentPlanAccess = async (
-  db: Database,
-  treatmentPlanId: string,
-  activeOrganizationId: string | null
-): Promise<void> => {
-  const organizationId = ensureOrganizationAccess(activeOrganizationId);
-
-  const existingPlan = await db.query.treatmentPlan.findFirst({
-    where: (plans, { eq }) => eq(plans.id, treatmentPlanId),
-    columns: { id: true, organizationId: true },
-  });
-
-  if (!existingPlan) {
-    throw new NotFoundException('Treatment plan not found');
-  }
-
-  if (existingPlan.organizationId !== organizationId) {
-    throw new ForbiddenException('You do not have access to this treatment plan');
-  }
-};
+export const checkTreatmentPlanAccess = createAccessChecker(
+  'Treatment plan',
+  async (db, treatmentPlanId) =>
+    db.query.treatmentPlan.findFirst({
+      where: (p, { eq }) => eq(p.id, treatmentPlanId),
+      columns: { id: true, organizationId: true },
+    })
+);
 
 export const checkProcedureAccess = async (
   db: Database,

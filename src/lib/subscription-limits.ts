@@ -91,6 +91,44 @@ const isTrialExpired = (status: SubscriptionStatus, trialEnd: Date | null): bool
   return new Date() > trialEnd;
 };
 
+export type LimitType = 'branches' | 'dentists' | 'patients' | 'appointments' | 'teamMembers';
+
+const LIMIT_CONFIG: Record<
+  LimitType,
+  { limitKey: keyof SubscriptionLimits; usageKey: keyof CurrentUsage; message: string }
+> = {
+  branches: {
+    limitKey: 'maxBranches',
+    usageKey: 'branches',
+    message:
+      'Branch limit reached for your subscription plan. Please upgrade to add more branches.',
+  },
+  dentists: {
+    limitKey: 'maxDentists',
+    usageKey: 'dentists',
+    message:
+      'Dentist limit reached for your subscription plan. Please upgrade to add more dentists.',
+  },
+  patients: {
+    limitKey: 'maxPatients',
+    usageKey: 'patients',
+    message:
+      'Patient limit reached for your subscription plan. Please upgrade to add more patients.',
+  },
+  appointments: {
+    limitKey: 'maxAppointmentsPerMonth',
+    usageKey: 'appointmentsThisMonth',
+    message:
+      'Monthly appointment limit reached for your subscription plan. Please upgrade or wait until next month.',
+  },
+  teamMembers: {
+    limitKey: 'maxTeamMembers',
+    usageKey: 'teamMembers',
+    message:
+      'Team member limit reached for your subscription plan. Please upgrade to add more members.',
+  },
+};
+
 export const getActiveSubscription = async (
   db: Database,
   organizationId: string
@@ -194,12 +232,7 @@ export const getSubscriptionInfo = async (
   };
 };
 
-export const checkSubscriptionAccess = async (
-  db: Database,
-  organizationId: string
-): Promise<void> => {
-  const subscriptionInfo = await getSubscriptionInfo(db, organizationId);
-
+const validateSubscriptionAccess = (subscriptionInfo: SubscriptionInfo): void => {
   if (subscriptionInfo.status === 'none') {
     throw new ForbiddenException(
       'No active subscription found. Please start a free trial or subscribe to a plan.',
@@ -232,53 +265,11 @@ export const checkSubscriptionAccess = async (
   }
 };
 
-export type LimitType = 'branches' | 'dentists' | 'patients' | 'appointments' | 'teamMembers';
-
-const LIMIT_CONFIG: Record<
-  LimitType,
-  { limitKey: keyof SubscriptionLimits; usageKey: keyof CurrentUsage; message: string }
-> = {
-  branches: {
-    limitKey: 'maxBranches',
-    usageKey: 'branches',
-    message:
-      'Branch limit reached for your subscription plan. Please upgrade to add more branches.',
-  },
-  dentists: {
-    limitKey: 'maxDentists',
-    usageKey: 'dentists',
-    message:
-      'Dentist limit reached for your subscription plan. Please upgrade to add more dentists.',
-  },
-  patients: {
-    limitKey: 'maxPatients',
-    usageKey: 'patients',
-    message:
-      'Patient limit reached for your subscription plan. Please upgrade to add more patients.',
-  },
-  appointments: {
-    limitKey: 'maxAppointmentsPerMonth',
-    usageKey: 'appointmentsThisMonth',
-    message:
-      'Monthly appointment limit reached for your subscription plan. Please upgrade or wait until next month.',
-  },
-  teamMembers: {
-    limitKey: 'maxTeamMembers',
-    usageKey: 'teamMembers',
-    message:
-      'Team member limit reached for your subscription plan. Please upgrade to add more members.',
-  },
-};
-
-export const checkSubscriptionLimit = async (
-  db: Database,
-  organizationId: string,
+const validateSubscriptionLimit = (
+  subscriptionInfo: SubscriptionInfo,
   limitType: LimitType
-): Promise<void> => {
-  await checkSubscriptionAccess(db, organizationId);
-
+): void => {
   const config = LIMIT_CONFIG[limitType];
-  const subscriptionInfo = await getSubscriptionInfo(db, organizationId);
   const limit = subscriptionInfo.limits[config.limitKey];
   const currentUsage = subscriptionInfo.usage[config.usageKey];
 
@@ -293,13 +284,34 @@ export const checkSubscriptionLimit = async (
   }
 };
 
+export const checkSubscriptionAccess = async (
+  db: Database,
+  organizationId: string
+): Promise<void> => {
+  const subscriptionInfo = await getSubscriptionInfo(db, organizationId);
+  validateSubscriptionAccess(subscriptionInfo);
+};
+
+export const checkSubscriptionLimit = async (
+  db: Database,
+  organizationId: string,
+  limitType: LimitType
+): Promise<void> => {
+  const subscriptionInfo = await getSubscriptionInfo(db, organizationId);
+  validateSubscriptionAccess(subscriptionInfo);
+  validateSubscriptionLimit(subscriptionInfo, limitType);
+};
+
 export const checkMultipleSubscriptionLimits = async (
   db: Database,
   organizationId: string,
   limitTypes: LimitType[]
 ): Promise<void> => {
+  const subscriptionInfo = await getSubscriptionInfo(db, organizationId);
+  validateSubscriptionAccess(subscriptionInfo);
+
   for (const limitType of limitTypes) {
-    await checkSubscriptionLimit(db, organizationId, limitType);
+    validateSubscriptionLimit(subscriptionInfo, limitType);
   }
 };
 

@@ -1,31 +1,15 @@
 import { ERROR_MESSAGES } from '../../../config/constants';
-import type { Database } from '../../../db';
-import { ConflictException, ForbiddenException, NotFoundException } from '../../../lib/exceptions';
-import { ensureOrganizationAccess } from '../../../lib/subscription-limits';
+import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
+import { ConflictException } from '../../../lib/exceptions';
 
 export { ensureOrganizationAccess };
 
-export const checkBranchAccess = async (
-  db: Database,
-  branchId: string,
-  activeOrganizationId: string | null
-): Promise<void> => {
-  if (!activeOrganizationId) {
-    throw new ForbiddenException(ERROR_MESSAGES.NO_ACTIVE_ORGANIZATION);
-  }
-
-  const existingBranch = await db.query.branch.findFirst({
-    where: (branches, { eq }) => eq(branches.id, branchId),
-  });
-
-  if (!existingBranch) {
-    throw new NotFoundException(ERROR_MESSAGES.BRANCH_NOT_FOUND);
-  }
-
-  if (existingBranch.organizationId !== activeOrganizationId) {
-    throw new ForbiddenException(ERROR_MESSAGES.BRANCH_ACCESS_DENIED);
-  }
-};
+export const checkBranchAccess = createAccessChecker('Branch', async (db, branchId) =>
+  db.query.branch.findFirst({
+    where: (b, { eq }) => eq(b.id, branchId),
+    columns: { id: true, organizationId: true },
+  })
+);
 
 export const handleBranchDuplicateError = (error: unknown): never => {
   if (error instanceof Error) {

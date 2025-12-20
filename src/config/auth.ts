@@ -2,7 +2,7 @@ import { stripe } from '@better-auth/stripe';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { openAPI, organization } from 'better-auth/plugins';
-import { isNotNull, or } from 'drizzle-orm';
+import { eq, inArray, isNotNull, or } from 'drizzle-orm';
 import Stripe from 'stripe';
 
 import { db } from '../db';
@@ -17,12 +17,13 @@ const isGoogleOAuthEnabled = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
 const isStripeEnabled = !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
 
 async function hasUserEverHadTrial(userId: string): Promise<boolean> {
-  const subscriptionsWithTrial = await db.query.subscription.findMany({
+  const userTrialSubscription = await db.query.subscription.findFirst({
     where: (s, { eq, and }) =>
       and(eq(s.referenceId, userId), or(isNotNull(s.trialStart), eq(s.status, 'trialing'))),
+    columns: { id: true },
   });
 
-  if (subscriptionsWithTrial.length > 0) {
+  if (userTrialSubscription) {
     return true;
   }
 
@@ -31,20 +32,18 @@ async function hasUserEverHadTrial(userId: string): Promise<boolean> {
     columns: { organizationId: true },
   });
 
-  for (const membership of orgMemberships) {
-    const orgSubscription = await db.query.subscription.findFirst({
-      where: (s, { eq, and }) =>
-        and(
-          eq(s.referenceId, membership.organizationId),
-          or(isNotNull(s.trialStart), eq(s.status, 'trialing'))
-        ),
-    });
-    if (orgSubscription) {
-      return true;
-    }
+  if (orgMemberships.length === 0) {
+    return false;
   }
 
-  return false;
+  const orgIds = orgMemberships.map((m) => m.organizationId);
+  const orgTrialSubscription = await db.query.subscription.findFirst({
+    where: (s, { and }) =>
+      and(inArray(s.referenceId, orgIds), or(isNotNull(s.trialStart), eq(s.status, 'trialing'))),
+    columns: { id: true },
+  });
+
+  return !!orgTrialSubscription;
 }
 
 const stripeClient = isStripeEnabled

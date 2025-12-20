@@ -14,6 +14,7 @@ import {
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
+import { pickDefinedFields } from '../../../lib/schema-helpers';
 import {
   checkProcedureAccess,
   checkTreatmentPlanAccess,
@@ -206,17 +207,15 @@ export class TreatmentPlansService {
   ): Promise<TreatmentPlanResponse> {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
 
+    const nullableFields: (keyof UpdateTreatmentPlanInput)[] = [
+      'description',
+      'toothNumber',
+      'notes',
+    ];
+
     await this.db
       .update(treatmentPlan)
-      .set({
-        ...(input.dentistId !== undefined && { dentistId: input.dentistId }),
-        ...(input.title !== undefined && { title: input.title }),
-        ...(input.description !== undefined && { description: input.description || null }),
-        ...(input.toothNumber !== undefined && { toothNumber: input.toothNumber || null }),
-        ...(input.status !== undefined && { status: input.status }),
-        ...(input.estimatedCost !== undefined && { estimatedCost: input.estimatedCost }),
-        ...(input.notes !== undefined && { notes: input.notes || null }),
-      })
+      .set(pickDefinedFields(input, nullableFields))
       .where(eq(treatmentPlan.id, treatmentPlanId));
 
     return this.getTreatmentPlan(activeOrganizationId, treatmentPlanId);
@@ -270,17 +269,11 @@ export class TreatmentPlansService {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
     await checkProcedureAccess(this.db, procedureId, treatmentPlanId);
 
+    const nullableFields: (keyof UpdateProcedureInput)[] = ['description', 'toothNumber', 'notes'];
+
     const [updatedProcedure] = await this.db
       .update(treatmentProcedure)
-      .set({
-        ...(input.name !== undefined && { name: input.name }),
-        ...(input.description !== undefined && { description: input.description || null }),
-        ...(input.toothNumber !== undefined && { toothNumber: input.toothNumber || null }),
-        ...(input.status !== undefined && { status: input.status }),
-        ...(input.stepOrder !== undefined && { stepOrder: input.stepOrder }),
-        ...(input.cost !== undefined && { cost: input.cost }),
-        ...(input.notes !== undefined && { notes: input.notes || null }),
-      })
+      .set(pickDefinedFields(input, nullableFields))
       .where(eq(treatmentProcedure.id, procedureId))
       .returning();
 

@@ -1,24 +1,11 @@
-import { z } from 'zod';
+import { z } from '@hono/zod-openapi';
 
+import { PATIENT } from '../../../config/constants';
 import {
   createPaginatedResponseSchema,
   sanitizedString,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
-
-const PATIENT = {
-  NAME_MIN_LENGTH: 1,
-  NAME_MAX_LENGTH: 100,
-  CUSTOM_ID_MAX_LENGTH: 50,
-  PHONE_MAX_LENGTH: 20,
-  EMAIL_MAX_LENGTH: 255,
-  ADDRESS_MAX_LENGTH: 500,
-  CITY_MAX_LENGTH: 100,
-  STATE_MAX_LENGTH: 100,
-  POSTAL_CODE_MAX_LENGTH: 20,
-  COUNTRY_MAX_LENGTH: 100,
-  NOTES_MAX_LENGTH: 2000,
-} as const;
 
 const phoneSchema = z
   .string()

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hono/zod-openapi';
 
 export const errorResponseSchema = z.object({
   success: z.literal(false),

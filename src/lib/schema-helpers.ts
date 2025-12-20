@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hono/zod-openapi';
 
 export const paginationMetaSchema = z.object({
   total: z.number().int().min(0),
@@ -46,3 +46,27 @@ export const createUuidParamSchema = (paramName: string) =>
   z.object({
     [paramName]: z.uuid(),
   });
+
+export const pickDefinedFields = <T extends Record<string, unknown>>(
+  input: T,
+  nullableFields: (keyof T)[] = []
+): Partial<T> => {
+  const result: Partial<T> = {};
+
+  for (const key of Object.keys(input) as (keyof T)[]) {
+    const value = input[key];
+    if (value !== undefined) {
+      if (nullableFields.includes(key)) {
+        result[key] = (value || null) as T[keyof T];
+      } else {
+        result[key] = value;
+      }
+    }
+  }
+
+  return result;
+};
+
+export type NullableFieldsOf<T> = {
+  [K in keyof T]: null extends T[K] ? K : never;
+}[keyof T];

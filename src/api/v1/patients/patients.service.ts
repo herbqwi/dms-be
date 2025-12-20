@@ -7,6 +7,7 @@ import {
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
+import { pickDefinedFields } from '../../../lib/schema-helpers';
 import { checkSubscriptionLimit } from '../../../lib/subscription-limits';
 import {
   calculateAge,
@@ -171,30 +172,37 @@ export class PatientsService {
   ): Promise<PatientResponse> {
     await checkPatientAccess(this.db, patientId, activeOrganizationId);
 
+    const nullableFields: (keyof UpdatePatientInput)[] = [
+      'customId',
+      'gender',
+      'email',
+      'phone',
+      'address',
+      'city',
+      'state',
+      'postalCode',
+      'country',
+      'photoUrl',
+      'notes',
+      'primaryDentistId',
+    ];
+
+    const updateData = pickDefinedFields(
+      {
+        ...input,
+        dateOfBirth: input.dateOfBirth
+          ? input.dateOfBirth.toISOString().split('T')[0]
+          : input.dateOfBirth === null
+            ? null
+            : undefined,
+      },
+      nullableFields
+    );
+
     try {
       const [updatedPatient] = await this.db
         .update(patient)
-        .set({
-          ...(input.customId !== undefined && { customId: input.customId || null }),
-          ...(input.firstName !== undefined && { firstName: input.firstName }),
-          ...(input.lastName !== undefined && { lastName: input.lastName }),
-          ...(input.dateOfBirth !== undefined && {
-            dateOfBirth: input.dateOfBirth ? input.dateOfBirth.toISOString().split('T')[0] : null,
-          }),
-          ...(input.gender !== undefined && { gender: input.gender || null }),
-          ...(input.email !== undefined && { email: input.email || null }),
-          ...(input.phone !== undefined && { phone: input.phone || null }),
-          ...(input.address !== undefined && { address: input.address || null }),
-          ...(input.city !== undefined && { city: input.city || null }),
-          ...(input.state !== undefined && { state: input.state || null }),
-          ...(input.postalCode !== undefined && { postalCode: input.postalCode || null }),
-          ...(input.country !== undefined && { country: input.country || null }),
-          ...(input.photoUrl !== undefined && { photoUrl: input.photoUrl || null }),
-          ...(input.notes !== undefined && { notes: input.notes || null }),
-          ...(input.primaryDentistId !== undefined && {
-            primaryDentistId: input.primaryDentistId || null,
-          }),
-        })
+        .set(updateData)
         .where(eq(patient.id, patientId))
         .returning();
 

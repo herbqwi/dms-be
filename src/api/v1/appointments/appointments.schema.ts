@@ -1,15 +1,11 @@
-import { z } from 'zod';
+import { z } from '@hono/zod-openapi';
 
+import { APPOINTMENT } from '../../../config/constants';
 import {
   createPaginatedResponseSchema,
   sanitizedString,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
-
-const APPOINTMENT = {
-  NOTES_MAX_LENGTH: 2000,
-  CANCELLATION_REASON_MAX_LENGTH: 500,
-} as const;
 
 export const appointmentStatusSchema = z.enum([
   'scheduled',

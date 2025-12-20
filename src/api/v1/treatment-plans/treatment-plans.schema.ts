@@ -1,18 +1,11 @@
-import { z } from 'zod';
+import { z } from '@hono/zod-openapi';
 
+import { TREATMENT_PLAN } from '../../../config/constants';
 import {
   createPaginatedResponseSchema,
   sanitizedString,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
-
-const TREATMENT_PLAN = {
-  TITLE_MIN_LENGTH: 2,
-  TITLE_MAX_LENGTH: 255,
-  DESCRIPTION_MAX_LENGTH: 2000,
-  TOOTH_NUMBER_MAX_LENGTH: 20,
-  NOTES_MAX_LENGTH: 2000,
-} as const;
 
 const PROCEDURE = {
   NAME_MIN_LENGTH: 2,

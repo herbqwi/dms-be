@@ -1,17 +1,11 @@
-import { z } from 'zod';
+import { z } from '@hono/zod-openapi';
 
+import { DENTIST } from '../../../config/constants';
 import {
   createPaginatedResponseSchema,
   sanitizedString,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
-
-const DENTIST = {
-  LICENSE_NUMBER_MAX_LENGTH: 50,
-  SPECIALIZATION_MAX_LENGTH: 100,
-  PHONE_MAX_LENGTH: 20,
-  BIO_MAX_LENGTH: 2000,
-} as const;
 
 const phoneSchema = z
   .string()

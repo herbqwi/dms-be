@@ -1,4 +1,14 @@
-import type { OpenAPIHono } from '@hono/zod-openapi';
+import { OpenAPIHono } from '@hono/zod-openapi';
+
+import { appointmentsRoutes } from '../../src/api/v1/appointments';
+import { branchesRoutes } from '../../src/api/v1/branches';
+import { dentistsRoutes } from '../../src/api/v1/dentists';
+import { invoicesRoutes } from '../../src/api/v1/invoices';
+import { patientsRoutes } from '../../src/api/v1/patients';
+import { treatmentPlansRoutes } from '../../src/api/v1/treatment-plans';
+import type { Database } from '../../src/db';
+import { errorHandler, notFoundHandler } from '../../src/middlewares/error-handler';
+import type { AppVariables } from '../../src/types/hono';
 
 const TEST_BASE_URL = process.env.BETTER_AUTH_URL || 'http://localhost:3000';
 
@@ -35,7 +45,7 @@ export const createTestRequest = (
 };
 
 export const testRoute = async <T = unknown>(
-  app: OpenAPIHono,
+  app: OpenAPIHono<{ Variables: AppVariables }>,
   method: string,
   path: string,
   options?: Parameters<typeof createTestRequest>[2]
@@ -61,59 +71,55 @@ export const testRoute = async <T = unknown>(
   };
 };
 
-export const createMockUser = () => ({
-  id: crypto.randomUUID(),
-  name: 'Test User',
-  email: `test-${Date.now()}@example.com`,
-  emailVerified: true,
-  image: null,
-  createdAt: new Date(),
-  updatedAt: new Date(),
-});
+export interface TestAppOptions {
+  userId?: string;
+  organizationId?: string | null;
+  authenticated?: boolean;
+}
 
-export const createMockSession = (userId: string, activeOrganizationId: string | null = null) => ({
-  id: crypto.randomUUID(),
-  expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-  token: crypto.randomUUID(),
-  createdAt: new Date(),
-  updatedAt: new Date(),
-  ipAddress: '127.0.0.1',
-  userAgent: 'test-agent',
-  userId,
-  activeOrganizationId,
-});
+export const createTestApp = (db: Database, options: TestAppOptions = {}) => {
+  const app = new OpenAPIHono<{ Variables: AppVariables }>();
 
-export const createMockOrganization = () => ({
-  id: crypto.randomUUID(),
-  name: `Test Organization ${Date.now()}`,
-  slug: `test-org-${Date.now()}`,
-  logo: null,
-  metadata: null,
-  createdAt: new Date(),
-});
+  app.use('*', async (c, next) => {
+    if (options.authenticated === false) {
+      c.set('user', null);
+      c.set('session', null);
+      c.set('activeOrganizationId', null);
+    } else {
+      c.set('user', {
+        id: options.userId || 'test-user-id',
+        name: 'Test User',
+        email: 'test@example.com',
+        emailVerified: true,
+        image: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      c.set('session', {
+        id: 'test-session-id',
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        token: 'test-token',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        ipAddress: '127.0.0.1',
+        userAgent: 'test-agent',
+        userId: options.userId || 'test-user-id',
+        activeOrganizationId: options.organizationId ?? null,
+      });
+      c.set('activeOrganizationId', options.organizationId ?? null);
+    }
+    return next();
+  });
 
-export const createMockBranch = (organizationId: string) => ({
-  id: crypto.randomUUID(),
-  name: `Test Branch ${Date.now()}`,
-  code: `BR${Date.now()}`,
-  phone: '+1234567890',
-  email: `branch${Date.now()}@example.com`,
-  address: '123 Test St',
-  city: 'Test City',
-  state: 'Test State',
-  postalCode: '12345',
-  country: 'Test Country',
-  isMain: false,
-  isActive: true,
-  organizationId,
-  createdAt: new Date(),
-  updatedAt: new Date(),
-});
+  app.route('/patients', patientsRoutes(db));
+  app.route('/dentists', dentistsRoutes(db));
+  app.route('/branches', branchesRoutes(db));
+  app.route('/appointments', appointmentsRoutes(db));
+  app.route('/invoices', invoicesRoutes(db));
+  app.route('/treatment-plans', treatmentPlansRoutes(db));
 
-export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  app.onError(errorHandler);
+  app.notFound(notFoundHandler);
 
-export const randomString = (length = 10) => {
-  return Math.random()
-    .toString(36)
-    .substring(2, 2 + length);
+  return app;
 };

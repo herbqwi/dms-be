@@ -1,14 +1,11 @@
-import { z } from 'zod';
+import { z } from '@hono/zod-openapi';
 
+import { INVOICE } from '../../../config/constants';
 import {
   createPaginatedResponseSchema,
   sanitizedString,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
-
-const INVOICE = {
-  NOTES_MAX_LENGTH: 2000,
-} as const;
 
 const PAYMENT = {
   REFERENCE_MAX_LENGTH: 255,

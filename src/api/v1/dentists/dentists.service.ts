@@ -7,6 +7,7 @@ import {
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
+import { pickDefinedFields } from '../../../lib/schema-helpers';
 import { checkSubscriptionLimit } from '../../../lib/subscription-limits';
 import { checkDentistAccess, ensureOrganizationAccess } from './dentists.helpers';
 import type {
@@ -223,14 +224,16 @@ export class DentistsService {
   ): Promise<DentistResponse> {
     await checkDentistAccess(this.db, dentistId, activeOrganizationId);
 
+    const nullableFields: (keyof UpdateDentistInput)[] = [
+      'licenseNumber',
+      'specialization',
+      'phone',
+      'bio',
+    ];
+
     await this.db
       .update(dentist)
-      .set({
-        ...(input.licenseNumber !== undefined && { licenseNumber: input.licenseNumber || null }),
-        ...(input.specialization !== undefined && { specialization: input.specialization || null }),
-        ...(input.phone !== undefined && { phone: input.phone || null }),
-        ...(input.bio !== undefined && { bio: input.bio || null }),
-      })
+      .set(pickDefinedFields(input, nullableFields))
       .where(eq(dentist.id, dentistId));
 
     return this.getDentist(activeOrganizationId, dentistId);

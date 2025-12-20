@@ -8,6 +8,7 @@ import {
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
+import { pickDefinedFields } from '../../../lib/schema-helpers';
 import {
   checkInvoiceAccess,
   checkPaymentAccess,
@@ -165,18 +166,23 @@ export class InvoicesService {
   ): Promise<InvoiceResponse> {
     await checkInvoiceAccess(this.db, invoiceId, activeOrganizationId);
 
-    await this.db
-      .update(invoice)
-      .set({
-        ...(input.title !== undefined && { title: input.title }),
-        ...(input.totalAmount !== undefined && { totalAmount: input.totalAmount }),
-        ...(input.dueDate !== undefined && {
-          dueDate: input.dueDate ? new Date(input.dueDate) : null,
-        }),
-        ...(input.status !== undefined && { status: input.status }),
-        ...(input.notes !== undefined && { notes: input.notes || null }),
-      })
-      .where(eq(invoice.id, invoiceId));
+    const updateData = pickDefinedFields(
+      {
+        title: input.title,
+        totalAmount: input.totalAmount,
+        dueDate:
+          input.dueDate !== undefined
+            ? input.dueDate
+              ? new Date(input.dueDate)
+              : null
+            : undefined,
+        status: input.status,
+        notes: input.notes,
+      },
+      ['notes']
+    );
+
+    await this.db.update(invoice).set(updateData).where(eq(invoice.id, invoiceId));
 
     return this.getInvoice(activeOrganizationId, invoiceId);
   }
@@ -263,29 +269,33 @@ export class InvoicesService {
     const newStatus: InvoiceStatus =
       newPaidAmount >= existingInvoice!.totalAmount ? 'paid' : 'partial';
 
-    const [newPayment] = await this.db
-      .insert(payment)
-      .values({
-        invoiceId,
-        amount: input.amount,
-        paymentMethod: input.paymentMethod,
-        reference: input.reference || null,
-        receivedAt: input.receivedAt ? new Date(input.receivedAt) : new Date(),
-        notes: input.notes || null,
-      })
-      .returning();
+    const newPayment = await this.db.transaction(async (tx) => {
+      const [insertedPayment] = await tx
+        .insert(payment)
+        .values({
+          invoiceId,
+          amount: input.amount,
+          paymentMethod: input.paymentMethod,
+          reference: input.reference || null,
+          receivedAt: input.receivedAt ? new Date(input.receivedAt) : new Date(),
+          notes: input.notes || null,
+        })
+        .returning();
 
-    await this.db
-      .update(invoice)
-      .set({
-        paidAmount: newPaidAmount,
-        status: newStatus,
-      })
-      .where(eq(invoice.id, invoiceId));
+      await tx
+        .update(invoice)
+        .set({
+          paidAmount: newPaidAmount,
+          status: newStatus,
+        })
+        .where(eq(invoice.id, invoiceId));
+
+      return insertedPayment!;
+    });
 
     return {
-      ...newPayment!,
-      paymentMethod: newPayment!.paymentMethod || 'other',
+      ...newPayment,
+      paymentMethod: newPayment.paymentMethod || 'other',
     };
   }
 
@@ -315,14 +325,16 @@ export class InvoicesService {
           ? 'partial'
           : 'paid';
 
-    await this.db.delete(payment).where(eq(payment.id, paymentId));
+    await this.db.transaction(async (tx) => {
+      await tx.delete(payment).where(eq(payment.id, paymentId));
 
-    await this.db
-      .update(invoice)
-      .set({
-        paidAmount: newPaidAmount,
-        status: newStatus,
-      })
-      .where(eq(invoice.id, invoiceId));
+      await tx
+        .update(invoice)
+        .set({
+          paidAmount: newPaidAmount,
+          status: newStatus,
+        })
+        .where(eq(invoice.id, invoiceId));
+    });
   }
 }

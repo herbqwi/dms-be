@@ -1,29 +1,15 @@
 import type { Database } from '../../../db';
-import { ForbiddenException, NotFoundException } from '../../../lib/exceptions';
-import { ensureOrganizationAccess } from '../../../lib/subscription-limits';
+import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
+import { NotFoundException } from '../../../lib/exceptions';
 
 export { ensureOrganizationAccess };
 
-export const checkInvoiceAccess = async (
-  db: Database,
-  invoiceId: string,
-  activeOrganizationId: string | null
-): Promise<void> => {
-  const organizationId = ensureOrganizationAccess(activeOrganizationId);
-
-  const existingInvoice = await db.query.invoice.findFirst({
-    where: (invoices, { eq }) => eq(invoices.id, invoiceId),
+export const checkInvoiceAccess = createAccessChecker('Invoice', async (db, invoiceId) =>
+  db.query.invoice.findFirst({
+    where: (i, { eq }) => eq(i.id, invoiceId),
     columns: { id: true, organizationId: true },
-  });
-
-  if (!existingInvoice) {
-    throw new NotFoundException('Invoice not found');
-  }
-
-  if (existingInvoice.organizationId !== organizationId) {
-    throw new ForbiddenException('You do not have access to this invoice');
-  }
-};
+  })
+);
 
 export const checkPaymentAccess = async (
   db: Database,

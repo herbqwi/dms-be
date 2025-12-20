@@ -1,0 +1,236 @@
+# DMS Project Guidelines
+
+## Stack
+
+- Runtime: Bun
+- Framework: Hono with @hono/zod-openapi
+- Auth: Better Auth with Drizzle adapter
+- Database: PostgreSQL with Drizzle ORM
+- Validation: Zod (from @hono/zod-openapi)
+
+## Code Style
+
+### No Comments
+
+- Do not add inline comments or JSDoc comments
+- Code should be self-documenting through clear naming
+- Use descriptive variable and function names instead of comments
+
+### Imports
+
+- Use single-line imports when possible
+- Import Zod from `@hono/zod-openapi`, not from `zod` directly
+- Group imports: external packages first, then internal modules
+- Use type imports for type-only imports: `import type { X } from 'y'`
+
+### Centralization
+
+- Constants go in `src/config/constants.ts`
+- Shared utilities go in `src/lib/`
+- Use `createAccessChecker` from `src/lib/access-control.ts` for entity access checks
+- Use `pickDefinedFields` from `src/lib/schema-helpers.ts` for partial updates
+- Use `ensureOrganizationAccess` from `src/lib/access-control.ts` for org validation
+
+### DRY Principles
+
+- Never duplicate access check logic - use centralized utilities
+- Never duplicate update field patterns - use `pickDefinedFields`
+- Extract repeated patterns into reusable functions
+- Share validation schemas across related endpoints
+
+### SOLID Principles
+
+- Single Responsibility: Each service method does one thing
+- Open/Closed: Use factory functions like `createAccessChecker` for extensibility
+- Dependency Injection: Services receive `db` via constructor
+- Interface Segregation: Use specific types, not broad `any` or `unknown`
+
+### Database (Drizzle)
+
+- Use `db.transaction()` for operations affecting multiple tables
+- Use `Promise.all()` for parallel independent queries
+- Avoid N+1 queries - use `inArray` for batch lookups
+- Select only needed columns with `columns: { field: true }`
+- Use query builder for complex queries, relational queries for simple fetches
+
+### Hono Best Practices
+
+- Use OpenAPIHono for type-safe routes with automatic documentation
+- Define routes in `*.openapi.ts`, handlers in `*.routes.ts`, logic in `*.service.ts`
+- Use Hono's built-in middlewares (cors, etag, timing, etc.)
+- Return proper HTTP status codes (201 for create, 204 for delete)
+
+### Better Auth
+
+- Use drizzleAdapter with PostgreSQL provider
+- Configure plugins array conditionally based on environment
+- Use organization plugin for multi-tenancy
+- Store activeOrganizationId in session, access via `c.get('activeOrganizationId')`
+
+### Error Handling
+
+- Use custom exceptions from `src/lib/exceptions.ts`
+- Never use generic Error - use specific exception types
+- Include error details for debugging in development only
+- Handle duplicate key errors with ConflictException
+
+### Type Safety
+
+- Avoid non-null assertions (`!`) - use proper type guards
+- Use Drizzle's `$inferSelect` and `$inferInsert` for table types
+- Define explicit return types for service methods
+- Use Zod inference for input/output types: `z.infer<typeof schema>`
+
+### File Structure
+
+```
+src/api/v1/{feature}/
+  ├── index.ts           # Barrel export
+  ├── {feature}.helpers.ts    # Access checks, utilities
+  ├── {feature}.openapi.ts    # Route definitions
+  ├── {feature}.routes.ts     # Route handlers
+  ├── {feature}.schema.ts     # Zod schemas and types
+  └── {feature}.service.ts    # Business logic
+```
+
+### Naming Conventions
+
+- Files: kebab-case (e.g., `treatment-plans.service.ts`)
+- Variables/functions: camelCase
+- Types/Interfaces: PascalCase
+- Constants: UPPER_SNAKE_CASE
+- Database tables: snake_case
+
+### Performance
+
+- Use pagination for list endpoints
+- Batch database operations where possible
+- Cache subscription info within request lifecycle
+- Use `count()` aggregation instead of fetching all records
+
+### Security
+
+- Validate organization access on every protected endpoint
+- Check subscription limits before creating resources
+- Use parameterized queries (Drizzle handles this)
+- Never expose internal error details in production
+
+## Testing Guidelines
+
+### Test Structure
+
+```
+tests/
+  ├── setup.ts                    # Global test setup (migrations, env)
+  ├── helpers/
+  │   ├── test-db.ts              # Database connection and cleanup
+  │   ├── test-factories.ts       # Factory functions for test data
+  │   └── test-utils.ts           # App creation, request helpers
+  └── integration/
+      └── {feature}.test.ts       # Integration tests for each feature
+```
+
+### Writing Tests
+
+- Create integration tests for every new endpoint
+- Use `createFullTestContext()` for test organization with subscription
+- Use `createTestApp()` to create isolated test app instances
+- Use factory functions (`createTestPatient`, `createTestBranch`, etc.)
+- Clean up test data in `afterAll` hooks
+
+### Test Patterns
+
+```typescript
+describe('Feature API', () => {
+  let db: TestDatabase;
+  let organizationId: string;
+  let userId: string;
+  let cleanup: () => Promise<void>;
+
+  beforeAll(async () => {
+    const testDb = createTestDb();
+    db = testDb.db;
+    const context = await createFullTestContext(db, { plan: 'professional' });
+    organizationId = context.organization.id;
+    userId = context.user.id;
+    cleanup = context.cleanup;
+  });
+
+  afterAll(async () => {
+    await cleanup();
+  });
+
+  test('should create resource', async () => {
+    const app = createTestApp(db, { userId, organizationId });
+    const response = await testRoute(app, 'POST', '/resource', { body: {...} });
+    expect(response.status).toBe(201);
+  });
+});
+```
+
+### Error Response Format
+
+- Error responses follow format: `{ success, error: { message, code, status }, timestamp, path }`
+- Access error message via: `(response.body as { error?: { message?: string } }).error?.message`
+
+### Required Test Cases
+
+For each endpoint, test:
+
+- Happy path (successful operation)
+- 401 without authentication (`authenticated: false`)
+- 400 without active organization (`organizationId: null`)
+- 403 for cross-organization access
+- 404 for non-existent resources
+- 409 for duplicate key violations
+
+### Running Tests
+
+- `bun test` - Run all tests
+- `bun test tests/integration/{feature}.test.ts` - Run specific feature tests
+- `bun run scripts/setup-test-db.ts` - Reset test database
+
+## Swagger/OpenAPI Documentation
+
+### Route Definitions
+
+Define OpenAPI specs in `{feature}.openapi.ts`:
+
+```typescript
+export const createResourceRoute = createRoute({
+  method: 'post',
+  path: '/',
+  tags: ['Resources'],
+  summary: 'Create a new resource',
+  description: 'Creates a new resource for the active organization',
+  request: {
+    body: { content: { 'application/json': { schema: CreateResourceSchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Resource created',
+      content: { 'application/json': { schema: ResourceSchema } },
+    },
+    400: { description: 'Bad request', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+  security: [{ bearerAuth: [] }],
+});
+```
+
+### When Adding/Changing Features
+
+1. Update `{feature}.schema.ts` with Zod schemas
+2. Update `{feature}.openapi.ts` with route definitions
+3. Update `{feature}.routes.ts` with handlers
+4. Update `{feature}.service.ts` with business logic
+5. Add/update integration tests in `tests/integration/{feature}.test.ts`
+6. Verify Swagger docs at `/docs` endpoint
+
+### Schema Best Practices
+
+- Use `z.coerce.date()` for date inputs
+- Use `.openapi()` to add examples and descriptions
+- Share base schemas between create/update/response
+- Use `pickDefinedFields` helper for partial updates

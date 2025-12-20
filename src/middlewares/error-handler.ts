@@ -1,15 +1,9 @@
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
-import { ERROR_CODES, ERROR_MESSAGES } from '../config/constants';
+import { ERROR_CODES } from '../config/constants';
 import { logger } from '../config/logger';
 import type { ErrorResponse } from '../lib/error-schema';
-import {
-  BadRequestException,
-  ConflictException,
-  InternalServerErrorException,
-  NotFoundException,
-} from '../lib/exceptions';
 import { getCurrentUTC } from '../lib/timestamps';
 
 const STATUS_TO_ERROR_CODE: Record<number, string> = {
@@ -102,49 +96,4 @@ export const notFoundHandler = (c: Context) => {
     },
     404
   );
-};
-
-export const handleError = (error: unknown, defaultMessage?: string): never => {
-  if (error instanceof HTTPException) {
-    throw error;
-  }
-
-  if (error instanceof Error) {
-    if (error.message.includes('not found')) {
-      throw new NotFoundException(error.message);
-    }
-    if (error.message.includes('already exists') || error.message.includes('duplicate')) {
-      throw new ConflictException(error.message);
-    }
-    if (error.message.includes('Invalid') || error.message.includes('required')) {
-      throw new BadRequestException(error.message);
-    }
-
-    throw new InternalServerErrorException(defaultMessage);
-  }
-
-  throw new InternalServerErrorException(defaultMessage);
-};
-
-export const getIdFromParam = (c: Context, paramName = 'id'): number => {
-  const id = Number(c.req.param(paramName));
-  if (isNaN(id) || id <= 0) {
-    throw new BadRequestException(ERROR_MESSAGES.INVALID_ID);
-  }
-  return id;
-};
-
-export const parseQueryInt = (
-  value: string | undefined,
-  defaultValue: number,
-  maxValue?: number
-): number => {
-  if (!value) return defaultValue;
-  const parsed = Number(value);
-
-  if (maxValue && parsed > maxValue) {
-    return maxValue;
-  }
-
-  return isNaN(parsed) || parsed < 1 ? defaultValue : parsed;
 };

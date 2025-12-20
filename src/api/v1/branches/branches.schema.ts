@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hono/zod-openapi';
 
 import { BRANCH, VALIDATION } from '../../../config/constants';
 import {

@@ -7,6 +7,7 @@ import {
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
+import { pickDefinedFields } from '../../../lib/schema-helpers';
 import { checkSubscriptionLimit } from '../../../lib/subscription-limits';
 import { checkAppointmentAccess, ensureOrganizationAccess } from './appointments.helpers';
 import type {
@@ -186,22 +187,16 @@ export class AppointmentsService {
   ): Promise<AppointmentResponse> {
     await checkAppointmentAccess(this.db, appointmentId, activeOrganizationId);
 
+    const nullableFields: (keyof UpdateAppointmentInput)[] = [
+      'branchId',
+      'treatmentPlanId',
+      'notes',
+      'cancellationReason',
+    ];
+
     await this.db
       .update(appointment)
-      .set({
-        ...(input.dentistId !== undefined && { dentistId: input.dentistId }),
-        ...(input.branchId !== undefined && { branchId: input.branchId || null }),
-        ...(input.treatmentPlanId !== undefined && {
-          treatmentPlanId: input.treatmentPlanId || null,
-        }),
-        ...(input.startTime !== undefined && { startTime: input.startTime }),
-        ...(input.endTime !== undefined && { endTime: input.endTime }),
-        ...(input.status !== undefined && { status: input.status }),
-        ...(input.notes !== undefined && { notes: input.notes || null }),
-        ...(input.cancellationReason !== undefined && {
-          cancellationReason: input.cancellationReason || null,
-        }),
-      })
+      .set(pickDefinedFields(input, nullableFields))
       .where(eq(appointment.id, appointmentId));
 
     return this.getAppointment(activeOrganizationId, appointmentId);

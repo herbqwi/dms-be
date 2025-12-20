@@ -1,32 +1,24 @@
-import type { Database } from '../../../db';
-import { ConflictException, ForbiddenException, NotFoundException } from '../../../lib/exceptions';
-import { ensureOrganizationAccess } from '../../../lib/subscription-limits';
+import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
+import { ConflictException } from '../../../lib/exceptions';
 
 export { ensureOrganizationAccess };
 
-export const checkPatientAccess = async (
-  db: Database,
-  patientId: string,
-  activeOrganizationId: string | null
-): Promise<void> => {
-  const organizationId = ensureOrganizationAccess(activeOrganizationId);
-
-  const existingPatient = await db.query.patient.findFirst({
-    where: (patients, { eq }) => eq(patients.id, patientId),
+export const checkPatientAccess = createAccessChecker('Patient', async (db, patientId) =>
+  db.query.patient.findFirst({
+    where: (p, { eq }) => eq(p.id, patientId),
     columns: { id: true, organizationId: true },
-  });
-
-  if (!existingPatient) {
-    throw new NotFoundException('Patient not found');
-  }
-
-  if (existingPatient.organizationId !== organizationId) {
-    throw new ForbiddenException('You do not have access to this patient');
-  }
-};
+  })
+);
 
 export const handlePatientDuplicateError = (error: unknown): never => {
-  if (error instanceof Error && error.message.includes('patient_organization_custom_id_unique')) {
+  const errorObj = error as { cause?: { code?: string; constraint_name?: string } };
+  const isUniqueViolation =
+    errorObj?.cause?.code === '23505' ||
+    errorObj?.cause?.constraint_name === 'patient_organization_custom_id_unique' ||
+    String(error).includes('patient_organization_custom_id_unique') ||
+    String(error).includes('23505');
+
+  if (isUniqueViolation) {
     throw new ConflictException(
       'A patient with this custom ID already exists in this organization'
     );
