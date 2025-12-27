@@ -1,6 +1,12 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 
+import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
+import {
+  getSubscriptionCache,
+  requireParam,
+  withOrganizationAndPermission,
+} from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
 import type { AppVariables } from '../../../types/hono';
 import {
@@ -19,12 +25,12 @@ export const appointmentsRoutes = (db: Database) => {
   app.use('*', requireAuth);
 
   app.openapi(createAppointmentRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const subscriptionCache = c.get('subscriptionCache');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.APPOINTMENTS_CREATE);
+    const subscriptionCache = getSubscriptionCache(c);
     const input = c.req.valid('json');
 
     const appointment = await appointmentsService.createAppointment(
-      activeOrganizationId,
+      organizationId,
       input,
       subscriptionCache
     );
@@ -33,11 +39,11 @@ export const appointmentsRoutes = (db: Database) => {
   });
 
   app.openapi(getAppointmentsRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.APPOINTMENTS_READ);
     const { page, limit, ...query } = c.req.valid('query');
 
     const appointments = await appointmentsService.getAppointments(
-      activeOrganizationId,
+      organizationId,
       page,
       limit,
       query
@@ -47,25 +53,24 @@ export const appointmentsRoutes = (db: Database) => {
   });
 
   app.openapi(getAppointmentRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { appointmentId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.APPOINTMENTS_READ);
+    const params = c.req.valid('param');
+    const appointmentId = requireParam(params, 'appointmentId');
 
-    const appointment = await appointmentsService.getAppointment(
-      activeOrganizationId,
-      appointmentId!
-    );
+    const appointment = await appointmentsService.getAppointment(organizationId, appointmentId);
 
     return c.json(appointment, 200);
   });
 
   app.openapi(updateAppointmentRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { appointmentId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.APPOINTMENTS_UPDATE);
+    const params = c.req.valid('param');
+    const appointmentId = requireParam(params, 'appointmentId');
     const input = c.req.valid('json');
 
     const appointment = await appointmentsService.updateAppointment(
-      activeOrganizationId,
-      appointmentId!,
+      organizationId,
+      appointmentId,
       input
     );
 
@@ -73,10 +78,11 @@ export const appointmentsRoutes = (db: Database) => {
   });
 
   app.openapi(deleteAppointmentRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { appointmentId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.APPOINTMENTS_DELETE);
+    const params = c.req.valid('param');
+    const appointmentId = requireParam(params, 'appointmentId');
 
-    await appointmentsService.deleteAppointment(activeOrganizationId, appointmentId!);
+    await appointmentsService.deleteAppointment(organizationId, appointmentId);
 
     return c.body(null, 204);
   });

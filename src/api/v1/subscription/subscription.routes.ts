@@ -1,6 +1,8 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 
+import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
+import { getSubscriptionCache, withOrganizationAndPermission } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
 import type { AppVariables } from '../../../types/hono';
 import {
@@ -17,11 +19,11 @@ export const subscriptionRoutes = (db: Database) => {
   app.use('*', requireAuth);
 
   app.openapi(getSubscriptionRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const subscriptionCache = c.get('subscriptionCache');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.SUBSCRIPTION_READ);
+    const subscriptionCache = getSubscriptionCache(c);
 
     const subscription = await subscriptionService.getSubscription(
-      activeOrganizationId,
+      organizationId,
       subscriptionCache
     );
 
@@ -29,19 +31,19 @@ export const subscriptionRoutes = (db: Database) => {
   });
 
   app.openapi(getSubscriptionUsageRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const subscriptionCache = c.get('subscriptionCache');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.SUBSCRIPTION_READ);
+    const subscriptionCache = getSubscriptionCache(c);
 
-    const usage = await subscriptionService.getUsage(activeOrganizationId, subscriptionCache);
+    const usage = await subscriptionService.getUsage(organizationId, subscriptionCache);
 
     return c.json(usage, 200);
   });
 
   app.openapi(getPlansRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const subscriptionCache = c.get('subscriptionCache');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.SUBSCRIPTION_READ);
+    const subscriptionCache = getSubscriptionCache(c);
 
-    const plans = await subscriptionService.getPlans(activeOrganizationId, subscriptionCache);
+    const plans = await subscriptionService.getPlans(organizationId, subscriptionCache);
 
     return c.json(plans, 200);
   });

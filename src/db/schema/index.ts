@@ -6,5 +6,6 @@ export * from './dentists.schema';
 export * from './invoices.schema';
 export * from './organization.schema';
 export * from './patients.schema';
+export * from './rbac.schema';
 export * from './relations';
 export * from './treatment-plans.schema';

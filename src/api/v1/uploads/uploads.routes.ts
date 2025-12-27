@@ -1,8 +1,10 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 
+import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
-import { ensureOrganizationAccess } from '../../../lib/access-control';
 import { BadRequestException } from '../../../lib/exceptions';
+import { checkPermission } from '../../../lib/rbac';
+import { getOrganizationId } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
 import type { AppVariables } from '../../../types/hono';
 import {
@@ -20,13 +22,14 @@ export const uploadsRoutes = (_db: Database) => {
   app.use('*', requireAuth);
 
   app.openapi(getStorageConfigRoute, async (c) => {
+    checkPermission(c, PERMISSIONS.UPLOADS_READ);
     const config = uploadsService.getStorageConfig();
     return c.json(config, 200);
   });
 
   app.openapi(uploadImageRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    checkPermission(c, PERMISSIONS.UPLOADS_CREATE);
+    const organizationId = getOrganizationId(c);
 
     const query = c.req.valid('query');
     const formData = await c.req.formData();
@@ -42,8 +45,8 @@ export const uploadsRoutes = (_db: Database) => {
   });
 
   app.openapi(getPresignedUploadUrlRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    checkPermission(c, PERMISSIONS.UPLOADS_CREATE);
+    const organizationId = getOrganizationId(c);
 
     const input = c.req.valid('json');
     const result = await uploadsService.getPresignedUploadUrl(organizationId, input);
@@ -52,8 +55,8 @@ export const uploadsRoutes = (_db: Database) => {
   });
 
   app.openapi(deleteFileRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    checkPermission(c, PERMISSIONS.UPLOADS_DELETE);
+    const organizationId = getOrganizationId(c);
 
     const { key } = c.req.valid('json');
     await uploadsService.deleteFile(organizationId, key);

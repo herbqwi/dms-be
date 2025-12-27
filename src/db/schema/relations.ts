@@ -7,6 +7,7 @@ import { dentist } from './dentists.schema';
 import { invoice, payment } from './invoices.schema';
 import { invitation, member, organization } from './organization.schema';
 import { patient } from './patients.schema';
+import { permission, role, rolePermission } from './rbac.schema';
 import { treatmentPlan, treatmentProcedure } from './treatment-plans.schema';
 
 export const userRelations = relations(user, ({ many }) => ({
@@ -39,6 +40,7 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   appointments: many(appointment),
   treatmentPlans: many(treatmentPlan),
   invoices: many(invoice),
+  roles: many(role),
 }));
 
 export const memberRelations = relations(member, ({ one }) => ({
@@ -167,5 +169,28 @@ export const paymentRelations = relations(payment, ({ one }) => ({
   invoice: one(invoice, {
     fields: [payment.invoiceId],
     references: [invoice.id],
+  }),
+}));
+
+export const roleRelations = relations(role, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [role.organizationId],
+    references: [organization.id],
+  }),
+  rolePermissions: many(rolePermission),
+}));
+
+export const permissionRelations = relations(permission, ({ many }) => ({
+  rolePermissions: many(rolePermission),
+}));
+
+export const rolePermissionRelations = relations(rolePermission, ({ one }) => ({
+  role: one(role, {
+    fields: [rolePermission.roleId],
+    references: [role.id],
+  }),
+  permission: one(permission, {
+    fields: [rolePermission.permissionId],
+    references: [permission.id],
   }),
 }));

@@ -5,9 +5,11 @@ import { branchesRoutes } from '../../src/api/v1/branches';
 import { dentistsRoutes } from '../../src/api/v1/dentists';
 import { invoicesRoutes } from '../../src/api/v1/invoices';
 import { patientsRoutes } from '../../src/api/v1/patients';
+import { rolesRoutes } from '../../src/api/v1/roles';
 import { subscriptionRoutes } from '../../src/api/v1/subscription';
 import { treatmentPlansRoutes } from '../../src/api/v1/treatment-plans';
 import type { Database } from '../../src/db';
+import { createPermissionCache, getUserPermissionsCached } from '../../src/lib/rbac';
 import { createSubscriptionCache } from '../../src/lib/subscription-limits';
 import { errorHandler, notFoundHandler } from '../../src/middlewares/error-handler';
 import type { AppVariables } from '../../src/types/hono';
@@ -84,14 +86,21 @@ export const createTestApp = (db: Database, options: TestAppOptions = {}) => {
 
   app.use('*', async (c, next) => {
     c.set('subscriptionCache', createSubscriptionCache());
+    c.set('permissionCache', createPermissionCache());
 
     if (options.authenticated === false) {
       c.set('user', null);
       c.set('session', null);
       c.set('activeOrganizationId', null);
+      c.set('permissions', new Set());
+      c.set('userRole', '');
+      c.set('isOwner', false);
     } else {
+      const userId = options.userId || 'test-user-id';
+      const activeOrganizationId = options.organizationId ?? null;
+
       c.set('user', {
-        id: options.userId || 'test-user-id',
+        id: userId,
         name: 'Test User',
         email: 'test@example.com',
         emailVerified: true,
@@ -107,10 +116,26 @@ export const createTestApp = (db: Database, options: TestAppOptions = {}) => {
         updatedAt: new Date(),
         ipAddress: '127.0.0.1',
         userAgent: 'test-agent',
-        userId: options.userId || 'test-user-id',
-        activeOrganizationId: options.organizationId ?? null,
+        userId,
+        activeOrganizationId,
       });
-      c.set('activeOrganizationId', options.organizationId ?? null);
+      c.set('activeOrganizationId', activeOrganizationId);
+
+      if (activeOrganizationId) {
+        const { permissions, roleName, isOwner } = await getUserPermissionsCached(
+          db,
+          userId,
+          activeOrganizationId,
+          c.get('permissionCache')
+        );
+        c.set('permissions', permissions);
+        c.set('userRole', roleName);
+        c.set('isOwner', isOwner);
+      } else {
+        c.set('permissions', new Set());
+        c.set('userRole', '');
+        c.set('isOwner', false);
+      }
     }
     return next();
   });
@@ -122,6 +147,7 @@ export const createTestApp = (db: Database, options: TestAppOptions = {}) => {
   app.route('/invoices', invoicesRoutes(db));
   app.route('/treatment-plans', treatmentPlansRoutes(db));
   app.route('/subscription', subscriptionRoutes(db));
+  app.route('/roles', rolesRoutes(db));
 
   app.onError(errorHandler);
   app.notFound(notFoundHandler);

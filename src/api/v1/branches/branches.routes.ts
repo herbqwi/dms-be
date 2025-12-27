@@ -1,6 +1,8 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 
+import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
+import { getSubscriptionCache, withOrganizationAndPermission } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
 import type { AppVariables } from '../../../types/hono';
 import {
@@ -19,52 +21,48 @@ export const branchesRoutes = (db: Database) => {
   app.use('*', requireAuth);
 
   app.openapi(createBranchRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const subscriptionCache = c.get('subscriptionCache');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.BRANCHES_CREATE);
+    const subscriptionCache = getSubscriptionCache(c);
     const input = c.req.valid('json');
 
-    const branch = await branchesService.createBranch(
-      activeOrganizationId,
-      input,
-      subscriptionCache
-    );
+    const branch = await branchesService.createBranch(organizationId, input, subscriptionCache);
 
     return c.json(branch, 201);
   });
 
   app.openapi(getBranchesRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.BRANCHES_READ);
     const { page, limit, ...query } = c.req.valid('query');
 
-    const branches = await branchesService.getBranches(activeOrganizationId, page, limit, query);
+    const branches = await branchesService.getBranches(organizationId, page, limit, query);
 
     return c.json(branches, 200);
   });
 
   app.openapi(getBranchRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.BRANCHES_READ);
     const { branchId } = c.req.valid('param');
 
-    const branch = await branchesService.getBranch(activeOrganizationId, branchId);
+    const branch = await branchesService.getBranch(organizationId, branchId);
 
     return c.json(branch, 200);
   });
 
   app.openapi(updateBranchRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.BRANCHES_UPDATE);
     const { branchId } = c.req.valid('param');
     const input = c.req.valid('json');
 
-    const branch = await branchesService.updateBranch(activeOrganizationId, branchId, input);
+    const branch = await branchesService.updateBranch(organizationId, branchId, input);
 
     return c.json(branch, 200);
   });
 
   app.openapi(deleteBranchRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.BRANCHES_DELETE);
     const { branchId } = c.req.valid('param');
 
-    await branchesService.deleteBranch(activeOrganizationId, branchId);
+    await branchesService.deleteBranch(organizationId, branchId);
 
     return c.body(null, 204);
   });

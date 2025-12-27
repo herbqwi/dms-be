@@ -1,0 +1,81 @@
+import { OpenAPIHono } from '@hono/zod-openapi';
+
+import { PERMISSIONS } from '../../../config/constants';
+import type { Database } from '../../../db';
+import { requireParam, withOrganizationAndPermission } from '../../../lib/route-helpers';
+import { requireAuth } from '../../../middlewares/auth';
+import type { AppVariables } from '../../../types/hono';
+import {
+  createRoleRoute,
+  deleteRoleRoute,
+  getPermissionsRoute,
+  getRoleRoute,
+  getRolesRoute,
+  setRolePermissionsRoute,
+  updateRoleRoute,
+} from './roles.openapi';
+import { RolesService } from './roles.service';
+
+export const rolesRoutes = (db: Database) => {
+  const app = new OpenAPIHono<{ Variables: AppVariables }>();
+  const rolesService = new RolesService(db);
+
+  app.use('*', requireAuth);
+
+  app.openapi(getPermissionsRoute, async (c) => {
+    const { page, limit } = c.req.valid('query');
+    const permissions = await rolesService.getAllPermissions(page, limit);
+    return c.json(permissions, 200);
+  });
+
+  app.openapi(createRoleRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.ROLES_CREATE);
+    const input = c.req.valid('json');
+    const role = await rolesService.createRole(organizationId, input);
+    return c.json(role, 201);
+  });
+
+  app.openapi(getRolesRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.ROLES_READ);
+    const { page, limit, ...query } = c.req.valid('query');
+    const roles = await rolesService.getRoles(organizationId, page, limit, query);
+    return c.json(roles, 200);
+  });
+
+  app.openapi(getRoleRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.ROLES_READ);
+    const params = c.req.valid('param');
+    const roleId = requireParam(params, 'roleId');
+    const role = await rolesService.getRoleWithPermissions(organizationId, roleId);
+    return c.json(role, 200);
+  });
+
+  app.openapi(updateRoleRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.ROLES_UPDATE);
+    const params = c.req.valid('param');
+    const roleId = requireParam(params, 'roleId');
+    const input = c.req.valid('json');
+    await rolesService.updateRole(organizationId, roleId, input);
+    const role = await rolesService.getRoleWithPermissions(organizationId, roleId);
+    return c.json(role, 200);
+  });
+
+  app.openapi(deleteRoleRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.ROLES_DELETE);
+    const params = c.req.valid('param');
+    const roleId = requireParam(params, 'roleId');
+    await rolesService.deleteRole(organizationId, roleId);
+    return c.body(null, 204);
+  });
+
+  app.openapi(setRolePermissionsRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.ROLES_UPDATE);
+    const params = c.req.valid('param');
+    const roleId = requireParam(params, 'roleId');
+    const input = c.req.valid('json');
+    const role = await rolesService.setRolePermissions(organizationId, roleId, input);
+    return c.json(role, 200);
+  });
+
+  return app;
+};

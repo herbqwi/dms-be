@@ -1,7 +1,9 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 
+import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { createAuditLogger, extractAuditContext } from '../../../lib/audit';
+import { requireParam, withOrganizationAndPermission } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
 import type { AppVariables } from '../../../types/hono';
 import {
@@ -16,23 +18,26 @@ import {
 } from './invoices.openapi';
 import { InvoicesService } from './invoices.service';
 
+const createAuditLoggerForContext = (
+  db: Database,
+  c: Parameters<typeof extractAuditContext>[0]
+) => {
+  return createAuditLogger(db, extractAuditContext(c));
+};
+
 export const invoicesRoutes = (db: Database) => {
   const app = new OpenAPIHono<{ Variables: AppVariables }>();
   const invoicesService = new InvoicesService(db);
 
-  const getAuditLogger = (c: Parameters<typeof extractAuditContext>[0]) => {
-    return createAuditLogger(db, extractAuditContext(c));
-  };
-
   app.use('*', requireAuth);
 
   app.openapi(createInvoiceRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.INVOICES_CREATE);
     const input = c.req.valid('json');
 
-    const inv = await invoicesService.createInvoice(activeOrganizationId, input);
+    const inv = await invoicesService.createInvoice(organizationId, input);
 
-    getAuditLogger(c).logCreate('invoice', inv.id, {
+    createAuditLoggerForContext(db, c).logCreate('invoice', inv.id, {
       invoiceNumber: inv.invoiceNumber,
       totalAmount: inv.totalAmount,
       patientId: inv.patientId,
@@ -42,40 +47,43 @@ export const invoicesRoutes = (db: Database) => {
   });
 
   app.openapi(getInvoicesRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.INVOICES_READ);
     const { page, limit, ...query } = c.req.valid('query');
 
-    const invoices = await invoicesService.getInvoices(activeOrganizationId, page, limit, query);
+    const invoices = await invoicesService.getInvoices(organizationId, page, limit, query);
 
     return c.json(invoices, 200);
   });
 
   app.openapi(getInvoiceRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { invoiceId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.INVOICES_READ);
+    const params = c.req.valid('param');
+    const invoiceId = requireParam(params, 'invoiceId');
 
-    const inv = await invoicesService.getInvoice(activeOrganizationId, invoiceId!);
+    const inv = await invoicesService.getInvoice(organizationId, invoiceId);
 
     return c.json(inv, 200);
   });
 
   app.openapi(updateInvoiceRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { invoiceId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.INVOICES_UPDATE);
+    const params = c.req.valid('param');
+    const invoiceId = requireParam(params, 'invoiceId');
     const input = c.req.valid('json');
 
-    const inv = await invoicesService.updateInvoice(activeOrganizationId, invoiceId!, input);
+    const inv = await invoicesService.updateInvoice(organizationId, invoiceId, input);
 
     return c.json(inv, 200);
   });
 
   app.openapi(issueInvoiceRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { invoiceId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.INVOICES_ISSUE);
+    const params = c.req.valid('param');
+    const invoiceId = requireParam(params, 'invoiceId');
 
-    const inv = await invoicesService.issueInvoice(activeOrganizationId, invoiceId!);
+    const inv = await invoicesService.issueInvoice(organizationId, invoiceId);
 
-    getAuditLogger(c).log({
+    createAuditLoggerForContext(db, c).log({
       action: 'update',
       entityType: 'invoice',
       entityId: inv.id,
@@ -86,12 +94,13 @@ export const invoicesRoutes = (db: Database) => {
   });
 
   app.openapi(cancelInvoiceRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { invoiceId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.INVOICES_CANCEL);
+    const params = c.req.valid('param');
+    const invoiceId = requireParam(params, 'invoiceId');
 
-    const inv = await invoicesService.cancelInvoice(activeOrganizationId, invoiceId!);
+    const inv = await invoicesService.cancelInvoice(organizationId, invoiceId);
 
-    getAuditLogger(c).log({
+    createAuditLoggerForContext(db, c).log({
       action: 'update',
       entityType: 'invoice',
       entityId: inv.id,
@@ -102,13 +111,14 @@ export const invoicesRoutes = (db: Database) => {
   });
 
   app.openapi(addPaymentRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { invoiceId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.PAYMENTS_CREATE);
+    const params = c.req.valid('param');
+    const invoiceId = requireParam(params, 'invoiceId');
     const input = c.req.valid('json');
 
-    const pmt = await invoicesService.addPayment(activeOrganizationId, invoiceId!, input);
+    const pmt = await invoicesService.addPayment(organizationId, invoiceId, input);
 
-    getAuditLogger(c).logCreate('payment', pmt.id, {
+    createAuditLoggerForContext(db, c).logCreate('payment', pmt.id, {
       invoiceId,
       amount: pmt.amount,
       paymentMethod: pmt.paymentMethod,
@@ -118,12 +128,14 @@ export const invoicesRoutes = (db: Database) => {
   });
 
   app.openapi(deletePaymentRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { invoiceId, paymentId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.PAYMENTS_DELETE);
+    const params = c.req.valid('param');
+    const invoiceId = requireParam(params, 'invoiceId');
+    const paymentId = requireParam(params, 'paymentId');
 
-    await invoicesService.deletePayment(activeOrganizationId, invoiceId!, paymentId!);
+    await invoicesService.deletePayment(organizationId, invoiceId, paymentId);
 
-    getAuditLogger(c).logDelete('payment', paymentId!, { invoiceId });
+    createAuditLoggerForContext(db, c).logDelete('payment', paymentId, { invoiceId });
 
     return c.body(null, 204);
   });

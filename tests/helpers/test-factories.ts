@@ -228,6 +228,61 @@ export const createTestPayment = async (
   return payment!;
 };
 
+export const createTestPermission = async (
+  db: TestDatabase,
+  name: string,
+  resource: string,
+  action: string
+) => {
+  const [permission] = await db
+    .insert(schema.permission)
+    .values({
+      name,
+      description: `Permission for ${name}`,
+      resource,
+      action,
+    })
+    .returning();
+
+  return permission!;
+};
+
+export const createTestRole = async (
+  db: TestDatabase,
+  organizationId: string | null,
+  overrides?: Partial<schema.NewRole>
+) => {
+  const id = uniqueId();
+  const [role] = await db
+    .insert(schema.role)
+    .values({
+      name: overrides?.name || `test-role-${id}`,
+      description: overrides?.description || `Test Role ${id}`,
+      organizationId,
+      isSystem: overrides?.isSystem ?? false,
+      ...overrides,
+    })
+    .returning();
+
+  return role!;
+};
+
+export const assignPermissionToRole = async (
+  db: TestDatabase,
+  roleId: string,
+  permissionId: string
+) => {
+  const [rolePermission] = await db
+    .insert(schema.rolePermission)
+    .values({
+      roleId,
+      permissionId,
+    })
+    .returning();
+
+  return rolePermission!;
+};
+
 export interface TestContext {
   db: TestDatabase;
   organization: schema.Organization;

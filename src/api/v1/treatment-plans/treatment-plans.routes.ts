@@ -1,6 +1,8 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 
+import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
+import { requireParam, withOrganizationAndPermission } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
 import type { AppVariables } from '../../../types/hono';
 import {
@@ -22,23 +24,20 @@ export const treatmentPlansRoutes = (db: Database) => {
   app.use('*', requireAuth);
 
   app.openapi(createTreatmentPlanRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.TREATMENT_PLANS_CREATE);
     const input = c.req.valid('json');
 
-    const treatmentPlan = await treatmentPlansService.createTreatmentPlan(
-      activeOrganizationId,
-      input
-    );
+    const treatmentPlan = await treatmentPlansService.createTreatmentPlan(organizationId, input);
 
     return c.json(treatmentPlan, 201);
   });
 
   app.openapi(getTreatmentPlansRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.TREATMENT_PLANS_READ);
     const { page, limit, ...query } = c.req.valid('query');
 
     const treatmentPlans = await treatmentPlansService.getTreatmentPlans(
-      activeOrganizationId,
+      organizationId,
       page,
       limit,
       query
@@ -48,25 +47,27 @@ export const treatmentPlansRoutes = (db: Database) => {
   });
 
   app.openapi(getTreatmentPlanRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { treatmentPlanId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.TREATMENT_PLANS_READ);
+    const params = c.req.valid('param');
+    const treatmentPlanId = requireParam(params, 'treatmentPlanId');
 
     const treatmentPlan = await treatmentPlansService.getTreatmentPlan(
-      activeOrganizationId,
-      treatmentPlanId!
+      organizationId,
+      treatmentPlanId
     );
 
     return c.json(treatmentPlan, 200);
   });
 
   app.openapi(updateTreatmentPlanRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { treatmentPlanId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.TREATMENT_PLANS_UPDATE);
+    const params = c.req.valid('param');
+    const treatmentPlanId = requireParam(params, 'treatmentPlanId');
     const input = c.req.valid('json');
 
     const treatmentPlan = await treatmentPlansService.updateTreatmentPlan(
-      activeOrganizationId,
-      treatmentPlanId!,
+      organizationId,
+      treatmentPlanId,
       input
     );
 
@@ -74,22 +75,24 @@ export const treatmentPlansRoutes = (db: Database) => {
   });
 
   app.openapi(deleteTreatmentPlanRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { treatmentPlanId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.TREATMENT_PLANS_DELETE);
+    const params = c.req.valid('param');
+    const treatmentPlanId = requireParam(params, 'treatmentPlanId');
 
-    await treatmentPlansService.deleteTreatmentPlan(activeOrganizationId, treatmentPlanId!);
+    await treatmentPlansService.deleteTreatmentPlan(organizationId, treatmentPlanId);
 
     return c.body(null, 204);
   });
 
   app.openapi(addProcedureRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { treatmentPlanId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.TREATMENT_PLANS_UPDATE);
+    const params = c.req.valid('param');
+    const treatmentPlanId = requireParam(params, 'treatmentPlanId');
     const input = c.req.valid('json');
 
     const procedure = await treatmentPlansService.addProcedure(
-      activeOrganizationId,
-      treatmentPlanId!,
+      organizationId,
+      treatmentPlanId,
       input
     );
 
@@ -97,14 +100,16 @@ export const treatmentPlansRoutes = (db: Database) => {
   });
 
   app.openapi(updateProcedureRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { treatmentPlanId, procedureId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.TREATMENT_PLANS_UPDATE);
+    const params = c.req.valid('param');
+    const treatmentPlanId = requireParam(params, 'treatmentPlanId');
+    const procedureId = requireParam(params, 'procedureId');
     const input = c.req.valid('json');
 
     const procedure = await treatmentPlansService.updateProcedure(
-      activeOrganizationId,
-      treatmentPlanId!,
-      procedureId!,
+      organizationId,
+      treatmentPlanId,
+      procedureId,
       input
     );
 
@@ -112,14 +117,12 @@ export const treatmentPlansRoutes = (db: Database) => {
   });
 
   app.openapi(deleteProcedureRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { treatmentPlanId, procedureId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.TREATMENT_PLANS_UPDATE);
+    const params = c.req.valid('param');
+    const treatmentPlanId = requireParam(params, 'treatmentPlanId');
+    const procedureId = requireParam(params, 'procedureId');
 
-    await treatmentPlansService.deleteProcedure(
-      activeOrganizationId,
-      treatmentPlanId!,
-      procedureId!
-    );
+    await treatmentPlansService.deleteProcedure(organizationId, treatmentPlanId, procedureId);
 
     return c.body(null, 204);
   });

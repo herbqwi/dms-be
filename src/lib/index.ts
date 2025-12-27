@@ -4,6 +4,7 @@ export * from './exceptions';
 export * from './filters';
 export * from './openapi';
 export * from './pagination';
+export * from './rbac';
 export * from './schema-helpers';
 export * from './subscription-events';
 export * from './subscription-limits';

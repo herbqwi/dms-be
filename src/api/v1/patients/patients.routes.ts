@@ -1,6 +1,12 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 
+import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
+import {
+  getSubscriptionCache,
+  requireParam,
+  withOrganizationAndPermission,
+} from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
 import type { AppVariables } from '../../../types/hono';
 import {
@@ -20,66 +26,60 @@ export const patientsRoutes = (db: Database) => {
   app.use('*', requireAuth);
 
   app.openapi(createPatientRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const subscriptionCache = c.get('subscriptionCache');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.PATIENTS_CREATE);
+    const subscriptionCache = getSubscriptionCache(c);
     const input = c.req.valid('json');
 
-    const patient = await patientsService.createPatient(
-      activeOrganizationId,
-      input,
-      subscriptionCache
-    );
+    const patient = await patientsService.createPatient(organizationId, input, subscriptionCache);
 
     return c.json(patient, 201);
   });
 
   app.openapi(getPatientsRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.PATIENTS_READ);
     const { page, limit, ...query } = c.req.valid('query');
 
-    const patients = await patientsService.getPatients(activeOrganizationId, page, limit, query);
+    const patients = await patientsService.getPatients(organizationId, page, limit, query);
 
     return c.json(patients, 200);
   });
 
   app.openapi(getPatientsSummaryRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.PATIENTS_READ);
     const { page, limit, ...query } = c.req.valid('query');
 
-    const patients = await patientsService.getPatientsSummary(
-      activeOrganizationId,
-      page,
-      limit,
-      query
-    );
+    const patients = await patientsService.getPatientsSummary(organizationId, page, limit, query);
 
     return c.json(patients, 200);
   });
 
   app.openapi(getPatientRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { patientId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.PATIENTS_READ);
+    const params = c.req.valid('param');
+    const patientId = requireParam(params, 'patientId');
 
-    const patient = await patientsService.getPatient(activeOrganizationId, patientId!);
+    const patient = await patientsService.getPatient(organizationId, patientId);
 
     return c.json(patient, 200);
   });
 
   app.openapi(updatePatientRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { patientId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.PATIENTS_UPDATE);
+    const params = c.req.valid('param');
+    const patientId = requireParam(params, 'patientId');
     const input = c.req.valid('json');
 
-    const patient = await patientsService.updatePatient(activeOrganizationId, patientId!, input);
+    const patient = await patientsService.updatePatient(organizationId, patientId, input);
 
     return c.json(patient, 200);
   });
 
   app.openapi(deletePatientRoute, async (c) => {
-    const activeOrganizationId = c.get('activeOrganizationId');
-    const { patientId } = c.req.valid('param');
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.PATIENTS_DELETE);
+    const params = c.req.valid('param');
+    const patientId = requireParam(params, 'patientId');
 
-    await patientsService.deletePatient(activeOrganizationId, patientId!);
+    await patientsService.deletePatient(organizationId, patientId);
 
     return c.body(null, 204);
   });
