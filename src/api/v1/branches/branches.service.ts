@@ -3,12 +3,13 @@ import { and, count, eq, ilike, or } from 'drizzle-orm';
 import { ERROR_MESSAGES } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { branch } from '../../../db/schema';
-import { BadRequestException } from '../../../lib/exceptions';
+import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import {
   calculateOffset,
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
+import { pickDefinedFields } from '../../../lib/schema-helpers';
 import { checkSubscriptionLimit, type SubscriptionCache } from '../../../lib/subscription-limits';
 import {
   checkBranchAccess,
@@ -111,7 +112,11 @@ export class BranchesService {
       where: (branches, { eq }) => eq(branches.id, branchId),
     });
 
-    return existingBranch!;
+    if (!existingBranch) {
+      throw new NotFoundException('Branch not found');
+    }
+
+    return existingBranch;
   }
 
   async updateBranch(
@@ -121,26 +126,24 @@ export class BranchesService {
   ): Promise<BranchResponse> {
     await checkBranchAccess(this.db, branchId, activeOrganizationId);
 
-    const existingBranch = await this.db.query.branch.findFirst({
-      where: (branches, { eq }) => eq(branches.id, branchId),
-    });
+    const nullableFields: (keyof UpdateBranchInput)[] = [
+      'name',
+      'code',
+      'phone',
+      'email',
+      'address',
+      'city',
+      'state',
+      'postalCode',
+      'country',
+      'isMain',
+      'isActive',
+    ];
 
     try {
       const [updatedBranch] = await this.db
         .update(branch)
-        .set({
-          name: input.name ?? existingBranch!.name,
-          code: input.code ?? existingBranch!.code,
-          phone: input.phone ?? existingBranch!.phone,
-          email: input.email ?? existingBranch!.email,
-          address: input.address ?? existingBranch!.address,
-          city: input.city ?? existingBranch!.city,
-          state: input.state ?? existingBranch!.state,
-          postalCode: input.postalCode ?? existingBranch!.postalCode,
-          country: input.country ?? existingBranch!.country,
-          isMain: input.isMain ?? existingBranch!.isMain,
-          isActive: input.isActive ?? existingBranch!.isActive,
-        })
+        .set(pickDefinedFields(input, nullableFields))
         .where(eq(branch.id, branchId))
         .returning();
 
@@ -161,12 +164,16 @@ export class BranchesService {
       where: (branches, { eq }) => eq(branches.id, branchId),
     });
 
-    if (existingBranch!.isMain) {
+    if (!existingBranch) {
+      throw new NotFoundException('Branch not found');
+    }
+
+    if (existingBranch.isMain) {
       const [mainBranchCountResult] = await this.db
         .select({ count: count() })
         .from(branch)
         .where(
-          and(eq(branch.organizationId, existingBranch!.organizationId), eq(branch.isMain, true))
+          and(eq(branch.organizationId, existingBranch.organizationId), eq(branch.isMain, true))
         );
 
       const mainBranchCount = mainBranchCountResult?.count ?? 0;

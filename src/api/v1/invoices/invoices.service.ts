@@ -13,6 +13,7 @@ import {
   checkInvoiceAccess,
   checkPaymentAccess,
   ensureOrganizationAccess,
+  fetchInvoiceWithRelations,
   generateInvoiceNumber,
 } from './invoices.helpers';
 import type {
@@ -36,23 +37,31 @@ export class InvoicesService {
 
     const invoiceNumber = generateInvoiceNumber(organizationId);
 
-    const [newInvoice] = await this.db
-      .insert(invoice)
-      .values({
-        invoiceNumber,
-        patientId: input.patientId,
-        treatmentPlanId: input.treatmentPlanId || null,
-        title: input.title,
-        totalAmount: input.totalAmount,
-        paidAmount: 0,
-        status: 'draft',
-        dueDate: input.dueDate ? new Date(input.dueDate) : null,
-        notes: input.notes || null,
-        organizationId,
-      })
-      .returning();
+    const newInvoice = await this.db.transaction(async (tx) => {
+      const [insertedInvoice] = await tx
+        .insert(invoice)
+        .values({
+          invoiceNumber,
+          patientId: input.patientId,
+          treatmentPlanId: input.treatmentPlanId || null,
+          title: input.title,
+          totalAmount: input.totalAmount,
+          paidAmount: 0,
+          status: 'draft',
+          dueDate: input.dueDate ? new Date(input.dueDate) : null,
+          notes: input.notes || null,
+          organizationId,
+        })
+        .returning();
 
-    return this.getInvoice(activeOrganizationId, newInvoice!.id);
+      if (!insertedInvoice) {
+        throw new BadRequestException('Failed to create invoice');
+      }
+
+      return insertedInvoice;
+    });
+
+    return fetchInvoiceWithRelations(this.db, newInvoice.id, true);
   }
 
   async getInvoices(
@@ -80,28 +89,29 @@ export class InvoicesService {
 
     const whereClause = and(...conditions);
 
-    const invoicesWithRelations = await this.db
-      .select({
-        invoice: invoice,
-        patient: {
-          id: patient.id,
-          firstName: patient.firstName,
-          lastName: patient.lastName,
-        },
-        treatmentPlan: {
-          id: treatmentPlan.id,
-          title: treatmentPlan.title,
-        },
-      })
-      .from(invoice)
-      .innerJoin(patient, eq(invoice.patientId, patient.id))
-      .leftJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
-      .where(whereClause)
-      .orderBy(invoice.createdAt)
-      .limit(limit)
-      .offset(offset);
-
-    const [totalResult] = await this.db.select({ count: count() }).from(invoice).where(whereClause);
+    const [invoicesWithRelations, totalResult] = await Promise.all([
+      this.db
+        .select({
+          invoice: invoice,
+          patient: {
+            id: patient.id,
+            firstName: patient.firstName,
+            lastName: patient.lastName,
+          },
+          treatmentPlan: {
+            id: treatmentPlan.id,
+            title: treatmentPlan.title,
+          },
+        })
+        .from(invoice)
+        .innerJoin(patient, eq(invoice.patientId, patient.id))
+        .leftJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
+        .where(whereClause)
+        .orderBy(invoice.createdAt)
+        .limit(limit)
+        .offset(offset),
+      this.db.select({ count: count() }).from(invoice).where(whereClause),
+    ]);
 
     const serializedInvoices = invoicesWithRelations.map((row) => ({
       ...row.invoice,
@@ -110,7 +120,7 @@ export class InvoicesService {
       treatmentPlan: row.treatmentPlan,
     }));
 
-    const total = totalResult?.count ?? 0;
+    const total = totalResult[0]?.count ?? 0;
 
     return createPaginatedResponse(serializedInvoices, total, page, limit);
   }
@@ -120,43 +130,7 @@ export class InvoicesService {
     invoiceId: string
   ): Promise<InvoiceResponse> {
     await checkInvoiceAccess(this.db, invoiceId, activeOrganizationId);
-
-    const result = await this.db
-      .select({
-        invoice: invoice,
-        patient: {
-          id: patient.id,
-          firstName: patient.firstName,
-          lastName: patient.lastName,
-        },
-        treatmentPlan: {
-          id: treatmentPlan.id,
-          title: treatmentPlan.title,
-        },
-      })
-      .from(invoice)
-      .innerJoin(patient, eq(invoice.patientId, patient.id))
-      .leftJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
-      .where(eq(invoice.id, invoiceId))
-      .limit(1);
-
-    const row = result[0]!;
-
-    const payments = await this.db.query.payment.findMany({
-      where: (p, { eq }) => eq(p.invoiceId, invoiceId),
-      orderBy: (p, { desc }) => [desc(p.receivedAt)],
-    });
-
-    return {
-      ...row.invoice,
-      balance: row.invoice.totalAmount - row.invoice.paidAmount,
-      patient: row.patient,
-      treatmentPlan: row.treatmentPlan,
-      payments: payments.map((p) => ({
-        ...p,
-        paymentMethod: p.paymentMethod || 'other',
-      })),
-    };
+    return fetchInvoiceWithRelations(this.db, invoiceId, true);
   }
 
   async updateInvoice(
@@ -184,7 +158,7 @@ export class InvoicesService {
 
     await this.db.update(invoice).set(updateData).where(eq(invoice.id, invoiceId));
 
-    return this.getInvoice(activeOrganizationId, invoiceId);
+    return fetchInvoiceWithRelations(this.db, invoiceId, true);
   }
 
   async issueInvoice(
@@ -193,23 +167,19 @@ export class InvoicesService {
   ): Promise<InvoiceResponse> {
     await checkInvoiceAccess(this.db, invoiceId, activeOrganizationId);
 
-    const existingInvoice = await this.db.query.invoice.findFirst({
-      where: (invoices, { eq }) => eq(invoices.id, invoiceId),
-      columns: { status: true },
-    });
-
-    if (existingInvoice!.status !== 'draft') {
-      throw new BadRequestException('Only draft invoices can be issued');
-    }
-
-    await this.db
+    const [updatedInvoice] = await this.db
       .update(invoice)
       .set({
         status: 'pending',
       })
-      .where(eq(invoice.id, invoiceId));
+      .where(and(eq(invoice.id, invoiceId), eq(invoice.status, 'draft')))
+      .returning();
 
-    return this.getInvoice(activeOrganizationId, invoiceId);
+    if (!updatedInvoice) {
+      throw new BadRequestException('Only draft invoices can be issued');
+    }
+
+    return fetchInvoiceWithRelations(this.db, invoiceId, true);
   }
 
   async cancelInvoice(
@@ -223,11 +193,15 @@ export class InvoicesService {
       columns: { status: true, paidAmount: true },
     });
 
-    if (existingInvoice!.status === 'paid') {
+    if (!existingInvoice) {
+      throw new BadRequestException('Invoice not found');
+    }
+
+    if (existingInvoice.status === 'paid') {
       throw new BadRequestException('Paid invoices cannot be cancelled');
     }
 
-    if (existingInvoice!.paidAmount > 0) {
+    if (existingInvoice.paidAmount > 0) {
       throw new BadRequestException(
         'Invoices with payments cannot be cancelled. Refund payments first.'
       );
@@ -235,7 +209,7 @@ export class InvoicesService {
 
     await this.db.update(invoice).set({ status: 'cancelled' }).where(eq(invoice.id, invoiceId));
 
-    return this.getInvoice(activeOrganizationId, invoiceId);
+    return fetchInvoiceWithRelations(this.db, invoiceId, true);
   }
 
   async addPayment(
@@ -250,24 +224,28 @@ export class InvoicesService {
       columns: { status: true, totalAmount: true, paidAmount: true },
     });
 
-    if (existingInvoice!.status === 'cancelled') {
+    if (!existingInvoice) {
+      throw new BadRequestException('Invoice not found');
+    }
+
+    if (existingInvoice.status === 'cancelled') {
       throw new BadRequestException('Cannot add payment to a cancelled invoice');
     }
 
-    if (existingInvoice!.status === 'draft') {
+    if (existingInvoice.status === 'draft') {
       throw new BadRequestException(
         'Cannot add payment to a draft invoice. Issue the invoice first.'
       );
     }
 
-    const balance = existingInvoice!.totalAmount - existingInvoice!.paidAmount;
+    const balance = existingInvoice.totalAmount - existingInvoice.paidAmount;
     if (input.amount > balance) {
       throw new BadRequestException(`Payment amount exceeds invoice balance of ${balance}`);
     }
 
-    const newPaidAmount = existingInvoice!.paidAmount + input.amount;
+    const newPaidAmount = existingInvoice.paidAmount + input.amount;
     const newStatus: InvoiceStatus =
-      newPaidAmount >= existingInvoice!.totalAmount ? 'paid' : 'partial';
+      newPaidAmount >= existingInvoice.totalAmount ? 'paid' : 'partial';
 
     const newPayment = await this.db.transaction(async (tx) => {
       const [insertedPayment] = await tx
@@ -282,6 +260,10 @@ export class InvoicesService {
         })
         .returning();
 
+      if (!insertedPayment) {
+        throw new BadRequestException('Failed to create payment');
+      }
+
       await tx
         .update(invoice)
         .set({
@@ -290,7 +272,7 @@ export class InvoicesService {
         })
         .where(eq(invoice.id, invoiceId));
 
-      return insertedPayment!;
+      return insertedPayment;
     });
 
     return {
@@ -307,21 +289,30 @@ export class InvoicesService {
     await checkInvoiceAccess(this.db, invoiceId, activeOrganizationId);
     await checkPaymentAccess(this.db, paymentId, invoiceId);
 
-    const existingPayment = await this.db.query.payment.findFirst({
-      where: (payments, { eq }) => eq(payments.id, paymentId),
-      columns: { amount: true },
-    });
+    const [existingPayment, existingInvoice] = await Promise.all([
+      this.db.query.payment.findFirst({
+        where: (payments, { eq }) => eq(payments.id, paymentId),
+        columns: { amount: true },
+      }),
+      this.db.query.invoice.findFirst({
+        where: (invoices, { eq }) => eq(invoices.id, invoiceId),
+        columns: { paidAmount: true, totalAmount: true },
+      }),
+    ]);
 
-    const existingInvoice = await this.db.query.invoice.findFirst({
-      where: (invoices, { eq }) => eq(invoices.id, invoiceId),
-      columns: { paidAmount: true, totalAmount: true },
-    });
+    if (!existingPayment) {
+      throw new BadRequestException('Payment not found');
+    }
 
-    const newPaidAmount = existingInvoice!.paidAmount - existingPayment!.amount;
+    if (!existingInvoice) {
+      throw new BadRequestException('Invoice not found');
+    }
+
+    const newPaidAmount = existingInvoice.paidAmount - existingPayment.amount;
     const newStatus: InvoiceStatus =
       newPaidAmount === 0
         ? 'pending'
-        : newPaidAmount < existingInvoice!.totalAmount
+        : newPaidAmount < existingInvoice.totalAmount
           ? 'partial'
           : 'paid';
 

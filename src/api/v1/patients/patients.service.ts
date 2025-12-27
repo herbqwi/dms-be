@@ -2,6 +2,7 @@ import { and, count, eq, ilike, or } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { patient } from '../../../db/schema';
+import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -57,7 +58,11 @@ export class PatientsService {
         })
         .returning();
 
-      return this.serializePatient(newPatient!);
+      if (!newPatient) {
+        throw new BadRequestException('Failed to create patient');
+      }
+
+      return this.serializePatient(newPatient);
     } catch (error) {
       return handlePatientDuplicateError(error);
     }
@@ -163,7 +168,11 @@ export class PatientsService {
       where: (patients, { eq }) => eq(patients.id, patientId),
     });
 
-    return this.serializePatient(existingPatient!);
+    if (!existingPatient) {
+      throw new NotFoundException('Patient not found');
+    }
+
+    return this.serializePatient(existingPatient);
   }
 
   async updatePatient(
@@ -207,7 +216,11 @@ export class PatientsService {
         .where(eq(patient.id, patientId))
         .returning();
 
-      return this.serializePatient(updatedPatient!);
+      if (!updatedPatient) {
+        throw new BadRequestException('Failed to update patient');
+      }
+
+      return this.serializePatient(updatedPatient);
     } catch (error) {
       return handlePatientDuplicateError(error);
     }

@@ -2,6 +2,7 @@ import { and, between, count, eq, gt, lt, type SQL } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { appointment, dentist, patient, user } from '../../../db/schema';
+import { BadRequestException } from '../../../lib/exceptions';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -9,7 +10,11 @@ import {
 } from '../../../lib/pagination';
 import { pickDefinedFields } from '../../../lib/schema-helpers';
 import { checkSubscriptionLimit, type SubscriptionCache } from '../../../lib/subscription-limits';
-import { checkAppointmentAccess, ensureOrganizationAccess } from './appointments.helpers';
+import {
+  checkAppointmentAccess,
+  ensureOrganizationAccess,
+  fetchAppointmentWithRelations,
+} from './appointments.helpers';
 import type {
   AppointmentQueryFilters,
   AppointmentResponse,
@@ -28,22 +33,30 @@ export class AppointmentsService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkSubscriptionLimit(this.db, organizationId, 'appointments', cache);
 
-    const [newAppointment] = await this.db
-      .insert(appointment)
-      .values({
-        patientId: input.patientId,
-        dentistId: input.dentistId,
-        branchId: input.branchId || null,
-        treatmentPlanId: input.treatmentPlanId || null,
-        startTime: input.startTime,
-        endTime: input.endTime,
-        status: input.status || 'scheduled',
-        notes: input.notes || null,
-        organizationId,
-      })
-      .returning();
+    const newAppointment = await this.db.transaction(async (tx) => {
+      const [insertedAppointment] = await tx
+        .insert(appointment)
+        .values({
+          patientId: input.patientId,
+          dentistId: input.dentistId,
+          branchId: input.branchId || null,
+          treatmentPlanId: input.treatmentPlanId || null,
+          startTime: input.startTime,
+          endTime: input.endTime,
+          status: input.status || 'scheduled',
+          notes: input.notes || null,
+          organizationId,
+        })
+        .returning();
 
-    return this.getAppointment(activeOrganizationId, newAppointment!.id);
+      if (!insertedAppointment) {
+        throw new BadRequestException('Failed to create appointment');
+      }
+
+      return insertedAppointment;
+    });
+
+    return fetchAppointmentWithRelations(this.db, newAppointment.id);
   }
 
   async getAppointments(
@@ -90,41 +103,39 @@ export class AppointmentsService {
 
     const whereClause = and(...conditions);
 
-    const results = await this.db
-      .select({
-        appointment,
-        patient: {
-          id: patient.id,
-          firstName: patient.firstName,
-          lastName: patient.lastName,
-          photoUrl: patient.photoUrl,
-        },
-        dentist: {
-          id: dentist.id,
-          userId: dentist.userId,
-          specialization: dentist.specialization,
-        },
-        user: {
-          id: user.id,
-          name: user.name,
-          image: user.image,
-        },
-      })
-      .from(appointment)
-      .innerJoin(patient, eq(appointment.patientId, patient.id))
-      .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
-      .innerJoin(user, eq(dentist.userId, user.id))
-      .where(whereClause)
-      .orderBy(appointment.startTime)
-      .limit(limit)
-      .offset(offset);
+    const [results, totalResult] = await Promise.all([
+      this.db
+        .select({
+          appointment,
+          patient: {
+            id: patient.id,
+            firstName: patient.firstName,
+            lastName: patient.lastName,
+            photoUrl: patient.photoUrl,
+          },
+          dentist: {
+            id: dentist.id,
+            userId: dentist.userId,
+            specialization: dentist.specialization,
+          },
+          user: {
+            id: user.id,
+            name: user.name,
+            image: user.image,
+          },
+        })
+        .from(appointment)
+        .innerJoin(patient, eq(appointment.patientId, patient.id))
+        .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
+        .innerJoin(user, eq(dentist.userId, user.id))
+        .where(whereClause)
+        .orderBy(appointment.startTime)
+        .limit(limit)
+        .offset(offset),
+      this.db.select({ count: count() }).from(appointment).where(whereClause),
+    ]);
 
-    const [totalResult] = await this.db
-      .select({ count: count() })
-      .from(appointment)
-      .where(whereClause);
-
-    const total = totalResult?.count ?? 0;
+    const total = totalResult[0]?.count ?? 0;
 
     const appointments = results.map((row) => ({
       ...row.appointment,
@@ -143,42 +154,7 @@ export class AppointmentsService {
     appointmentId: string
   ): Promise<AppointmentResponse> {
     await checkAppointmentAccess(this.db, appointmentId, activeOrganizationId);
-
-    const [result] = await this.db
-      .select({
-        appointment,
-        patient: {
-          id: patient.id,
-          firstName: patient.firstName,
-          lastName: patient.lastName,
-          photoUrl: patient.photoUrl,
-        },
-        dentist: {
-          id: dentist.id,
-          userId: dentist.userId,
-          specialization: dentist.specialization,
-        },
-        user: {
-          id: user.id,
-          name: user.name,
-          image: user.image,
-        },
-      })
-      .from(appointment)
-      .innerJoin(patient, eq(appointment.patientId, patient.id))
-      .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
-      .innerJoin(user, eq(dentist.userId, user.id))
-      .where(eq(appointment.id, appointmentId))
-      .limit(1);
-
-    return {
-      ...result!.appointment,
-      patient: result!.patient,
-      dentist: {
-        ...result!.dentist,
-        user: result!.user,
-      },
-    };
+    return fetchAppointmentWithRelations(this.db, appointmentId);
   }
 
   async updateAppointment(
@@ -195,12 +171,24 @@ export class AppointmentsService {
       'cancellationReason',
     ];
 
-    await this.db
-      .update(appointment)
-      .set(pickDefinedFields(input, nullableFields))
-      .where(eq(appointment.id, appointmentId));
+    const updateFields = pickDefinedFields(input, nullableFields);
 
-    return this.getAppointment(activeOrganizationId, appointmentId);
+    if (input.dentistId !== undefined) {
+      updateFields.dentistId = input.dentistId;
+    }
+    if (input.startTime !== undefined) {
+      updateFields.startTime = input.startTime;
+    }
+    if (input.endTime !== undefined) {
+      updateFields.endTime = input.endTime;
+    }
+    if (input.status !== undefined) {
+      updateFields.status = input.status;
+    }
+
+    await this.db.update(appointment).set(updateFields).where(eq(appointment.id, appointmentId));
+
+    return fetchAppointmentWithRelations(this.db, appointmentId);
   }
 
   async deleteAppointment(

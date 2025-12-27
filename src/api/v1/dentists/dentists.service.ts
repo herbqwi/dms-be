@@ -2,6 +2,7 @@ import { and, between, count, eq, getTableColumns, ilike, or } from 'drizzle-orm
 
 import type { Database } from '../../../db';
 import { appointment, dentist, patient, treatmentPlan, user } from '../../../db/schema';
+import { BadRequestException } from '../../../lib/exceptions';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -9,7 +10,11 @@ import {
 } from '../../../lib/pagination';
 import { pickDefinedFields } from '../../../lib/schema-helpers';
 import { checkSubscriptionLimit, type SubscriptionCache } from '../../../lib/subscription-limits';
-import { checkDentistAccess, ensureOrganizationAccess } from './dentists.helpers';
+import {
+  checkDentistAccess,
+  ensureOrganizationAccess,
+  fetchDentistWithUser,
+} from './dentists.helpers';
 import type {
   CreateDentistInput,
   DentistQueryFilters,
@@ -22,6 +27,28 @@ import type {
 export class DentistsService {
   constructor(private db: Database) {}
 
+  private buildDentistWhereClause(
+    organizationId: string,
+    query: DentistQueryFilters
+  ): ReturnType<typeof and> {
+    const conditions = [eq(dentist.organizationId, organizationId)];
+
+    if (query.specialization) {
+      conditions.push(ilike(dentist.specialization, `%${query.specialization}%`));
+    }
+
+    const baseWhereClause = and(...conditions);
+
+    if (query.search) {
+      return and(
+        baseWhereClause,
+        or(ilike(user.name, `%${query.search}%`), ilike(user.email, `%${query.search}%`))
+      );
+    }
+
+    return baseWhereClause;
+  }
+
   async createDentist(
     activeOrganizationId: string | null,
     input: CreateDentistInput,
@@ -30,19 +57,27 @@ export class DentistsService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkSubscriptionLimit(this.db, organizationId, 'dentists', cache);
 
-    const [newDentist] = await this.db
-      .insert(dentist)
-      .values({
-        userId: input.userId,
-        licenseNumber: input.licenseNumber || null,
-        specialization: input.specialization || null,
-        phone: input.phone || null,
-        bio: input.bio || null,
-        organizationId,
-      })
-      .returning();
+    const newDentist = await this.db.transaction(async (tx) => {
+      const [insertedDentist] = await tx
+        .insert(dentist)
+        .values({
+          userId: input.userId,
+          licenseNumber: input.licenseNumber || null,
+          specialization: input.specialization || null,
+          phone: input.phone || null,
+          bio: input.bio || null,
+          organizationId,
+        })
+        .returning();
 
-    return this.getDentist(activeOrganizationId, newDentist!.id);
+      if (!insertedDentist) {
+        throw new BadRequestException('Failed to create dentist');
+      }
+
+      return insertedDentist;
+    });
+
+    return fetchDentistWithUser(this.db, newDentist.id);
   }
 
   async getDentists(
@@ -54,51 +89,32 @@ export class DentistsService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
-    const conditions = [eq(dentist.organizationId, organizationId)];
+    const whereClause = this.buildDentistWhereClause(organizationId, query);
 
-    if (query.specialization) {
-      conditions.push(ilike(dentist.specialization, `%${query.specialization}%`));
-    }
+    const [dentists, totalResult] = await Promise.all([
+      this.db
+        .select({
+          ...getTableColumns(dentist),
+          user: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            image: user.image,
+          },
+        })
+        .from(dentist)
+        .innerJoin(user, eq(dentist.userId, user.id))
+        .where(whereClause)
+        .limit(limit)
+        .offset(offset),
+      this.db
+        .select({ count: count() })
+        .from(dentist)
+        .innerJoin(user, eq(dentist.userId, user.id))
+        .where(whereClause),
+    ]);
 
-    const whereClause = and(...conditions);
-
-    const dentists = await this.db
-      .select({
-        ...getTableColumns(dentist),
-        user: {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          image: user.image,
-        },
-      })
-      .from(dentist)
-      .innerJoin(user, eq(dentist.userId, user.id))
-      .where(
-        query.search
-          ? and(
-              whereClause,
-              or(ilike(user.name, `%${query.search}%`), ilike(user.email, `%${query.search}%`))
-            )
-          : whereClause
-      )
-      .limit(limit)
-      .offset(offset);
-
-    const [totalResult] = await this.db
-      .select({ count: count() })
-      .from(dentist)
-      .innerJoin(user, eq(dentist.userId, user.id))
-      .where(
-        query.search
-          ? and(
-              whereClause,
-              or(ilike(user.name, `%${query.search}%`), ilike(user.email, `%${query.search}%`))
-            )
-          : whereClause
-      );
-
-    const total = totalResult?.count ?? 0;
+    const total = totalResult[0]?.count ?? 0;
 
     return createPaginatedResponse(dentists, total, page, limit);
   }
@@ -117,30 +133,31 @@ export class DentistsService {
       ? and(baseCondition, ilike(user.name, `%${query.search}%`))
       : baseCondition;
 
-    const dentistsWithUsers = await this.db
-      .select({
-        id: dentist.id,
-        userId: dentist.userId,
-        specialization: dentist.specialization,
-        user: {
-          id: user.id,
-          name: user.name,
-          image: user.image,
-        },
-      })
-      .from(dentist)
-      .innerJoin(user, eq(dentist.userId, user.id))
-      .where(searchCondition)
-      .limit(limit)
-      .offset(offset);
+    const [dentistsWithUsers, totalResult] = await Promise.all([
+      this.db
+        .select({
+          id: dentist.id,
+          userId: dentist.userId,
+          specialization: dentist.specialization,
+          user: {
+            id: user.id,
+            name: user.name,
+            image: user.image,
+          },
+        })
+        .from(dentist)
+        .innerJoin(user, eq(dentist.userId, user.id))
+        .where(searchCondition)
+        .limit(limit)
+        .offset(offset),
+      this.db
+        .select({ count: count() })
+        .from(dentist)
+        .innerJoin(user, eq(dentist.userId, user.id))
+        .where(searchCondition),
+    ]);
 
-    const [totalResult] = await this.db
-      .select({ count: count() })
-      .from(dentist)
-      .innerJoin(user, eq(dentist.userId, user.id))
-      .where(searchCondition);
-
-    const total = totalResult?.count ?? 0;
+    const total = totalResult[0]?.count ?? 0;
 
     return createPaginatedResponse(dentistsWithUsers, total, page, limit);
   }
@@ -150,23 +167,7 @@ export class DentistsService {
     dentistId: string
   ): Promise<DentistResponse> {
     await checkDentistAccess(this.db, dentistId, activeOrganizationId);
-
-    const [result] = await this.db
-      .select({
-        ...getTableColumns(dentist),
-        user: {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          image: user.image,
-        },
-      })
-      .from(dentist)
-      .innerJoin(user, eq(dentist.userId, user.id))
-      .where(eq(dentist.id, dentistId))
-      .limit(1);
-
-    return result!;
+    return fetchDentistWithUser(this.db, dentistId);
   }
 
   async getDentistSchedule(
@@ -237,7 +238,7 @@ export class DentistsService {
       .set(pickDefinedFields(input, nullableFields))
       .where(eq(dentist.id, dentistId));
 
-    return this.getDentist(activeOrganizationId, dentistId);
+    return fetchDentistWithUser(this.db, dentistId);
   }
 
   async deleteDentist(activeOrganizationId: string | null, dentistId: string): Promise<void> {

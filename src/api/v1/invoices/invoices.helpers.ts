@@ -1,6 +1,10 @@
+import { eq } from 'drizzle-orm';
+
 import type { Database } from '../../../db';
+import { invoice, patient, treatmentPlan } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
+import type { InvoiceResponse } from './invoices.schema';
 
 export { ensureOrganizationAccess };
 
@@ -32,4 +36,53 @@ export const generateInvoiceNumber = (organizationId: string): string => {
   const random = Math.random().toString(36).substring(2, 6).toUpperCase();
   const orgPrefix = organizationId.substring(0, 4).toUpperCase();
   return `INV-${orgPrefix}-${timestamp}-${random}`;
+};
+
+export const fetchInvoiceWithRelations = async (
+  db: Database,
+  invoiceId: string,
+  includePayments = true
+): Promise<InvoiceResponse> => {
+  const [invoiceData, payments] = await Promise.all([
+    db
+      .select({
+        invoice: invoice,
+        patient: {
+          id: patient.id,
+          firstName: patient.firstName,
+          lastName: patient.lastName,
+        },
+        treatmentPlan: {
+          id: treatmentPlan.id,
+          title: treatmentPlan.title,
+        },
+      })
+      .from(invoice)
+      .innerJoin(patient, eq(invoice.patientId, patient.id))
+      .leftJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
+      .where(eq(invoice.id, invoiceId))
+      .limit(1),
+    includePayments
+      ? db.query.payment.findMany({
+          where: (p, { eq }) => eq(p.invoiceId, invoiceId),
+          orderBy: (p, { desc }) => [desc(p.receivedAt)],
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const row = invoiceData[0];
+  if (!row) {
+    throw new NotFoundException('Invoice not found');
+  }
+
+  return {
+    ...row.invoice,
+    balance: row.invoice.totalAmount - row.invoice.paidAmount,
+    patient: row.patient,
+    treatmentPlan: row.treatmentPlan,
+    payments: payments.map((p) => ({
+      ...p,
+      paymentMethod: p.paymentMethod || 'other',
+    })),
+  };
 };

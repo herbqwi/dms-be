@@ -1,4 +1,4 @@
-import { and, count, eq, type SQL, sql } from 'drizzle-orm';
+import { and, count, eq, type SQL, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
@@ -9,6 +9,7 @@ import {
   treatmentProcedure,
   user,
 } from '../../../db/schema';
+import { BadRequestException } from '../../../lib/exceptions';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -19,6 +20,7 @@ import {
   checkProcedureAccess,
   checkTreatmentPlanAccess,
   ensureOrganizationAccess,
+  fetchTreatmentPlanWithRelations,
 } from './treatment-plans.helpers';
 import type {
   CreateProcedureInput,
@@ -55,10 +57,14 @@ export class TreatmentPlansService {
         })
         .returning();
 
+      if (!plan) {
+        throw new BadRequestException('Failed to create treatment plan');
+      }
+
       if (input.procedures && input.procedures.length > 0) {
         await tx.insert(treatmentProcedure).values(
           input.procedures.map((proc, index) => ({
-            treatmentPlanId: plan!.id,
+            treatmentPlanId: plan.id,
             name: proc.name,
             description: proc.description || null,
             toothNumber: proc.toothNumber || null,
@@ -70,10 +76,10 @@ export class TreatmentPlansService {
         );
       }
 
-      return plan!;
+      return plan;
     });
 
-    return this.getTreatmentPlan(activeOrganizationId, newPlan.id);
+    return fetchTreatmentPlanWithRelations(this.db, newPlan.id);
   }
 
   async getTreatmentPlans(
@@ -101,40 +107,44 @@ export class TreatmentPlansService {
 
     const whereClause = and(...conditions);
 
-    const plansWithRelations = await this.db
-      .select({
-        treatmentPlan: treatmentPlan,
-        patient: {
-          id: patient.id,
-          firstName: patient.firstName,
-          lastName: patient.lastName,
-        },
-        dentist: {
-          id: dentist.id,
-        },
-        user: {
-          id: user.id,
-          name: user.name,
-        },
-        totalPaid: sql<number>`COALESCE((
-          SELECT SUM(${invoice.paidAmount})
-          FROM ${invoice}
-          WHERE ${invoice.treatmentPlanId} = ${treatmentPlan.id}
-        ), 0)`.as('total_paid'),
-      })
-      .from(treatmentPlan)
-      .innerJoin(patient, eq(treatmentPlan.patientId, patient.id))
-      .innerJoin(dentist, eq(treatmentPlan.dentistId, dentist.id))
-      .innerJoin(user, eq(dentist.userId, user.id))
-      .where(whereClause)
-      .orderBy(treatmentPlan.createdAt)
-      .limit(limit)
-      .offset(offset);
-
-    const [totalResult] = await this.db
-      .select({ count: count() })
-      .from(treatmentPlan)
-      .where(whereClause);
+    const [plansWithRelations, totalResult] = await Promise.all([
+      this.db
+        .select({
+          treatmentPlan: treatmentPlan,
+          patient: {
+            id: patient.id,
+            firstName: patient.firstName,
+            lastName: patient.lastName,
+          },
+          dentist: {
+            id: dentist.id,
+          },
+          user: {
+            id: user.id,
+            name: user.name,
+          },
+          totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)`.as('total_paid'),
+        })
+        .from(treatmentPlan)
+        .innerJoin(patient, eq(treatmentPlan.patientId, patient.id))
+        .innerJoin(dentist, eq(treatmentPlan.dentistId, dentist.id))
+        .innerJoin(user, eq(dentist.userId, user.id))
+        .leftJoin(invoice, eq(invoice.treatmentPlanId, treatmentPlan.id))
+        .where(whereClause)
+        .groupBy(
+          treatmentPlan.id,
+          patient.id,
+          patient.firstName,
+          patient.lastName,
+          dentist.id,
+          user.id,
+          user.name
+        )
+        .orderBy(treatmentPlan.createdAt)
+        .limit(limit)
+        .offset(offset),
+      this.db.select({ count: count() }).from(treatmentPlan).where(whereClause),
+    ]);
 
     const serializedPlans = plansWithRelations.map((row) => ({
       ...row.treatmentPlan,
@@ -146,7 +156,7 @@ export class TreatmentPlansService {
       },
     }));
 
-    const total = totalResult?.count ?? 0;
+    const total = totalResult[0]?.count ?? 0;
 
     return createPaginatedResponse(serializedPlans, total, page, limit);
   }
@@ -156,52 +166,7 @@ export class TreatmentPlansService {
     treatmentPlanId: string
   ): Promise<TreatmentPlanResponse> {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
-
-    const result = await this.db
-      .select({
-        treatmentPlan: treatmentPlan,
-        patient: {
-          id: patient.id,
-          firstName: patient.firstName,
-          lastName: patient.lastName,
-        },
-        dentist: {
-          id: dentist.id,
-        },
-        user: {
-          id: user.id,
-          name: user.name,
-        },
-        totalPaid: sql<number>`COALESCE((
-          SELECT SUM(${invoice.paidAmount})
-          FROM ${invoice}
-          WHERE ${invoice.treatmentPlanId} = ${treatmentPlan.id}
-        ), 0)`.as('total_paid'),
-      })
-      .from(treatmentPlan)
-      .innerJoin(patient, eq(treatmentPlan.patientId, patient.id))
-      .innerJoin(dentist, eq(treatmentPlan.dentistId, dentist.id))
-      .innerJoin(user, eq(dentist.userId, user.id))
-      .where(eq(treatmentPlan.id, treatmentPlanId))
-      .limit(1);
-
-    const row = result[0]!;
-
-    const procedures = await this.db.query.treatmentProcedure.findMany({
-      where: (procs, { eq }) => eq(procs.treatmentPlanId, treatmentPlanId),
-      orderBy: (procs, { asc }) => [asc(procs.stepOrder)],
-    });
-
-    return {
-      ...row.treatmentPlan,
-      totalPaid: Number(row.totalPaid),
-      patient: row.patient,
-      dentist: {
-        id: row.dentist.id,
-        user: row.user,
-      },
-      procedures,
-    };
+    return fetchTreatmentPlanWithRelations(this.db, treatmentPlanId);
   }
 
   async updateTreatmentPlan(
@@ -217,12 +182,20 @@ export class TreatmentPlansService {
       'notes',
     ];
 
+    const updateFields = pickDefinedFields(input, nullableFields);
+    if (input.status !== undefined) {
+      updateFields.status = input.status;
+    }
+    if (input.estimatedCost !== undefined) {
+      updateFields.estimatedCost = input.estimatedCost;
+    }
+
     await this.db
       .update(treatmentPlan)
-      .set(pickDefinedFields(input, nullableFields))
+      .set(updateFields)
       .where(eq(treatmentPlan.id, treatmentPlanId));
 
-    return this.getTreatmentPlan(activeOrganizationId, treatmentPlanId);
+    return fetchTreatmentPlanWithRelations(this.db, treatmentPlanId);
   }
 
   async deleteTreatmentPlan(
@@ -261,7 +234,11 @@ export class TreatmentPlansService {
       })
       .returning();
 
-    return newProcedure!;
+    if (!newProcedure) {
+      throw new BadRequestException('Failed to create procedure');
+    }
+
+    return newProcedure;
   }
 
   async updateProcedure(
@@ -281,7 +258,11 @@ export class TreatmentPlansService {
       .where(eq(treatmentProcedure.id, procedureId))
       .returning();
 
-    return updatedProcedure!;
+    if (!updatedProcedure) {
+      throw new BadRequestException('Failed to update procedure');
+    }
+
+    return updatedProcedure;
   }
 
   async deleteProcedure(
