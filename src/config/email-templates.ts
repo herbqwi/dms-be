@@ -81,6 +81,106 @@ export const getVerificationEmailTemplate = (
   `;
 };
 
+export const getOtpVerificationEmailTemplate = (
+  userName: string,
+  otp: string,
+  type: 'sign-in' | 'email-verification' | 'forget-password',
+  userImage?: string
+): string => {
+  const typeMessages = {
+    'sign-in': {
+      title: 'Sign In Verification',
+      description: 'Use this code to complete your sign-in to Naab App.',
+    },
+    'email-verification': {
+      title: 'Verify Your Email',
+      description: 'Use this code to verify your email address for Naab App.',
+    },
+    'forget-password': {
+      title: 'Reset Your Password',
+      description: 'Use this code to reset your password for Naab App.',
+    },
+  };
+
+  const { title, description } = typeMessages[type];
+
+  return `
+    <!DOCTYPE html>
+    <html lang="en">
+      <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>${title}</title>
+      </head>
+      <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
+        <table role="presentation" style="width: 100%; border-collapse: collapse; min-height: 100vh;">
+          <tr>
+            <td align="center" style="padding: 60px 20px;">
+              <table role="presentation" style="max-width: 600px; width: 100%; border-collapse: collapse; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);">
+                <tr>
+                  <td style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 48px 40px; text-align: center;">
+                    ${userImage ? `<table role="presentation" style="margin: 0 auto 20px;"><tr><td><img src="${userImage}" alt="${userName}" style="width: 80px; height: 80px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.3); display: block;" /></td></tr></table>` : `<table role="presentation" style="width: 80px; height: 80px; margin: 0 auto 20px; background: rgba(255, 255, 255, 0.3); border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2);"><tr><td style="text-align: center; vertical-align: middle; height: 80px;"><span style="font-size: 32px; color: #ffffff; font-weight: 700; line-height: 80px;">${userName.charAt(0).toUpperCase()}</span></td></tr></table>`}
+                    <h1 style="margin: 0; font-size: 32px; color: #ffffff; font-weight: 700; letter-spacing: -0.5px;">
+                      ${title}
+                    </h1>
+                    <p style="margin: 12px 0 0; font-size: 16px; color: rgba(255, 255, 255, 0.9); font-weight: 400;">
+                      Naab App - Your Dental Management Solution
+                    </p>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 48px 40px;">
+                    <p style="margin: 0 0 16px; font-size: 18px; color: #1f2937; font-weight: 600;">
+                      Hi ${userName},
+                    </p>
+                    <p style="margin: 0 0 32px; font-size: 16px; color: #4b5563; line-height: 1.6;">
+                      ${description}
+                    </p>
+                    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+                      <tr>
+                        <td align="center" style="padding: 24px 0;">
+                          <div style="background: linear-gradient(135deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.1) 100%); border-radius: 16px; padding: 32px 48px; display: inline-block;">
+                            <p style="margin: 0 0 8px; font-size: 14px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 1px;">
+                              Your Verification Code
+                            </p>
+                            <p style="margin: 0; font-size: 48px; color: #667eea; font-weight: 700; letter-spacing: 12px; font-family: 'Courier New', monospace;">
+                              ${otp}
+                            </p>
+                          </div>
+                        </td>
+                      </tr>
+                    </table>
+                    <div style="background: #f9fafb; border-left: 4px solid #667eea; padding: 16px 20px; border-radius: 4px; margin: 24px 0;">
+                      <p style="margin: 0; font-size: 14px; color: #4b5563;">
+                        <strong>Security Tip:</strong> This code will expire in 5 minutes. Never share this code with anyone.
+                      </p>
+                    </div>
+                    <div style="border-top: 1px solid #e5e7eb; margin-top: 40px; padding-top: 24px;">
+                      <p style="margin: 0; font-size: 13px; color: #9ca3af; line-height: 1.5;">
+                        If you didn't request this code, you can safely ignore this email. Someone may have entered your email address by mistake.
+                      </p>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="background: #f9fafb; padding: 24px 40px; text-align: center;">
+                    <p style="margin: 0 0 8px; font-size: 13px; color: #6b7280;">
+                      © 2025 Naab App. All rights reserved.
+                    </p>
+                    <p style="margin: 0; font-size: 12px; color: #9ca3af;">
+                      Naab App - Simplifying Practice Management
+                    </p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </body>
+    </html>
+  `;
+};
+
 export const getOrganizationInviteTemplate = (
   inviterName: string,
   organizationName: string,

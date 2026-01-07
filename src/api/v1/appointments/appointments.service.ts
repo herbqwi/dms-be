@@ -1,7 +1,7 @@
-import { and, between, count, eq, gt, lt, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, inArray, lt, type SQL } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, patient, user } from '../../../db/schema';
+import { appointment, dentist, invoice, patient, user } from '../../../db/schema';
 import { BadRequestException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -22,6 +22,17 @@ import type {
   UpdateAppointmentInput,
 } from './appointments.schema';
 
+/**
+ * Gets the start of the next day (midnight of the following day).
+ * Used for date range queries to include all appointments on the endDate.
+ */
+function getStartOfNextDay(date: Date): Date {
+  const nextDay = new Date(date);
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+  nextDay.setUTCHours(0, 0, 0, 0);
+  return nextDay;
+}
+
 export class AppointmentsService {
   constructor(private db: Database) {}
 
@@ -41,6 +52,7 @@ export class AppointmentsService {
           dentistId: input.dentistId,
           branchId: input.branchId || null,
           treatmentPlanId: input.treatmentPlanId || null,
+          title: input.title || null,
           startTime: input.startTime,
           endTime: input.endTime,
           status: input.status || 'scheduled',
@@ -87,11 +99,14 @@ export class AppointmentsService {
     }
 
     if (query.startDate && query.endDate) {
-      conditions.push(between(appointment.startTime, query.startDate, query.endDate));
+      // Use gte for startDate and lt for the day after endDate to include all appointments
+      // on both days (inclusive date range)
+      conditions.push(gte(appointment.startTime, query.startDate));
+      conditions.push(lt(appointment.startTime, getStartOfNextDay(query.endDate)));
     } else if (query.startDate) {
-      conditions.push(gt(appointment.startTime, query.startDate));
+      conditions.push(gte(appointment.startTime, query.startDate));
     } else if (query.endDate) {
-      conditions.push(lt(appointment.startTime, query.endDate));
+      conditions.push(lt(appointment.startTime, getStartOfNextDay(query.endDate)));
     }
 
     const now = new Date();
@@ -101,7 +116,19 @@ export class AppointmentsService {
       conditions.push(lt(appointment.startTime, now));
     }
 
+    if (query.excludeFinished) {
+      conditions.push(
+        inArray(appointment.status, ['scheduled', 'confirmed', 'in_progress'])
+      );
+    }
+
     const whereClause = and(...conditions);
+
+    // Use ascending order for date ranges (calendar view) and upcoming appointments,
+    // otherwise use descending for general list view (newest first)
+    const hasDateFilter = query.startDate || query.endDate;
+    const isUpcoming = query.upcoming;
+    const orderDirection = hasDateFilter || isUpcoming ? asc : desc;
 
     const [results, totalResult] = await Promise.all([
       this.db
@@ -129,7 +156,7 @@ export class AppointmentsService {
         .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
         .innerJoin(user, eq(dentist.userId, user.id))
         .where(whereClause)
-        .orderBy(appointment.startTime)
+        .orderBy(orderDirection(appointment.startTime))
         .limit(limit)
         .offset(offset),
       this.db.select({ count: count() }).from(appointment).where(whereClause),
@@ -137,14 +164,45 @@ export class AppointmentsService {
 
     const total = totalResult[0]?.count ?? 0;
 
-    const appointments = results.map((row) => ({
-      ...row.appointment,
-      patient: row.patient,
-      dentist: {
-        ...row.dentist,
-        user: row.user,
-      },
-    }));
+    const treatmentPlanIds = results
+      .map((row) => row.appointment.treatmentPlanId)
+      .filter((id): id is string => id !== null);
+
+    let invoiceMap = new Map<string, { id: string; status: string }>();
+
+    if (treatmentPlanIds.length > 0) {
+      const invoices = await this.db
+        .select({
+          id: invoice.id,
+          treatmentPlanId: invoice.treatmentPlanId,
+          status: invoice.status,
+        })
+        .from(invoice)
+        .where(inArray(invoice.treatmentPlanId, treatmentPlanIds));
+
+      for (const inv of invoices) {
+        if (inv.treatmentPlanId) {
+          invoiceMap.set(inv.treatmentPlanId, { id: inv.id, status: inv.status });
+        }
+      }
+    }
+
+    const appointments = results.map((row) => {
+      const invoiceData = row.appointment.treatmentPlanId
+        ? invoiceMap.get(row.appointment.treatmentPlanId)
+        : null;
+
+      return {
+        ...row.appointment,
+        patient: row.patient,
+        dentist: {
+          ...row.dentist,
+          user: row.user,
+        },
+        invoiceId: invoiceData?.id ?? null,
+        invoiceStatus: invoiceData?.status ?? null,
+      };
+    });
 
     return createPaginatedResponse(appointments, total, page, limit);
   }
@@ -164,9 +222,26 @@ export class AppointmentsService {
   ): Promise<AppointmentResponse> {
     await checkAppointmentAccess(this.db, appointmentId, activeOrganizationId);
 
+    const existingAppointment = await this.db.query.appointment.findFirst({
+      where: (appt, { eq: eqOp }) => eqOp(appt.id, appointmentId),
+      columns: { startTime: true, endTime: true },
+    });
+
+    if (!existingAppointment) {
+      throw new BadRequestException('Appointment not found');
+    }
+
+    const newStartTime = input.startTime ?? existingAppointment.startTime;
+    const newEndTime = input.endTime ?? existingAppointment.endTime;
+
+    if (newEndTime <= newStartTime) {
+      throw new BadRequestException('End time must be after start time');
+    }
+
     const nullableFields: (keyof UpdateAppointmentInput)[] = [
       'branchId',
       'treatmentPlanId',
+      'title',
       'notes',
       'cancellationReason',
     ];

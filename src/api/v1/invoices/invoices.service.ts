@@ -1,4 +1,4 @@
-import { and, count, eq, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, max, type SQL } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { invoice, patient, payment, treatmentPlan } from '../../../db/schema';
@@ -69,9 +69,10 @@ export class InvoicesService {
     page: number,
     limit: number,
     query: InvoiceQueryFilters
-  ): Promise<PaginatedResponse<Omit<InvoiceResponse, 'payments'>>> {
+  ): Promise<PaginatedResponse<InvoiceResponse>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
+    const includePayments = query.include === 'payments';
 
     const conditions: SQL[] = [eq(invoice.organizationId, organizationId)];
 
@@ -107,17 +108,37 @@ export class InvoicesService {
         .innerJoin(patient, eq(invoice.patientId, patient.id))
         .leftJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
         .where(whereClause)
-        .orderBy(invoice.createdAt)
+        .orderBy(desc(invoice.createdAt))
         .limit(limit)
         .offset(offset),
       this.db.select({ count: count() }).from(invoice).where(whereClause),
     ]);
+
+    const invoiceIds = invoicesWithRelations.map((row) => row.invoice.id);
+    let paymentsMap: Map<string, PaymentResponse[]> = new Map();
+
+    if (includePayments && invoiceIds.length > 0) {
+      const allPayments = await this.db.query.payment.findMany({
+        where: (p, { inArray: inArrayOp }) => inArrayOp(p.invoiceId, invoiceIds),
+        orderBy: (p, { desc }) => [desc(p.receivedAt)],
+      });
+
+      for (const p of allPayments) {
+        const existing = paymentsMap.get(p.invoiceId) ?? [];
+        existing.push({
+          ...p,
+          paymentMethod: p.paymentMethod || 'other',
+        });
+        paymentsMap.set(p.invoiceId, existing);
+      }
+    }
 
     const serializedInvoices = invoicesWithRelations.map((row) => ({
       ...row.invoice,
       balance: row.invoice.totalAmount - row.invoice.paidAmount,
       patient: row.patient,
       treatmentPlan: row.treatmentPlan,
+      payments: includePayments ? paymentsMap.get(row.invoice.id) ?? [] : undefined,
     }));
 
     const total = totalResult[0]?.count ?? 0;
@@ -217,6 +238,7 @@ export class InvoicesService {
     invoiceId: string,
     input: CreatePaymentInput
   ): Promise<PaymentResponse> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkInvoiceAccess(this.db, invoiceId, activeOrganizationId);
 
     const existingInvoice = await this.db.query.invoice.findFirst({
@@ -248,10 +270,20 @@ export class InvoicesService {
       newPaidAmount >= existingInvoice.totalAmount ? 'paid' : 'partial';
 
     const newPayment = await this.db.transaction(async (tx) => {
+      // Get the next payment number for this organization
+      const [maxResult] = await tx
+        .select({ maxNumber: max(payment.paymentNumber) })
+        .from(payment)
+        .where(eq(payment.organizationId, organizationId));
+      
+      const nextPaymentNumber = (maxResult?.maxNumber ?? 0) + 1;
+
       const [insertedPayment] = await tx
         .insert(payment)
         .values({
           invoiceId,
+          organizationId,
+          paymentNumber: nextPaymentNumber,
           amount: input.amount,
           paymentMethod: input.paymentMethod,
           reference: input.reference || null,

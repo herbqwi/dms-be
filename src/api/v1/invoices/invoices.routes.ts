@@ -3,6 +3,10 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { createAuditLogger, extractAuditContext } from '../../../lib/audit';
+import {
+  triggerInvoiceCreatedNotification,
+  triggerPaymentReceivedNotification,
+} from '../../../lib/notification-triggers';
 import { requireParam, withOrganizationAndPermission } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
 import type { AppVariables } from '../../../types/hono';
@@ -33,6 +37,7 @@ export const invoicesRoutes = (db: Database) => {
 
   app.openapi(createInvoiceRoute, async (c) => {
     const organizationId = withOrganizationAndPermission(c, PERMISSIONS.INVOICES_CREATE);
+    const userId = c.get('user')?.id;
     const input = c.req.valid('json');
 
     const inv = await invoicesService.createInvoice(organizationId, input);
@@ -42,6 +47,16 @@ export const invoicesRoutes = (db: Database) => {
       totalAmount: inv.totalAmount,
       patientId: inv.patientId,
     });
+
+    if (userId && inv.patient) {
+      triggerInvoiceCreatedNotification(db, userId, organizationId, {
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        patientId: inv.patientId,
+        patientFirstName: inv.patient.firstName,
+        patientLastName: inv.patient.lastName,
+      }).catch(() => {});
+    }
 
     return c.json(inv, 201);
   });
@@ -112,6 +127,7 @@ export const invoicesRoutes = (db: Database) => {
 
   app.openapi(addPaymentRoute, async (c) => {
     const organizationId = withOrganizationAndPermission(c, PERMISSIONS.PAYMENTS_CREATE);
+    const userId = c.get('user')?.id;
     const params = c.req.valid('param');
     const invoiceId = requireParam(params, 'invoiceId');
     const input = c.req.valid('json');
@@ -123,6 +139,16 @@ export const invoicesRoutes = (db: Database) => {
       amount: pmt.amount,
       paymentMethod: pmt.paymentMethod,
     });
+
+    if (userId) {
+      const inv = await invoicesService.getInvoice(organizationId, invoiceId);
+      triggerPaymentReceivedNotification(db, userId, organizationId, {
+        paymentId: pmt.id,
+        amount: pmt.amount,
+        invoiceId,
+        invoiceNumber: inv.invoiceNumber,
+      }).catch(() => {});
+    }
 
     return c.json(pmt, 201);
   });

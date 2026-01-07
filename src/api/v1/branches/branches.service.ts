@@ -96,6 +96,7 @@ export class BranchesService {
         where: whereClause,
         limit,
         offset,
+        orderBy: (branches, { desc }) => [desc(branches.createdAt)],
       }),
       this.db.select({ count: count() }).from(branch).where(whereClause),
     ]);

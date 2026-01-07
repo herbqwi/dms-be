@@ -2,6 +2,7 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 
 import { appointmentsRoutes } from '../../src/api/v1/appointments';
 import { branchesRoutes } from '../../src/api/v1/branches';
+import { dashboardRoutes } from '../../src/api/v1/dashboard';
 import { dentistsRoutes } from '../../src/api/v1/dentists';
 import { invoicesRoutes } from '../../src/api/v1/invoices';
 import { patientsRoutes } from '../../src/api/v1/patients';
@@ -148,6 +149,7 @@ export const createTestApp = (db: Database, options: TestAppOptions = {}) => {
   app.route('/treatment-plans', treatmentPlansRoutes(db));
   app.route('/subscription', subscriptionRoutes(db));
   app.route('/roles', rolesRoutes(db));
+  app.route('/dashboard', dashboardRoutes(db));
 
   app.onError(errorHandler);
   app.notFound(notFoundHandler);

@@ -62,7 +62,7 @@ export const getInvoicesRoute = createRoute({
   path: '/',
   tags,
   summary: 'List invoices',
-  description: 'Retrieves a paginated list of invoices with optional filters',
+  description: 'Retrieves a paginated list of invoices with optional filters. Use include=payments to include payments for each invoice.',
   request: {
     query: paginationQuerySchema.extend(invoiceQuerySchema.shape),
   },

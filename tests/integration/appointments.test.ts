@@ -67,6 +67,27 @@ describe('Appointments API', () => {
       expect(response.body).toHaveProperty('status', 'scheduled');
     });
 
+    test('should create appointment with title', async () => {
+      const app = createTestApp(db, { userId, organizationId });
+
+      const startTime = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const endTime = new Date(startTime.getTime() + 60 * 60 * 1000);
+
+      const response = await testRoute(app, 'POST', '/appointments', {
+        body: {
+          patientId: testPatientId,
+          dentistId: testDentistId,
+          startTime: startTime.toISOString(),
+          endTime: endTime.toISOString(),
+          title: 'Teeth Cleaning',
+          notes: 'Regular checkup',
+        },
+      });
+
+      expect(response.status).toBe(201);
+      expect(response.body).toHaveProperty('title', 'Teeth Cleaning');
+    });
+
     test('should return 401 without authentication', async () => {
       const app = createTestApp(db, { authenticated: false });
 
@@ -309,6 +330,19 @@ describe('Appointments API', () => {
 
       expect(response.status).toBe(200);
       expect(response.body).toHaveProperty('notes', 'Patient requested morning appointment');
+    });
+
+    test('should update appointment title', async () => {
+      const app = createTestApp(db, { userId, organizationId });
+
+      const response = await testRoute(app, 'PATCH', `/appointments/${updateAppointmentId}`, {
+        body: {
+          title: 'Root Canal Treatment',
+        },
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.body).toHaveProperty('title', 'Root Canal Treatment');
     });
 
     test('should return 404 for non-existent appointment', async () => {

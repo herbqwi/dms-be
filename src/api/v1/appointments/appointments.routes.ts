@@ -2,6 +2,7 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
+import { triggerAppointmentAssignedNotification } from '../../../lib/notification-triggers';
 import {
   getSubscriptionCache,
   requireParam,
@@ -26,6 +27,8 @@ export const appointmentsRoutes = (db: Database) => {
 
   app.openapi(createAppointmentRoute, async (c) => {
     const organizationId = withOrganizationAndPermission(c, PERMISSIONS.APPOINTMENTS_CREATE);
+    const userId = c.get('user')?.id;
+    const userName = c.get('user')?.name ?? 'Someone';
     const subscriptionCache = getSubscriptionCache(c);
     const input = c.req.valid('json');
 
@@ -34,6 +37,15 @@ export const appointmentsRoutes = (db: Database) => {
       input,
       subscriptionCache
     );
+
+    if (userId && appointment.patient) {
+      triggerAppointmentAssignedNotification(db, userId, organizationId, input.dentistId, {
+        appointmentId: appointment.id,
+        patientFirstName: appointment.patient.firstName,
+        patientLastName: appointment.patient.lastName,
+        assignedByUserName: userName,
+      }).catch(() => {});
+    }
 
     return c.json(appointment, 201);
   });

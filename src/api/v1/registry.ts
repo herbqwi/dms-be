@@ -1,8 +1,11 @@
 import { appointmentsRoutes } from './appointments';
 import { branchesRoutes } from './branches';
+import { dashboardRoutes } from './dashboard';
 import { dentistsRoutes } from './dentists';
 import { healthRoutes } from './health';
 import { invoicesRoutes } from './invoices';
+import { notificationsRoutes } from './notifications';
+import { patientAttachmentsRoutes } from './patient-attachments';
 import { patientsRoutes } from './patients';
 import { rolesRoutes } from './roles';
 import { subscriptionRoutes } from './subscription';
@@ -15,6 +18,12 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'branches',
     path: '/branches',
     routes: branchesRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'dashboard',
+    path: '/dashboard',
+    routes: dashboardRoutes,
     requiresAuth: true,
   },
   {
@@ -63,6 +72,18 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'roles',
     path: '/roles',
     routes: rolesRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'notifications',
+    path: '/notifications',
+    routes: notificationsRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'patient-attachments',
+    path: '/patient-attachments',
+    routes: patientAttachmentsRoutes,
     requiresAuth: true,
   },
 ];

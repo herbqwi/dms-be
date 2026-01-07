@@ -50,6 +50,8 @@ export const createPaymentSchema = z.object({
 export const paymentResponseSchema = z.object({
   id: z.uuid(),
   invoiceId: z.uuid(),
+  organizationId: z.string(),
+  paymentNumber: z.number().int(),
   amount: z.number().int(),
   paymentMethod: paymentMethodSchema,
   reference: z.string().nullish(),
@@ -89,13 +91,16 @@ export const invoiceResponseSchema = z.object({
 });
 
 export const invoiceListResponseSchema = createPaginatedResponseSchema(
-  invoiceResponseSchema.omit({ payments: true })
+  invoiceResponseSchema
 );
+
+export const invoiceIncludeSchema = z.enum(['payments']);
 
 export const invoiceQuerySchema = z.object({
   patientId: z.uuid().optional(),
   treatmentPlanId: z.uuid().optional(),
   status: invoiceStatusSchema.optional(),
+  include: invoiceIncludeSchema.optional(),
 });
 
 export type InvoiceQueryFilters = z.infer<typeof invoiceQuerySchema>;

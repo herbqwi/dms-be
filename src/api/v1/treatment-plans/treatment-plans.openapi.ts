@@ -63,7 +63,7 @@ export const getTreatmentPlansRoute = createRoute({
   path: '/',
   tags,
   summary: 'List treatment plans',
-  description: 'Retrieves a paginated list of treatment plans with optional filters',
+  description: 'Retrieves a paginated list of treatment plans with optional filters. Use include=procedures to include procedures for each treatment plan.',
   request: {
     query: paginationQuerySchema.extend(treatmentPlanQuerySchema.shape),
   },

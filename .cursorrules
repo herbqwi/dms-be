@@ -234,3 +234,7 @@ export const createResourceRoute = createRoute({
 - Use `.openapi()` to add examples and descriptions
 - Share base schemas between create/update/response
 - Use `pickDefinedFields` helper for partial updates
+
+- All Phosphor icons shuold end with "Icon", so instead of "Plus", you shuold use "PlusIcon".
+- No comments should be added at all to the code!
+- No empty lines in JSX code.

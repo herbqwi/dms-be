@@ -2,6 +2,7 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
+import { triggerFirstPatientNotification } from '../../../lib/notification-triggers';
 import {
   getSubscriptionCache,
   requireParam,
@@ -27,10 +28,15 @@ export const patientsRoutes = (db: Database) => {
 
   app.openapi(createPatientRoute, async (c) => {
     const organizationId = withOrganizationAndPermission(c, PERMISSIONS.PATIENTS_CREATE);
+    const userId = c.get('user')?.id;
     const subscriptionCache = getSubscriptionCache(c);
     const input = c.req.valid('json');
 
     const patient = await patientsService.createPatient(organizationId, input, subscriptionCache);
+
+    if (userId) {
+      triggerFirstPatientNotification(db, userId, organizationId).catch(() => {});
+    }
 
     return c.json(patient, 201);
   });

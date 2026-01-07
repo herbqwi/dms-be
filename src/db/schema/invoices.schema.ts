@@ -2,6 +2,8 @@ import { index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-
 
 import { timestamps } from './helpers';
 import { organization } from './organization.schema';
+import { patient } from './patients.schema';
+import { treatmentPlan } from './treatment-plans.schema';
 
 export const invoiceStatusEnum = pgEnum('invoice_status', [
   'draft',
@@ -17,8 +19,12 @@ export const invoice = pgTable(
   {
     id: uuid('id').defaultRandom().primaryKey(),
     invoiceNumber: text('invoice_number').notNull(),
-    patientId: uuid('patient_id').notNull(),
-    treatmentPlanId: uuid('treatment_plan_id'),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => patient.id, { onDelete: 'cascade' }),
+    treatmentPlanId: uuid('treatment_plan_id').references(() => treatmentPlan.id, {
+      onDelete: 'set null',
+    }),
     organizationId: text('organization_id')
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
@@ -46,6 +52,10 @@ export const payment = pgTable(
     invoiceId: uuid('invoice_id')
       .notNull()
       .references(() => invoice.id, { onDelete: 'cascade' }),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    paymentNumber: integer('payment_number').notNull(),
     amount: integer('amount').notNull(),
     paymentMethod: text('payment_method'),
     reference: text('reference'),
@@ -55,6 +65,7 @@ export const payment = pgTable(
   },
   (table) => [
     index('payment_invoice_idx').on(table.invoiceId),
+    index('payment_organization_idx').on(table.organizationId),
     index('payment_received_at_idx').on(table.receivedAt),
   ]
 );

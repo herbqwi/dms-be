@@ -28,6 +28,7 @@
     "db:migrate": "bun run src/db/migrate.ts",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
+    "db:seed": "bun run scripts/seed-rbac.ts",
     "prepare": "husky",
     "docker:build": "docker build -t naab-app:latest .",
     "docker:dev": "docker-compose up -d",

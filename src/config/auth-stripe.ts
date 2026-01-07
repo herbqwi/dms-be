@@ -183,7 +183,59 @@ export function createStripePlugin(): BetterAuthPlugin[] {
         },
       },
       onEvent: async (event) => {
+        logger.info({
+          event: 'stripe_webhook_received',
+          eventType: event.type,
+          eventId: event.id,
+          livemode: event.livemode,
+        });
+
         switch (event.type) {
+          case 'checkout.session.completed': {
+            const session = event.data.object;
+            logger.info({
+              event: 'checkout_session_completed',
+              sessionId: session.id,
+              customerId: session.customer,
+              subscriptionId: session.subscription,
+              paymentStatus: session.payment_status,
+              mode: session.mode,
+            });
+            break;
+          }
+          case 'customer.subscription.created': {
+            const createdSub = event.data.object;
+            logger.info({
+              event: 'stripe_subscription_created',
+              subscriptionId: createdSub.id,
+              customerId: createdSub.customer,
+              status: createdSub.status,
+              currentPeriodEnd: createdSub.current_period_end,
+            });
+            break;
+          }
+          case 'customer.subscription.updated': {
+            const updatedSub = event.data.object;
+            logger.info({
+              event: 'stripe_subscription_updated',
+              subscriptionId: updatedSub.id,
+              customerId: updatedSub.customer,
+              status: updatedSub.status,
+              cancelAtPeriodEnd: updatedSub.cancel_at_period_end,
+              currentPeriodEnd: updatedSub.current_period_end,
+            });
+            break;
+          }
+          case 'customer.subscription.deleted': {
+            const deletedSub = event.data.object;
+            logger.info({
+              event: 'stripe_subscription_deleted',
+              subscriptionId: deletedSub.id,
+              customerId: deletedSub.customer,
+              status: deletedSub.status,
+            });
+            break;
+          }
           case 'invoice.paid': {
             const paidInvoice = event.data.object;
             const paidSubscriptionId =

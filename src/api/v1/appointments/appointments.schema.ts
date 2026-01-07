@@ -22,6 +22,7 @@ export const createAppointmentSchema = z
     dentistId: z.uuid(),
     branchId: z.uuid().optional().nullable(),
     treatmentPlanId: z.uuid().optional().nullable(),
+    title: sanitizedString(undefined, APPOINTMENT.TITLE_MAX_LENGTH).optional().nullable(),
     startTime: z.coerce.date(),
     endTime: z.coerce.date(),
     status: appointmentStatusSchema.optional(),
@@ -37,6 +38,7 @@ export const updateAppointmentSchema = z
     dentistId: z.uuid().optional(),
     branchId: z.uuid().optional().nullable(),
     treatmentPlanId: z.uuid().optional().nullable(),
+    title: sanitizedString(undefined, APPOINTMENT.TITLE_MAX_LENGTH).optional().nullable(),
     startTime: z.coerce.date().optional(),
     endTime: z.coerce.date().optional(),
     status: appointmentStatusSchema.optional(),
@@ -58,6 +60,15 @@ export const updateAppointmentSchema = z
     }
   );
 
+export const invoiceStatusSchema = z.enum([
+  'draft',
+  'pending',
+  'partial',
+  'paid',
+  'overdue',
+  'cancelled',
+]);
+
 export const appointmentResponseSchema = z.object({
   id: z.uuid(),
   patientId: z.uuid(),
@@ -65,6 +76,7 @@ export const appointmentResponseSchema = z.object({
   branchId: z.uuid().nullish(),
   treatmentPlanId: z.uuid().nullish(),
   organizationId: z.string(),
+  title: z.string().nullish(),
   startTime: z.union([z.string(), z.date()]),
   endTime: z.union([z.string(), z.date()]),
   status: appointmentStatusSchema,
@@ -90,6 +102,8 @@ export const appointmentResponseSchema = z.object({
       }),
     })
     .optional(),
+  invoiceId: z.uuid().nullish(),
+  invoiceStatus: invoiceStatusSchema.nullish(),
   ...timestampsSchema,
 });
 
@@ -105,6 +119,7 @@ export const appointmentQuerySchema = z.object({
   endDate: z.coerce.date().optional(),
   upcoming: z.coerce.boolean().optional(),
   past: z.coerce.boolean().optional(),
+  excludeFinished: z.coerce.boolean().optional(),
 });
 
 export type AppointmentQueryFilters = z.infer<typeof appointmentQuerySchema>;

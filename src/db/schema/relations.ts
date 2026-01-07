@@ -5,7 +5,9 @@ import { account, session, user } from './auth.schema';
 import { branch } from './branches.schema';
 import { dentist } from './dentists.schema';
 import { invoice, payment } from './invoices.schema';
+import { notification } from './notifications.schema';
 import { invitation, member, organization } from './organization.schema';
+import { patientAttachment } from './patient-attachments.schema';
 import { patient } from './patients.schema';
 import { permission, role, rolePermission } from './rbac.schema';
 import { treatmentPlan, treatmentProcedure } from './treatment-plans.schema';
@@ -15,6 +17,7 @@ export const userRelations = relations(user, ({ many }) => ({
   accounts: many(account),
   members: many(member),
   dentistProfiles: many(dentist),
+  notifications: many(notification),
 }));
 
 export const sessionRelations = relations(session, ({ one }) => ({
@@ -41,6 +44,7 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   treatmentPlans: many(treatmentPlan),
   invoices: many(invoice),
   roles: many(role),
+  notifications: many(notification),
 }));
 
 export const memberRelations = relations(member, ({ one }) => ({
@@ -85,6 +89,18 @@ export const patientRelations = relations(patient, ({ one, many }) => ({
   appointments: many(appointment),
   treatmentPlans: many(treatmentPlan),
   invoices: many(invoice),
+  attachments: many(patientAttachment),
+}));
+
+export const patientAttachmentRelations = relations(patientAttachment, ({ one }) => ({
+  patient: one(patient, {
+    fields: [patientAttachment.patientId],
+    references: [patient.id],
+  }),
+  organization: one(organization, {
+    fields: [patientAttachment.organizationId],
+    references: [organization.id],
+  }),
 }));
 
 export const dentistRelations = relations(dentist, ({ one, many }) => ({
@@ -192,5 +208,16 @@ export const rolePermissionRelations = relations(rolePermission, ({ one }) => ({
   permission: one(permission, {
     fields: [rolePermission.permissionId],
     references: [permission.id],
+  }),
+}));
+
+export const notificationRelations = relations(notification, ({ one }) => ({
+  user: one(user, {
+    fields: [notification.userId],
+    references: [user.id],
+  }),
+  organization: one(organization, {
+    fields: [notification.organizationId],
+    references: [organization.id],
   }),
 }));

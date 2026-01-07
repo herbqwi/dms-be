@@ -154,37 +154,42 @@ export const getActiveSubscription = async (
   db: Database,
   organizationId: string
 ): Promise<SubscriptionRecord | null> => {
-  const result = await db.query.subscription.findFirst({
+  const subscriptionColumns = {
+    id: true,
+    plan: true,
+    status: true,
+    trialEnd: true,
+    periodEnd: true,
+    cancelAtPeriodEnd: true,
+    stripeSubscriptionId: true,
+    stripeCustomerId: true,
+  } as const;
+
+  const activeSubscription = await db.query.subscription.findFirst({
     where: and(
       eq(subscription.referenceId, organizationId),
-      or(eq(subscription.status, 'active'), eq(subscription.status, 'trialing'))
+      eq(subscription.status, 'active')
     ),
-    columns: {
-      id: true,
-      plan: true,
-      status: true,
-      trialEnd: true,
-      periodEnd: true,
-      cancelAtPeriodEnd: true,
-      stripeSubscriptionId: true,
-      stripeCustomerId: true,
-    },
+    columns: subscriptionColumns,
+    orderBy: (sub, { desc }) => [desc(sub.createdAt)],
   });
 
-  if (result) return result;
+  if (activeSubscription) return activeSubscription;
+
+  const trialingSubscription = await db.query.subscription.findFirst({
+    where: and(
+      eq(subscription.referenceId, organizationId),
+      eq(subscription.status, 'trialing')
+    ),
+    columns: subscriptionColumns,
+    orderBy: (sub, { desc }) => [desc(sub.createdAt)],
+  });
+
+  if (trialingSubscription) return trialingSubscription;
 
   const anySubscription = await db.query.subscription.findFirst({
     where: eq(subscription.referenceId, organizationId),
-    columns: {
-      id: true,
-      plan: true,
-      status: true,
-      trialEnd: true,
-      periodEnd: true,
-      cancelAtPeriodEnd: true,
-      stripeSubscriptionId: true,
-      stripeCustomerId: true,
-    },
+    columns: subscriptionColumns,
     orderBy: (sub, { desc }) => [desc(sub.createdAt)],
   });
 

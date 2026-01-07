@@ -64,7 +64,7 @@ export const updateTreatmentPlanSchema = z.object({
     .optional()
     .nullable(),
   status: treatmentPlanStatusSchema.optional(),
-  estimatedCost: z.number().int().min(0).optional(),
+  // Note: estimatedCost is auto-calculated from procedures and cannot be manually set
   notes: sanitizedString(undefined, TREATMENT_PLAN.NOTES_MAX_LENGTH).optional().nullable(),
 });
 
@@ -114,13 +114,16 @@ export const treatmentPlanResponseSchema = z.object({
 });
 
 export const treatmentPlanListResponseSchema = createPaginatedResponseSchema(
-  treatmentPlanResponseSchema.omit({ procedures: true })
+  treatmentPlanResponseSchema
 );
+
+export const treatmentPlanIncludeSchema = z.enum(['procedures']);
 
 export const treatmentPlanQuerySchema = z.object({
   patientId: z.uuid().optional(),
   dentistId: z.uuid().optional(),
   status: treatmentPlanStatusSchema.optional(),
+  include: treatmentPlanIncludeSchema.optional(),
 });
 
 export type TreatmentPlanQueryFilters = z.infer<typeof treatmentPlanQuerySchema>;

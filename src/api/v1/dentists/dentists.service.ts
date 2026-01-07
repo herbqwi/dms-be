@@ -1,4 +1,4 @@
-import { and, between, count, eq, getTableColumns, ilike, or } from 'drizzle-orm';
+import { and, between, count, desc, eq, getTableColumns, ilike, or } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { appointment, dentist, patient, treatmentPlan, user } from '../../../db/schema';
@@ -105,6 +105,7 @@ export class DentistsService {
         .from(dentist)
         .innerJoin(user, eq(dentist.userId, user.id))
         .where(whereClause)
+        .orderBy(desc(dentist.createdAt))
         .limit(limit)
         .offset(offset),
       this.db
@@ -148,6 +149,7 @@ export class DentistsService {
         .from(dentist)
         .innerJoin(user, eq(dentist.userId, user.id))
         .where(searchCondition)
+        .orderBy(desc(dentist.createdAt))
         .limit(limit)
         .offset(offset),
       this.db

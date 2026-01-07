@@ -1,12 +1,12 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { openAPI } from 'better-auth/plugins';
+import { emailOTP, openAPI } from 'better-auth/plugins';
 
 import { db } from '../db';
 import { createOrganizationPlugin } from './auth-organization';
 import { createStripePlugin, stripeClient } from './auth-stripe';
 import { sendEmail } from './email';
-import { getVerificationEmailTemplate } from './email-templates';
+import { getOtpVerificationEmailTemplate, getVerificationEmailTemplate } from './email-templates';
 import { env } from './env';
 
 export { stripeClient };
@@ -17,6 +17,11 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, {
     provider: 'pg',
   }),
+  user: {
+    deleteUser: {
+      enabled: true,
+    },
+  },
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: false,
@@ -41,7 +46,31 @@ export const auth = betterAuth({
   secret: env.BETTER_AUTH_SECRET,
   baseURL: env.BETTER_AUTH_URL,
   trustedOrigins: [env.CORS_ORIGIN],
-  plugins: [openAPI(), createOrganizationPlugin(), ...createStripePlugin()],
+  plugins: [
+    openAPI(),
+    emailOTP({
+      otpLength: 5,
+      expiresIn: 300, // 5 minutes
+      sendVerificationOTP: async ({ email, otp, type }, request) => {
+        const emailTemplate = getOtpVerificationEmailTemplate(
+          email.split('@')[0] || email,
+          otp,
+          type,
+          undefined
+        );
+
+        const subjectMap = {
+          'sign-in': 'Sign In Verification Code - Naab App',
+          'email-verification': 'Verify Your Email - Naab App',
+          'forget-password': 'Reset Your Password - Naab App',
+        };
+
+        await sendEmail(email, subjectMap[type], emailTemplate);
+      },
+    }),
+    createOrganizationPlugin(),
+    ...createStripePlugin(),
+  ],
 });
 
 export type AuthSession = typeof auth.$Infer.Session;

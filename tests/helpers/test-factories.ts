@@ -214,10 +214,31 @@ export const createTestPayment = async (
   invoiceId: string,
   overrides?: Partial<schema.NewPayment>
 ) => {
+  const invoiceRecord = await db.query.invoice.findFirst({
+    where: (invoices, { eq }) => eq(invoices.id, invoiceId),
+    columns: { organizationId: true },
+  });
+  const organizationId = overrides?.organizationId ?? invoiceRecord?.organizationId;
+  if (!organizationId) {
+    throw new Error(`Invoice ${invoiceId} not found for payment creation`);
+  }
+
+  let paymentNumber = overrides?.paymentNumber;
+  if (!paymentNumber) {
+    const lastPayment = await db.query.payment.findFirst({
+      where: (payments, { eq }) => eq(payments.organizationId, organizationId),
+      orderBy: (payments, { desc }) => [desc(payments.paymentNumber)],
+      columns: { paymentNumber: true },
+    });
+    paymentNumber = (lastPayment?.paymentNumber ?? 0) + 1;
+  }
+
   const [payment] = await db
     .insert(schema.payment)
     .values({
       invoiceId,
+      organizationId,
+      paymentNumber,
       amount: overrides?.amount ?? 10000,
       paymentMethod: 'cash',
       reference: `PAY-${uniqueId()}`,

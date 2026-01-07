@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, patient, user } from '../../../db/schema';
+import { appointment, dentist, invoice, patient, user } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
 import type { AppointmentResponse } from './appointments.schema';
@@ -52,6 +52,20 @@ export const fetchAppointmentWithRelations = async (
     throw new NotFoundException('Appointment not found');
   }
 
+  let invoiceData: { id: string; status: string } | null = null;
+
+  if (result.appointment.treatmentPlanId) {
+    const relatedInvoice = await db.query.invoice.findFirst({
+      where: (inv, { eq }) => eq(inv.treatmentPlanId, result.appointment.treatmentPlanId!),
+      columns: { id: true, status: true },
+      orderBy: (inv, { desc }) => [desc(inv.createdAt)],
+    });
+
+    if (relatedInvoice) {
+      invoiceData = relatedInvoice;
+    }
+  }
+
   return {
     ...result.appointment,
     patient: result.patient,
@@ -59,5 +73,7 @@ export const fetchAppointmentWithRelations = async (
       ...result.dentist,
       user: result.user,
     },
+    invoiceId: invoiceData?.id ?? null,
+    invoiceStatus: invoiceData?.status as AppointmentResponse['invoiceStatus'] ?? null,
   };
 };

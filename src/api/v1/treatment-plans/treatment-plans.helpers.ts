@@ -1,7 +1,14 @@
-import { eq, sql, sum } from 'drizzle-orm';
+import { and, eq, inArray, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { dentist, invoice, patient, treatmentPlan, user } from '../../../db/schema';
+import {
+  dentist,
+  invoice,
+  patient,
+  treatmentPlan,
+  treatmentProcedure,
+  user,
+} from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
 import type { TreatmentPlanResponse } from './treatment-plans.schema';
@@ -92,4 +99,64 @@ export const fetchTreatmentPlanWithRelations = async (
     },
     procedures,
   };
+};
+
+/**
+ * Calculate the total cost of all procedures for a treatment plan.
+ * Returns 0 if no procedures exist.
+ */
+export const calculateProceduresTotalCost = async (
+  db: Database,
+  treatmentPlanId: string
+): Promise<number> => {
+  const [result] = await db
+    .select({
+      totalCost: sql<number>`COALESCE(SUM(${treatmentProcedure.cost}), 0)`.as('total_cost'),
+    })
+    .from(treatmentProcedure)
+    .where(eq(treatmentProcedure.treatmentPlanId, treatmentPlanId));
+
+  return Number(result?.totalCost ?? 0);
+};
+
+/**
+ * Recalculate and update the treatment plan's estimatedCost based on procedure costs.
+ * Returns the new estimatedCost value.
+ */
+export const recalculateAndUpdateEstimatedCost = async (
+  db: Database,
+  treatmentPlanId: string
+): Promise<number> => {
+  const newEstimatedCost = await calculateProceduresTotalCost(db, treatmentPlanId);
+
+  await db
+    .update(treatmentPlan)
+    .set({ estimatedCost: newEstimatedCost })
+    .where(eq(treatmentPlan.id, treatmentPlanId));
+
+  return newEstimatedCost;
+};
+
+/**
+ * Sync linked invoices' totalAmount with the treatment plan's estimatedCost.
+ * Only updates invoices with status 'draft', 'pending', or 'partial'.
+ * Paid and cancelled invoices are not modified.
+ */
+export const syncLinkedInvoicesTotalAmount = async (
+  db: Database,
+  treatmentPlanId: string,
+  newTotalAmount: number
+): Promise<void> => {
+  // Only update invoices that haven't been fully paid or cancelled
+  const updatableStatuses = ['draft', 'pending', 'partial'] as const;
+
+  await db
+    .update(invoice)
+    .set({ totalAmount: newTotalAmount })
+    .where(
+      and(
+        eq(invoice.treatmentPlanId, treatmentPlanId),
+        inArray(invoice.status, updatableStatuses)
+      )
+    );
 };

@@ -9,7 +9,6 @@ import {
   createFullTestContext,
   createTestBranch,
   createTestDentist,
-  createTestPatient,
   createTestUser,
 } from '../helpers/test-factories';
 import { createTestApp, testRoute } from '../helpers/test-utils';
@@ -184,8 +183,14 @@ describe('Subscription Limits Enforcement', () => {
       .from(patient)
       .where(eq(patient.organizationId, organizationId));
 
-    for (let i = currentPatients.length; i < SUBSCRIPTION.LIMITS.STARTER.maxPatients; i++) {
-      await createTestPatient(db, organizationId);
+    const remainingPatients = SUBSCRIPTION.LIMITS.STARTER.maxPatients - currentPatients.length;
+    if (remainingPatients > 0) {
+      const patientRows = Array.from({ length: remainingPatients }, (_, index) => ({
+        firstName: 'Test',
+        lastName: `Patient ${Date.now()}-${index}`,
+        organizationId,
+      }));
+      await db.insert(patient).values(patientRows);
     }
 
     const app = createTestApp(db, { userId, organizationId });

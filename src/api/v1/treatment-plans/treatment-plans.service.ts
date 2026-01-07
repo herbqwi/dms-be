@@ -1,4 +1,4 @@
-import { and, count, eq, type SQL, sql, sum } from 'drizzle-orm';
+import { and, count, eq, inArray, type SQL, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
@@ -21,6 +21,8 @@ import {
   checkTreatmentPlanAccess,
   ensureOrganizationAccess,
   fetchTreatmentPlanWithRelations,
+  recalculateAndUpdateEstimatedCost,
+  syncLinkedInvoicesTotalAmount,
 } from './treatment-plans.helpers';
 import type {
   CreateProcedureInput,
@@ -41,6 +43,15 @@ export class TreatmentPlansService {
   ): Promise<TreatmentPlanResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
 
+    // Calculate estimatedCost from procedures if provided
+    const proceduresTotalCost =
+      input.procedures?.reduce((sum, proc) => sum + (proc.cost || 0), 0) ?? 0;
+    // Use calculated cost if procedures provided, otherwise use input.estimatedCost
+    const estimatedCost =
+      input.procedures && input.procedures.length > 0
+        ? proceduresTotalCost
+        : input.estimatedCost || 0;
+
     const newPlan = await this.db.transaction(async (tx) => {
       const [plan] = await tx
         .insert(treatmentPlan)
@@ -51,7 +62,7 @@ export class TreatmentPlansService {
           description: input.description || null,
           toothNumber: input.toothNumber || null,
           status: input.status || 'pending',
-          estimatedCost: input.estimatedCost || 0,
+          estimatedCost,
           notes: input.notes || null,
           organizationId,
         })
@@ -87,9 +98,10 @@ export class TreatmentPlansService {
     page: number,
     limit: number,
     query: TreatmentPlanQueryFilters
-  ): Promise<PaginatedResponse<Omit<TreatmentPlanResponse, 'procedures'>>> {
+  ): Promise<PaginatedResponse<TreatmentPlanResponse>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
+    const includeProcedures = query.include === 'procedures';
 
     const conditions: SQL[] = [eq(treatmentPlan.organizationId, organizationId)];
 
@@ -146,6 +158,22 @@ export class TreatmentPlansService {
       this.db.select({ count: count() }).from(treatmentPlan).where(whereClause),
     ]);
 
+    const planIds = plansWithRelations.map((row) => row.treatmentPlan.id);
+    let proceduresMap: Map<string, ProcedureResponse[]> = new Map();
+
+    if (includeProcedures && planIds.length > 0) {
+      const allProcedures = await this.db.query.treatmentProcedure.findMany({
+        where: (procs, { inArray: inArrayOp }) => inArrayOp(procs.treatmentPlanId, planIds),
+        orderBy: (procs, { asc }) => [asc(procs.stepOrder)],
+      });
+
+      for (const proc of allProcedures) {
+        const existing = proceduresMap.get(proc.treatmentPlanId) ?? [];
+        existing.push(proc);
+        proceduresMap.set(proc.treatmentPlanId, existing);
+      }
+    }
+
     const serializedPlans = plansWithRelations.map((row) => ({
       ...row.treatmentPlan,
       totalPaid: Number(row.totalPaid),
@@ -154,6 +182,7 @@ export class TreatmentPlansService {
         id: row.dentist.id,
         user: row.user,
       },
+      procedures: includeProcedures ? proceduresMap.get(row.treatmentPlan.id) ?? [] : undefined,
     }));
 
     const total = totalResult[0]?.count ?? 0;
@@ -183,11 +212,14 @@ export class TreatmentPlansService {
     ];
 
     const updateFields = pickDefinedFields(input, nullableFields);
+    if (input.dentistId !== undefined) {
+      updateFields.dentistId = input.dentistId;
+    }
+    if (input.title !== undefined) {
+      updateFields.title = input.title;
+    }
     if (input.status !== undefined) {
       updateFields.status = input.status;
-    }
-    if (input.estimatedCost !== undefined) {
-      updateFields.estimatedCost = input.estimatedCost;
     }
 
     await this.db
@@ -238,6 +270,10 @@ export class TreatmentPlansService {
       throw new BadRequestException('Failed to create procedure');
     }
 
+    // Recalculate treatment plan estimatedCost and sync linked invoices
+    const newEstimatedCost = await recalculateAndUpdateEstimatedCost(this.db, treatmentPlanId);
+    await syncLinkedInvoicesTotalAmount(this.db, treatmentPlanId, newEstimatedCost);
+
     return newProcedure;
   }
 
@@ -262,6 +298,12 @@ export class TreatmentPlansService {
       throw new BadRequestException('Failed to update procedure');
     }
 
+    // Recalculate treatment plan estimatedCost and sync linked invoices if cost changed
+    if (input.cost !== undefined) {
+      const newEstimatedCost = await recalculateAndUpdateEstimatedCost(this.db, treatmentPlanId);
+      await syncLinkedInvoicesTotalAmount(this.db, treatmentPlanId, newEstimatedCost);
+    }
+
     return updatedProcedure;
   }
 
@@ -273,5 +315,9 @@ export class TreatmentPlansService {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
     await checkProcedureAccess(this.db, procedureId, treatmentPlanId);
     await this.db.delete(treatmentProcedure).where(eq(treatmentProcedure.id, procedureId));
+
+    // Recalculate treatment plan estimatedCost and sync linked invoices
+    const newEstimatedCost = await recalculateAndUpdateEstimatedCost(this.db, treatmentPlanId);
+    await syncLinkedInvoicesTotalAmount(this.db, treatmentPlanId, newEstimatedCost);
   }
 }

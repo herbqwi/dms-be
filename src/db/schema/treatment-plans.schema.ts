@@ -1,7 +1,10 @@
 import { index, integer, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 
+import { branch } from './branches.schema';
+import { dentist } from './dentists.schema';
 import { timestamps } from './helpers';
 import { organization } from './organization.schema';
+import { patient } from './patients.schema';
 
 export const treatmentPlanStatusEnum = pgEnum('treatment_plan_status', [
   'pending',
@@ -21,8 +24,13 @@ export const treatmentPlan = pgTable(
   'treatment_plan',
   {
     id: uuid('id').defaultRandom().primaryKey(),
-    patientId: uuid('patient_id').notNull(),
-    dentistId: uuid('dentist_id').notNull(),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => patient.id, { onDelete: 'cascade' }),
+    dentistId: uuid('dentist_id')
+      .notNull()
+      .references(() => dentist.id, { onDelete: 'restrict' }),
+    branchId: uuid('branch_id').references(() => branch.id, { onDelete: 'set null' }),
     organizationId: text('organization_id')
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
@@ -38,6 +46,7 @@ export const treatmentPlan = pgTable(
     index('treatment_plan_organization_idx').on(table.organizationId),
     index('treatment_plan_patient_idx').on(table.patientId),
     index('treatment_plan_dentist_idx').on(table.dentistId),
+    index('treatment_plan_branch_idx').on(table.branchId),
     index('treatment_plan_status_idx').on(table.status),
   ]
 );
