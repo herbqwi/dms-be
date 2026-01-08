@@ -19,7 +19,7 @@ export function createOrganizationPlugin() {
     invitationExpiresIn: ORGANIZATION.INVITATION_EXPIRES_IN,
     requireEmailVerificationOnInvitation: true,
     async sendInvitationEmail(data) {
-      const inviteUrl = `${env.BETTER_AUTH_URL}/accept-invitation/${data.id}`;
+      const inviteUrl = new URL(`/accept-invitation/${data.id}`, env.CORS_ORIGIN).toString();
       const emailTemplate = getOrganizationInviteTemplate(
         data.inviter.user.name || data.inviter.user.email,
         data.organization.name,

@@ -1,4 +1,4 @@
-name: Build and Deploy to Azure App Service
+name: Build and Push to Azure Container Registry
 
 on:
   push:
@@ -7,11 +7,10 @@ on:
   workflow_dispatch:
 
 env:
-  AZURE_WEBAPP_NAME: dms-backend-api
   IMAGE_NAME: dms-backend
 
 jobs:
-  build-and-deploy:
+  build-and-push:
     runs-on: ubuntu-latest
 
     steps:
@@ -39,9 +38,10 @@ jobs:
             ${{ secrets.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:latest
             ${{ secrets.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
 
-      - name: Deploy to Azure Web App
-        uses: azure/webapps-deploy@v2
-        with:
-          app-name: ${{ env.AZURE_WEBAPP_NAME }}
-          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
-          images: ${{ secrets.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+      - name: Summary
+        run: |
+          echo "✅ Docker image built and pushed to ACR"
+          echo "📦 Image: ${{ secrets.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:latest"
+          echo "🏷️ Tag: ${{ github.sha }}"
+          echo ""
+          echo "🚀 Azure Web App will automatically pull the new image via Deployment Center webhook"
