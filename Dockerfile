@@ -16,9 +16,8 @@ COPY tsconfig.json drizzle.config.ts ./
 # Expose port
 EXPOSE 3000
 
-# Override entrypoint to prevent Azure startup command issues
-# Azure may pass startup commands that fail with the default Node.js entrypoint
-ENTRYPOINT []
+# Use shell entrypoint to handle any Azure startup command properly
+ENTRYPOINT ["/bin/sh", "-c"]
 
-# Start application with tsx (TypeScript execution)
-CMD ["npx", "tsx", "src/index.ts"]
+# Start application with tsx (TypeScript execution)  
+CMD ["npx tsx src/index.ts"]
