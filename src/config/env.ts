@@ -1,7 +1,5 @@
 import { z } from 'zod';
 
-import { logger } from './logger';
-
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z
@@ -68,8 +66,9 @@ const parseEnv = () => {
   const parsed = envSchema.safeParse(process.env);
 
   if (!parsed.success) {
-    logger.error('Invalid environment variables:');
-    logger.error(parsed.error.issues);
+    // Use console directly to avoid circular dependency with logger
+    console.error('Invalid environment variables:');
+    console.error(parsed.error.issues);
     throw new Error('Invalid environment variables');
   }
 
