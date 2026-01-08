@@ -6,17 +6,11 @@ WORKDIR /app
 # Copy package files
 COPY package.json bun.lock ./
 
-# Install all dependencies (including dev for db:generate)
-RUN bun install --frozen-lockfile
+# Install production dependencies only
+RUN bun install --frozen-lockfile --production
 
 # Copy source code
 COPY . .
-
-# Generate Drizzle types (if needed)
-RUN bun run db:generate || true
-
-# Remove dev dependencies for smaller production image
-RUN rm -rf node_modules && bun install --frozen-lockfile --production
 
 # Production stage
 FROM oven/bun:1-alpine
