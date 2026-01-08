@@ -7,7 +7,42 @@ import { env } from '../config/env';
 import { logger } from '../config/logger';
 import * as schema from './schema/index';
 
-const client = postgres(env.DATABASE_URL, {
+const isValidUrl = (value: string) => {
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const normalizeDatabaseUrl = (input: string) => {
+  const trimmed = input.trim();
+  if (isValidUrl(trimmed)) return trimmed;
+
+  const match = trimmed.match(/^(postgres(?:ql)?):\/\/(.+)@([^/]+)(\/.*)?$/);
+  if (match) {
+    const protocol = match[1]!;
+    const userInfo = match[2]!;
+    const host = match[3]!;
+    const path = match[4] || '';
+    const colonIndex = userInfo.indexOf(':');
+    const username = colonIndex === -1 ? userInfo : userInfo.slice(0, colonIndex);
+    const password = colonIndex === -1 ? '' : userInfo.slice(colonIndex + 1);
+    const encodedUserInfo =
+      password.length === 0
+        ? encodeURIComponent(username)
+        : `${encodeURIComponent(username)}:${encodeURIComponent(password)}`;
+    const candidate = `${protocol}://${encodedUserInfo}@${host}${path}`;
+    if (isValidUrl(candidate)) return candidate;
+  }
+
+  const withProtocol = `postgresql://${trimmed}`;
+  if (isValidUrl(withProtocol)) return withProtocol;
+  throw new Error('Invalid DATABASE_URL');
+};
+
+const client = postgres(normalizeDatabaseUrl(env.DATABASE_URL), {
   max: DATABASE.MAX_CONNECTIONS,
   idle_timeout: DATABASE.IDLE_TIMEOUT,
   connect_timeout: DATABASE.CONNECT_TIMEOUT,
