@@ -8,6 +8,9 @@ import { rateLimiter } from 'hono-rate-limiter';
 import { swaggerUI } from '@hono/swagger-ui';
 import { OpenAPIHono } from '@hono/zod-openapi';
 
+import { sql } from 'drizzle-orm';
+import { migrate } from 'drizzle-orm/postgres-js/migrator';
+
 import { createV1Routes } from './api/v1';
 import { auth } from './config/auth';
 import { RATE_LIMIT } from './config/constants';
@@ -104,6 +107,19 @@ const host = env.HOST;
 
 logger.info(`Environment: ${env.NODE_ENV}`);
 logger.info(`Log Level: ${env.LOG_LEVEL}`);
+
+try {
+  await db.execute(sql`CREATE EXTENSION IF NOT EXISTS pgcrypto`);
+} catch (error) {
+  logger.warn('Could not ensure pgcrypto extension', error);
+}
+
+try {
+  await migrate(db, { migrationsFolder: './src/db/migrations' });
+} catch (error) {
+  logger.error('Migration failed:', error);
+  process.exit(1);
+}
 
 const dbHealth = await checkDatabaseHealth();
 if (!dbHealth.connected) {
