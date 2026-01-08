@@ -26,18 +26,14 @@ WORKDIR /app
 # Install dumb-init for proper signal handling
 RUN apk add --no-cache dumb-init
 
-# Create non-root user
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S bun -u 1001 -G nodejs
+# Copy dependencies and source from builder (bun user already exists in base image)
+COPY --from=builder --chown=bun:bun /app/node_modules ./node_modules
+COPY --from=builder --chown=bun:bun /app/src ./src
+COPY --from=builder --chown=bun:bun /app/package.json ./
+COPY --from=builder --chown=bun:bun /app/tsconfig.json ./
+COPY --from=builder --chown=bun:bun /app/drizzle.config.ts ./
 
-# Copy dependencies and source from builder
-COPY --from=builder --chown=bun:nodejs /app/node_modules ./node_modules
-COPY --from=builder --chown=bun:nodejs /app/src ./src
-COPY --from=builder --chown=bun:nodejs /app/package.json ./
-COPY --from=builder --chown=bun:nodejs /app/tsconfig.json ./
-COPY --from=builder --chown=bun:nodejs /app/drizzle.config.ts ./
-
-# Switch to non-root user
+# Switch to non-root user (bun user is built into oven/bun image)
 USER bun
 
 # Expose port
