@@ -1,23 +1,13 @@
-# Use Node.js for reliable Docker builds
-FROM node:20-alpine
+FROM oven/bun:1
 
 WORKDIR /app
 
-# Copy package files
-COPY package.json package-lock.json* ./
+COPY package.json bun.lock bunfig.toml ./
+RUN bun install --frozen-lockfile
 
-# Install dependencies
-RUN npm install --legacy-peer-deps
-
-# Copy source code
 COPY src ./src
 COPY tsconfig.json drizzle.config.ts ./
 
-# Expose port
 EXPOSE 3000
 
-# Use shell entrypoint to handle any Azure startup command properly
-ENTRYPOINT ["/bin/sh", "-c"]
-
-# Start application with tsx (TypeScript execution)  
-CMD ["npx tsx src/index.ts"]
+CMD ["bun", "run", "src/index.ts"]

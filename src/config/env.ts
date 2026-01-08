@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@hono/zod-openapi';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -6,23 +6,15 @@ const envSchema = z.object({
     .string()
     .default('3000')
     .transform((val) => val.toString()),
-  HOST: z.string().default('localhost'),
+  HOST: z.string().default('0.0.0.0'),
   CORS_ORIGIN: z
     .string()
     .default('http://localhost:3000')
-    .refine(
-      (val) => {
-        if (process.env.NODE_ENV === 'production' && (val === '*' || val.includes('localhost'))) {
-          return false;
-        }
-        return true;
-      },
-      {
-        message: 'CORS_ORIGIN must not be wildcard or localhost in production',
-      }
-    ),
+    .refine((val) => !(process.env.NODE_ENV === 'production' && val === '*'), {
+      message: 'CORS_ORIGIN must not be wildcard in production',
+    }),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
-  DATABASE_URL: z.url(),
+  DATABASE_URL: z.string().min(1),
   BETTER_AUTH_SECRET: z
     .string()
     .min(32, 'BETTER_AUTH_SECRET must be at least 32 characters')
@@ -66,7 +58,6 @@ const parseEnv = () => {
   const parsed = envSchema.safeParse(process.env);
 
   if (!parsed.success) {
-    // Use console directly to avoid circular dependency with logger
     console.error('Invalid environment variables:');
     console.error(parsed.error.issues);
     throw new Error('Invalid environment variables');
