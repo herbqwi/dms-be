@@ -45,13 +45,13 @@ export const auth = betterAuth({
   },
   secret: env.BETTER_AUTH_SECRET,
   baseURL: env.BETTER_AUTH_URL,
-  trustedOrigins: [env.CORS_ORIGIN],
+  trustedOrigins: env.CORS_ORIGIN.split(',').map((origin) => origin.trim()),
   plugins: [
     openAPI(),
     emailOTP({
       otpLength: 5,
       expiresIn: 300, // 5 minutes
-      sendVerificationOTP: async ({ email, otp, type }, request) => {
+      sendVerificationOTP: async ({ email, otp, type }) => {
         const emailTemplate = getOtpVerificationEmailTemplate(
           email.split('@')[0] || email,
           otp,

@@ -31,10 +31,14 @@ if (env.NODE_ENV === 'production' && (!env.CORS_ORIGIN || env.CORS_ORIGIN === '*
   logger.warn('⚠️  CORS is set to wildcard (*) in production - this is a security risk!');
 }
 
+const corsOrigins = env.CORS_ORIGIN
+  ? env.CORS_ORIGIN.split(',').map((origin) => origin.trim())
+  : ['*'];
+
 app.use(
   '*',
   cors({
-    origin: env.CORS_ORIGIN || '*',
+    origin: corsOrigins.length === 1 ? corsOrigins[0] : corsOrigins,
     credentials: true,
   })
 );
