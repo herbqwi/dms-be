@@ -204,25 +204,29 @@ export function createStripePlugin(): BetterAuthPlugin[] {
             break;
           }
           case 'customer.subscription.created': {
-            const createdSub = event.data.object;
+            const createdSub = event.data.object as Stripe.Subscription;
             logger.info({
               event: 'stripe_subscription_created',
               subscriptionId: createdSub.id,
               customerId: createdSub.customer,
               status: createdSub.status,
-              currentPeriodEnd: createdSub.current_period_end,
+              currentPeriodEnd: (createdSub as unknown as Record<string, unknown>)[
+                'current_period_end'
+              ] as number | undefined,
             });
             break;
           }
           case 'customer.subscription.updated': {
-            const updatedSub = event.data.object;
+            const updatedSub = event.data.object as Stripe.Subscription;
             logger.info({
               event: 'stripe_subscription_updated',
               subscriptionId: updatedSub.id,
               customerId: updatedSub.customer,
               status: updatedSub.status,
               cancelAtPeriodEnd: updatedSub.cancel_at_period_end,
-              currentPeriodEnd: updatedSub.current_period_end,
+              currentPeriodEnd: (updatedSub as unknown as Record<string, unknown>)[
+                'current_period_end'
+              ] as number | undefined,
             });
             break;
           }

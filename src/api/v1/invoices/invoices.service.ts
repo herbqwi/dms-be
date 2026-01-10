@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, max, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, max, type SQL } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { invoice, patient, payment, treatmentPlan } from '../../../db/schema';
@@ -115,7 +115,7 @@ export class InvoicesService {
     ]);
 
     const invoiceIds = invoicesWithRelations.map((row) => row.invoice.id);
-    let paymentsMap: Map<string, PaymentResponse[]> = new Map();
+    const paymentsMap: Map<string, PaymentResponse[]> = new Map();
 
     if (includePayments && invoiceIds.length > 0) {
       const allPayments = await this.db.query.payment.findMany({
@@ -138,7 +138,7 @@ export class InvoicesService {
       balance: row.invoice.totalAmount - row.invoice.paidAmount,
       patient: row.patient,
       treatmentPlan: row.treatmentPlan,
-      payments: includePayments ? paymentsMap.get(row.invoice.id) ?? [] : undefined,
+      payments: includePayments ? (paymentsMap.get(row.invoice.id) ?? []) : undefined,
     }));
 
     const total = totalResult[0]?.count ?? 0;
@@ -275,7 +275,7 @@ export class InvoicesService {
         .select({ maxNumber: max(payment.paymentNumber) })
         .from(payment)
         .where(eq(payment.organizationId, organizationId));
-      
+
       const nextPaymentNumber = (maxResult?.maxNumber ?? 0) + 1;
 
       const [insertedPayment] = await tx

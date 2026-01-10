@@ -38,7 +38,7 @@ const corsOrigins = env.CORS_ORIGIN
 app.use(
   '*',
   cors({
-    origin: corsOrigins.length === 1 ? corsOrigins[0] : corsOrigins,
+    origin: corsOrigins.length === 1 && corsOrigins[0] ? corsOrigins[0] : corsOrigins,
     credentials: true,
   })
 );

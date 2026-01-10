@@ -1,4 +1,4 @@
-import { and, count, eq, gte, lt, or } from 'drizzle-orm';
+import { and, count, eq, gte, lt } from 'drizzle-orm';
 
 import { SUBSCRIPTION } from '../config/constants';
 import type { Database } from '../db';
@@ -166,10 +166,7 @@ export const getActiveSubscription = async (
   } as const;
 
   const activeSubscription = await db.query.subscription.findFirst({
-    where: and(
-      eq(subscription.referenceId, organizationId),
-      eq(subscription.status, 'active')
-    ),
+    where: and(eq(subscription.referenceId, organizationId), eq(subscription.status, 'active')),
     columns: subscriptionColumns,
     orderBy: (sub, { desc }) => [desc(sub.createdAt)],
   });
@@ -177,10 +174,7 @@ export const getActiveSubscription = async (
   if (activeSubscription) return activeSubscription;
 
   const trialingSubscription = await db.query.subscription.findFirst({
-    where: and(
-      eq(subscription.referenceId, organizationId),
-      eq(subscription.status, 'trialing')
-    ),
+    where: and(eq(subscription.referenceId, organizationId), eq(subscription.status, 'trialing')),
     columns: subscriptionColumns,
     orderBy: (sub, { desc }) => [desc(sub.createdAt)],
   });

@@ -117,9 +117,7 @@ export class AppointmentsService {
     }
 
     if (query.excludeFinished) {
-      conditions.push(
-        inArray(appointment.status, ['scheduled', 'confirmed', 'in_progress'])
-      );
+      conditions.push(inArray(appointment.status, ['scheduled', 'confirmed', 'in_progress']));
     }
 
     const whereClause = and(...conditions);
@@ -168,7 +166,7 @@ export class AppointmentsService {
       .map((row) => row.appointment.treatmentPlanId)
       .filter((id): id is string => id !== null);
 
-    let invoiceMap = new Map<string, { id: string; status: string }>();
+    const invoiceMap = new Map<string, { id: string; status: string }>();
 
     if (treatmentPlanIds.length > 0) {
       const invoices = await this.db
@@ -200,7 +198,7 @@ export class AppointmentsService {
           user: row.user,
         },
         invoiceId: invoiceData?.id ?? null,
-        invoiceStatus: invoiceData?.status ?? null,
+        invoiceStatus: (invoiceData?.status as AppointmentResponse['invoiceStatus']) ?? null,
       };
     });
 

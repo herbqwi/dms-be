@@ -1,4 +1,3 @@
-import { and, count, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import {
   endOfMonth,
   endOfWeek,
@@ -10,6 +9,7 @@ import {
   subMonths,
   subWeeks,
 } from 'date-fns';
+import { and, count, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { appointment, dentist, invoice, patient, payment, treatmentPlan } from '../../../db/schema';
@@ -53,14 +53,21 @@ export class DashboardService {
     const lastWeekCount = newPatientsLastWeek?.count ?? 0;
     const patientChange = thisWeekCount - lastWeekCount;
     const patientChangePercent =
-      lastWeekCount > 0 ? Math.round((patientChange / lastWeekCount) * 100) : thisWeekCount > 0 ? 100 : 0;
+      lastWeekCount > 0
+        ? Math.round((patientChange / lastWeekCount) * 100)
+        : thisWeekCount > 0
+          ? 100
+          : 0;
     let outstandingInvoicesResult = { total: 0, count: 0 };
     if (dentistId) {
       const treatmentPlanIds = await this.db
         .select({ id: treatmentPlan.id })
         .from(treatmentPlan)
         .where(
-          and(eq(treatmentPlan.organizationId, organizationId), eq(treatmentPlan.dentistId, dentistId))
+          and(
+            eq(treatmentPlan.organizationId, organizationId),
+            eq(treatmentPlan.dentistId, dentistId)
+          )
         );
       const planIds = treatmentPlanIds.map((p) => p.id);
       if (planIds.length > 0) {
@@ -267,8 +274,11 @@ export class DashboardService {
       }
     }
 
-    const startDate = periods[0].start;
-    const endDate = periods[periods.length - 1].end;
+    const startDate = periods[0]?.start;
+    const endDate = periods[periods.length - 1]?.end;
+    if (!startDate || !endDate) {
+      return { data: [], total: 0 };
+    }
 
     const payments = await this.db
       .select({
@@ -305,11 +315,11 @@ export class DashboardService {
 
   async getSalesStats(organizationId: string): Promise<SalesStatsResponse> {
     const now = new Date();
-    
+
     // Current month period
     const currentMonthStart = startOfMonth(now);
     const currentMonthEnd = endOfMonth(now);
-    
+
     // Previous month period
     const previousMonthStart = startOfMonth(subMonths(now, 1));
     const previousMonthEnd = endOfMonth(subMonths(now, 1));
@@ -360,8 +370,10 @@ export class DashboardService {
     const previousTransactions = previousStats?.invoiceCount ?? 0;
     const transactionsChange = currentTransactions - previousTransactions;
 
-    const currentAvgOrder = currentTransactions > 0 ? Math.round(currentRevenue / currentTransactions) : 0;
-    const previousAvgOrder = previousTransactions > 0 ? Math.round(previousRevenue / previousTransactions) : 0;
+    const currentAvgOrder =
+      currentTransactions > 0 ? Math.round(currentRevenue / currentTransactions) : 0;
+    const previousAvgOrder =
+      previousTransactions > 0 ? Math.round(previousRevenue / previousTransactions) : 0;
     const avgOrderChange = currentAvgOrder - previousAvgOrder;
 
     return {
