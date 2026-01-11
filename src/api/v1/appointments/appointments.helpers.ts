@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, invoice, patient, user } from '../../../db/schema';
+import { appointment, dentist, patient, user } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
 import type { AppointmentResponse } from './appointments.schema';
@@ -74,6 +74,6 @@ export const fetchAppointmentWithRelations = async (
       user: result.user,
     },
     invoiceId: invoiceData?.id ?? null,
-    invoiceStatus: invoiceData?.status as AppointmentResponse['invoiceStatus'] ?? null,
+    invoiceStatus: (invoiceData?.status as AppointmentResponse['invoiceStatus']) ?? null,
   };
 };

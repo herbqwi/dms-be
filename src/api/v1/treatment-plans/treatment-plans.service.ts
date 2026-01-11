@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, type SQL, sql, sum } from 'drizzle-orm';
+import { and, count, eq, type SQL, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
@@ -159,7 +159,7 @@ export class TreatmentPlansService {
     ]);
 
     const planIds = plansWithRelations.map((row) => row.treatmentPlan.id);
-    let proceduresMap: Map<string, ProcedureResponse[]> = new Map();
+    const proceduresMap: Map<string, ProcedureResponse[]> = new Map();
 
     if (includeProcedures && planIds.length > 0) {
       const allProcedures = await this.db.query.treatmentProcedure.findMany({
@@ -182,7 +182,7 @@ export class TreatmentPlansService {
         id: row.dentist.id,
         user: row.user,
       },
-      procedures: includeProcedures ? proceduresMap.get(row.treatmentPlan.id) ?? [] : undefined,
+      procedures: includeProcedures ? (proceduresMap.get(row.treatmentPlan.id) ?? []) : undefined,
     }));
 
     const total = totalResult[0]?.count ?? 0;

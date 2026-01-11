@@ -1,7 +1,7 @@
 import { and, count, desc, eq } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { notification, type NewNotification } from '../../../db/schema';
+import { type NewNotification, notification } from '../../../db/schema';
 import { BadRequestException } from '../../../lib/exceptions';
 import {
   calculateOffset,
