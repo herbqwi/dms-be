@@ -1,9 +1,6 @@
 import { createRoute } from '@hono/zod-openapi';
 
-import {
-  badRequestErrorSchema,
-  unauthorizedErrorSchema,
-} from '../../../lib/error-schema';
+import { badRequestErrorSchema, unauthorizedErrorSchema } from '../../../lib/error-schema';
 import {
   cashFlowQuerySchema,
   cashFlowResponseSchema,
@@ -49,8 +46,7 @@ export const getPopularTreatmentsRoute = createRoute({
   path: '/popular-treatments',
   tags,
   summary: 'Get popular treatments',
-  description:
-    'Returns the most popular appointment titles for the current dentist',
+  description: 'Returns the most popular appointment titles for the current dentist',
   responses: {
     200: {
       description: 'Popular treatments',
@@ -138,9 +134,9 @@ export const getSalesStatsRoute = createRoute({
   method: 'get',
   path: '/sales-stats',
   tags,
-  summary: 'Get sales statistics',
+  summary: 'Get dentist sales statistics',
   description:
-    'Returns sales metrics (revenue, profit, transactions, average order value) comparing current month vs previous month',
+    'Returns sales metrics for the current dentist: total sales and payment count this month, and total unpaid balance',
   responses: {
     200: {
       description: 'Sales statistics',

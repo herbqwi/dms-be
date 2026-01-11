@@ -63,7 +63,8 @@ export const getDentistsRoute = createRoute({
   path: '/',
   tags,
   summary: 'List dentists',
-  description: 'Retrieves a paginated list of dentists in the active organization',
+  description:
+    'Retrieves a paginated list of dentists and pending invitations in the active organization. Each item includes a status field (active or pending).',
   request: {
     query: paginationQuerySchema.extend(dentistQuerySchema.shape),
   },

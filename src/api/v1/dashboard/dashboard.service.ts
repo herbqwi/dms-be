@@ -313,103 +313,104 @@ export class DashboardService {
     return { data, total };
   }
 
-  async getSalesStats(organizationId: string): Promise<SalesStatsResponse> {
-    const now = new Date();
+  async getSalesStats(organizationId: string, userId: string): Promise<SalesStatsResponse> {
+    const currentDentist = await this.db.query.dentist.findFirst({
+      where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
+    });
+    const dentistId = currentDentist?.id;
 
-    // Current month period
+    const now = new Date();
     const currentMonthStart = startOfMonth(now);
     const currentMonthEnd = endOfMonth(now);
 
-    // Previous month period
-    const previousMonthStart = startOfMonth(subMonths(now, 1));
-    const previousMonthEnd = endOfMonth(subMonths(now, 1));
-
-    // Get current month stats
-    const [currentStats] = await this.db
-      .select({
-        totalRevenue: sql<number>`COALESCE(SUM(${invoice.totalAmount}), 0)`.as('totalRevenue'),
-        totalPaid: sql<number>`COALESCE(SUM(${invoice.paidAmount}), 0)`.as('totalPaid'),
-        invoiceCount: count(),
-      })
-      .from(invoice)
-      .where(
-        and(
-          eq(invoice.organizationId, organizationId),
-          gte(invoice.createdAt, currentMonthStart),
-          lt(invoice.createdAt, addDays(currentMonthEnd, 1)),
-          inArray(invoice.status, ['paid', 'partial', 'pending'])
-        )
-      );
-
-    // Get previous month stats
-    const [previousStats] = await this.db
-      .select({
-        totalRevenue: sql<number>`COALESCE(SUM(${invoice.totalAmount}), 0)`.as('totalRevenue'),
-        totalPaid: sql<number>`COALESCE(SUM(${invoice.paidAmount}), 0)`.as('totalPaid'),
-        invoiceCount: count(),
-      })
-      .from(invoice)
-      .where(
-        and(
-          eq(invoice.organizationId, organizationId),
-          gte(invoice.createdAt, previousMonthStart),
-          lt(invoice.createdAt, addDays(previousMonthEnd, 1)),
-          inArray(invoice.status, ['paid', 'partial', 'pending'])
-        )
-      );
-
-    const currentRevenue = Number(currentStats?.totalRevenue ?? 0);
-    const previousRevenue = Number(previousStats?.totalRevenue ?? 0);
-    const revenueChange = currentRevenue - previousRevenue;
-
-    const currentProfit = Number(currentStats?.totalPaid ?? 0);
-    const previousProfit = Number(previousStats?.totalPaid ?? 0);
-    const profitChange = currentProfit - previousProfit;
-
-    const currentTransactions = currentStats?.invoiceCount ?? 0;
-    const previousTransactions = previousStats?.invoiceCount ?? 0;
-    const transactionsChange = currentTransactions - previousTransactions;
-
-    const currentAvgOrder =
-      currentTransactions > 0 ? Math.round(currentRevenue / currentTransactions) : 0;
-    const previousAvgOrder =
-      previousTransactions > 0 ? Math.round(previousRevenue / previousTransactions) : 0;
-    const avgOrderChange = currentAvgOrder - previousAvgOrder;
-
-    return {
-      revenue: {
-        current: currentRevenue,
-        previous: previousRevenue,
-        change: revenueChange,
-        changePercent: calculateChangePercent(currentRevenue, previousRevenue),
-      },
-      profit: {
-        current: currentProfit,
-        previous: previousProfit,
-        change: profitChange,
-        changePercent: calculateChangePercent(currentProfit, previousProfit),
-      },
-      transactions: {
-        current: currentTransactions,
-        previous: previousTransactions,
-        change: transactionsChange,
-        changePercent: calculateChangePercent(currentTransactions, previousTransactions),
-      },
-      averageOrderValue: {
-        current: currentAvgOrder,
-        previous: previousAvgOrder,
-        change: avgOrderChange,
-        changePercent: calculateChangePercent(currentAvgOrder, previousAvgOrder),
-      },
-      period: {
-        current: {
+    if (!dentistId) {
+      return {
+        totalSales: 0,
+        totalPayments: 0,
+        totalUnpaid: 0,
+        period: {
           start: format(currentMonthStart, 'yyyy-MM-dd'),
           end: format(currentMonthEnd, 'yyyy-MM-dd'),
         },
-        previous: {
-          start: format(previousMonthStart, 'yyyy-MM-dd'),
-          end: format(previousMonthEnd, 'yyyy-MM-dd'),
+      };
+    }
+
+    const treatmentPlanIds = await this.db
+      .select({ id: treatmentPlan.id })
+      .from(treatmentPlan)
+      .where(
+        and(
+          eq(treatmentPlan.organizationId, organizationId),
+          eq(treatmentPlan.dentistId, dentistId)
+        )
+      );
+    const planIds = treatmentPlanIds.map((p) => p.id);
+
+    if (planIds.length === 0) {
+      return {
+        totalSales: 0,
+        totalPayments: 0,
+        totalUnpaid: 0,
+        period: {
+          start: format(currentMonthStart, 'yyyy-MM-dd'),
+          end: format(currentMonthEnd, 'yyyy-MM-dd'),
         },
+      };
+    }
+
+    const dentistInvoiceIds = await this.db
+      .select({ id: invoice.id })
+      .from(invoice)
+      .where(
+        and(eq(invoice.organizationId, organizationId), inArray(invoice.treatmentPlanId, planIds))
+      );
+    const invoiceIds = dentistInvoiceIds.map((i) => i.id);
+
+    let totalSales = 0;
+    let totalPayments = 0;
+
+    if (invoiceIds.length > 0) {
+      const [paymentsThisMonth] = await this.db
+        .select({
+          totalAmount: sql<number>`COALESCE(SUM(${payment.amount}), 0)`.as('totalAmount'),
+          paymentCount: count(),
+        })
+        .from(payment)
+        .where(
+          and(
+            inArray(payment.invoiceId, invoiceIds),
+            gte(payment.receivedAt, currentMonthStart),
+            lt(payment.receivedAt, addDays(currentMonthEnd, 1))
+          )
+        );
+
+      totalSales = Number(paymentsThisMonth?.totalAmount ?? 0);
+      totalPayments = paymentsThisMonth?.paymentCount ?? 0;
+    }
+
+    const [unpaidStats] = await this.db
+      .select({
+        totalUnpaid:
+          sql<number>`COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0)`.as(
+            'totalUnpaid'
+          ),
+      })
+      .from(invoice)
+      .where(
+        and(
+          eq(invoice.organizationId, organizationId),
+          inArray(invoice.treatmentPlanId, planIds),
+          inArray(invoice.status, ['pending', 'partial', 'overdue'])
+        )
+      );
+
+    return {
+      totalSales,
+      totalPayments,
+      totalUnpaid: Number(unpaidStats?.totalUnpaid ?? 0),
+      period: {
+        start: format(currentMonthStart, 'yyyy-MM-dd'),
+        end: format(currentMonthEnd, 'yyyy-MM-dd'),
       },
     };
   }
@@ -419,11 +420,4 @@ function addDays(date: Date, days: number): Date {
   const result = new Date(date);
   result.setDate(result.getDate() + days);
   return result;
-}
-
-function calculateChangePercent(current: number, previous: number): number {
-  if (previous === 0) {
-    return current > 0 ? 100 : 0;
-  }
-  return Math.round(((current - previous) / previous) * 100);
 }

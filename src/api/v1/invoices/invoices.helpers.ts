@@ -1,10 +1,10 @@
-import { eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { invoice, patient, treatmentPlan } from '../../../db/schema';
+import { appointment, invoice, patient, treatmentPlan } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
-import type { InvoiceResponse } from './invoices.schema';
+import type { InvoiceAppointmentResponse, InvoiceResponse } from './invoices.schema';
 
 export { ensureOrganizationAccess };
 
@@ -41,7 +41,8 @@ export const generateInvoiceNumber = (organizationId: string): string => {
 export const fetchInvoiceWithRelations = async (
   db: Database,
   invoiceId: string,
-  includePayments = true
+  includePayments = true,
+  includeAppointments = true
 ): Promise<InvoiceResponse> => {
   const [invoiceData, payments] = await Promise.all([
     db
@@ -75,6 +76,34 @@ export const fetchInvoiceWithRelations = async (
     throw new NotFoundException('Invoice not found');
   }
 
+  let appointments: InvoiceAppointmentResponse[] | undefined;
+  let totalDurationMinutes: number | undefined;
+
+  if (includeAppointments && row.invoice.treatmentPlanId) {
+    const treatmentPlanAppointments = await db
+      .select({
+        id: appointment.id,
+        title: appointment.title,
+        startTime: appointment.startTime,
+        endTime: appointment.endTime,
+      })
+      .from(appointment)
+      .where(eq(appointment.treatmentPlanId, row.invoice.treatmentPlanId))
+      .orderBy(desc(appointment.startTime));
+
+    appointments = treatmentPlanAppointments.map((apt) => ({
+      id: apt.id,
+      title: apt.title,
+      startTime: apt.startTime,
+      endTime: apt.endTime,
+    }));
+
+    totalDurationMinutes = treatmentPlanAppointments.reduce((total, apt) => {
+      const durationMs = new Date(apt.endTime).getTime() - new Date(apt.startTime).getTime();
+      return total + Math.round(durationMs / (1000 * 60));
+    }, 0);
+  }
+
   return {
     ...row.invoice,
     balance: row.invoice.totalAmount - row.invoice.paidAmount,
@@ -84,5 +113,7 @@ export const fetchInvoiceWithRelations = async (
       ...p,
       paymentMethod: p.paymentMethod || 'other',
     })),
+    appointments,
+    totalDurationMinutes,
   };
 };

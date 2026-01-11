@@ -28,7 +28,8 @@ export const pendingDeletionStatusResponseSchema = z.object({
 export const initiateAccountDeletionBodySchema = z.object({
   newOwnerEmail: z.string().email().optional().openapi({
     example: 'newowner@example.com',
-    description: 'Email of the new owner to transfer clinics to. If not provided, clinics will be deleted.',
+    description:
+      'Email of the new owner to transfer clinics to. If not provided, clinics will be deleted.',
   }),
   confirmEmail: z.string().email().openapi({
     example: 'user@example.com',

@@ -60,6 +60,13 @@ export const paymentResponseSchema = z.object({
   ...timestampsSchema,
 });
 
+export const invoiceAppointmentSchema = z.object({
+  id: z.uuid(),
+  title: z.string().nullish(),
+  startTime: z.union([z.string(), z.date()]),
+  endTime: z.union([z.string(), z.date()]),
+});
+
 export const invoiceResponseSchema = z.object({
   id: z.uuid(),
   invoiceNumber: z.string(),
@@ -87,20 +94,23 @@ export const invoiceResponseSchema = z.object({
     })
     .nullish(),
   payments: z.array(paymentResponseSchema).optional(),
+  appointments: z.array(invoiceAppointmentSchema).optional(),
+  totalDurationMinutes: z.number().int().optional(),
   ...timestampsSchema,
 });
 
-export const invoiceListResponseSchema = createPaginatedResponseSchema(
-  invoiceResponseSchema
-);
+export const invoiceListResponseSchema = createPaginatedResponseSchema(invoiceResponseSchema);
 
-export const invoiceIncludeSchema = z.enum(['payments']);
+export const invoiceIncludeSchema = z
+  .string()
+  .regex(/^(payments|appointments)(,(payments|appointments))*$/)
+  .optional();
 
 export const invoiceQuerySchema = z.object({
   patientId: z.uuid().optional(),
   treatmentPlanId: z.uuid().optional(),
   status: invoiceStatusSchema.optional(),
-  include: invoiceIncludeSchema.optional(),
+  include: invoiceIncludeSchema,
 });
 
 export type InvoiceQueryFilters = z.infer<typeof invoiceQuerySchema>;
@@ -111,3 +121,4 @@ export type UpdateInvoiceInput = z.infer<typeof updateInvoiceSchema>;
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
 export type InvoiceResponse = z.infer<typeof invoiceResponseSchema>;
 export type PaymentResponse = z.infer<typeof paymentResponseSchema>;
+export type InvoiceAppointmentResponse = z.infer<typeof invoiceAppointmentSchema>;

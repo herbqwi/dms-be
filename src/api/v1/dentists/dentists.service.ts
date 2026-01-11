@@ -1,7 +1,7 @@
 import { and, between, count, desc, eq, getTableColumns, ilike, or } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, patient, treatmentPlan, user } from '../../../db/schema';
+import { appointment, dentist, invitation, patient, treatmentPlan, user } from '../../../db/schema';
 import { BadRequestException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -91,7 +91,7 @@ export class DentistsService {
 
     const whereClause = this.buildDentistWhereClause(organizationId, query);
 
-    const [dentists, totalResult] = await Promise.all([
+    const [dentistsResult, dentistCountResult, pendingInvitations] = await Promise.all([
       this.db
         .select({
           ...getTableColumns(dentist),
@@ -105,19 +105,63 @@ export class DentistsService {
         .from(dentist)
         .innerJoin(user, eq(dentist.userId, user.id))
         .where(whereClause)
-        .orderBy(desc(dentist.createdAt))
-        .limit(limit)
-        .offset(offset),
+        .orderBy(desc(dentist.createdAt)),
       this.db
         .select({ count: count() })
         .from(dentist)
         .innerJoin(user, eq(dentist.userId, user.id))
         .where(whereClause),
+      this.db
+        .select()
+        .from(invitation)
+        .where(
+          and(
+            eq(invitation.organizationId, organizationId),
+            eq(invitation.status, 'pending'),
+            eq(invitation.role, 'member')
+          )
+        )
+        .orderBy(desc(invitation.createdAt)),
     ]);
 
-    const total = totalResult[0]?.count ?? 0;
+    const activeDentists: DentistResponse[] = dentistsResult.map((d) => ({
+      ...d,
+      status: 'active' as const,
+      invitationId: null,
+      invitationEmail: null,
+      invitationExpiresAt: null,
+      invitationCreatedAt: null,
+    }));
 
-    return createPaginatedResponse(dentists, total, page, limit);
+    const pendingDentists: DentistResponse[] = pendingInvitations
+      .filter((inv) => {
+        if (!query.search) return true;
+        const searchLower = query.search.toLowerCase();
+        return inv.email.toLowerCase().includes(searchLower);
+      })
+      .map((inv) => ({
+        id: inv.id,
+        userId: null,
+        licenseNumber: null,
+        specialization: null,
+        phone: null,
+        bio: null,
+        organizationId: inv.organizationId,
+        status: 'pending' as const,
+        invitationId: inv.id,
+        invitationEmail: inv.email,
+        invitationExpiresAt: inv.expiresAt,
+        invitationCreatedAt: inv.createdAt,
+        user: null,
+        createdAt: inv.createdAt,
+        updatedAt: inv.createdAt,
+      }));
+
+    const allDentists = [...activeDentists, ...pendingDentists];
+    const total = (dentistCountResult[0]?.count ?? 0) + pendingDentists.length;
+    const paginatedData = allDentists.slice(offset, offset + limit);
+
+    return createPaginatedResponse(paginatedData, total, page, limit);
   }
 
   async getDentistsSummary(

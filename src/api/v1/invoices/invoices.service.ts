@@ -1,7 +1,7 @@
-import { and, count, desc, eq, max, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, max, type SQL } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { invoice, patient, payment, treatmentPlan } from '../../../db/schema';
+import { appointment, invoice, patient, payment, treatmentPlan } from '../../../db/schema';
 import { BadRequestException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -19,6 +19,7 @@ import {
 import type {
   CreateInvoiceInput,
   CreatePaymentInput,
+  InvoiceAppointmentResponse,
   InvoiceQueryFilters,
   InvoiceResponse,
   InvoiceStatus,
@@ -72,7 +73,9 @@ export class InvoicesService {
   ): Promise<PaginatedResponse<InvoiceResponse>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
-    const includePayments = query.include === 'payments';
+    const includeOptions = query.include?.split(',') ?? [];
+    const includePayments = includeOptions.includes('payments');
+    const includeAppointments = includeOptions.includes('appointments');
 
     const conditions: SQL[] = [eq(invoice.organizationId, organizationId)];
 
@@ -115,7 +118,13 @@ export class InvoicesService {
     ]);
 
     const invoiceIds = invoicesWithRelations.map((row) => row.invoice.id);
+    const treatmentPlanIds = invoicesWithRelations
+      .map((row) => row.invoice.treatmentPlanId)
+      .filter((id): id is string => id !== null);
+
     const paymentsMap: Map<string, PaymentResponse[]> = new Map();
+    const appointmentsMap: Map<string, InvoiceAppointmentResponse[]> = new Map();
+    const durationMap: Map<string, number> = new Map();
 
     if (includePayments && invoiceIds.length > 0) {
       const allPayments = await this.db.query.payment.findMany({
@@ -133,13 +142,55 @@ export class InvoicesService {
       }
     }
 
-    const serializedInvoices = invoicesWithRelations.map((row) => ({
-      ...row.invoice,
-      balance: row.invoice.totalAmount - row.invoice.paidAmount,
-      patient: row.patient,
-      treatmentPlan: row.treatmentPlan,
-      payments: includePayments ? (paymentsMap.get(row.invoice.id) ?? []) : undefined,
-    }));
+    if (includeAppointments && treatmentPlanIds.length > 0) {
+      const allAppointments = await this.db
+        .select({
+          id: appointment.id,
+          title: appointment.title,
+          startTime: appointment.startTime,
+          endTime: appointment.endTime,
+          treatmentPlanId: appointment.treatmentPlanId,
+        })
+        .from(appointment)
+        .where(inArray(appointment.treatmentPlanId, treatmentPlanIds))
+        .orderBy(desc(appointment.startTime));
+
+      for (const apt of allAppointments) {
+        if (!apt.treatmentPlanId) continue;
+        const existing = appointmentsMap.get(apt.treatmentPlanId) ?? [];
+        existing.push({
+          id: apt.id,
+          title: apt.title,
+          startTime: apt.startTime,
+          endTime: apt.endTime,
+        });
+        appointmentsMap.set(apt.treatmentPlanId, existing);
+
+        const durationMs = new Date(apt.endTime).getTime() - new Date(apt.startTime).getTime();
+        const durationMinutes = Math.round(durationMs / (1000 * 60));
+        const currentDuration = durationMap.get(apt.treatmentPlanId) ?? 0;
+        durationMap.set(apt.treatmentPlanId, currentDuration + durationMinutes);
+      }
+    }
+
+    const serializedInvoices = invoicesWithRelations.map((row) => {
+      const treatmentPlanId = row.invoice.treatmentPlanId;
+      return {
+        ...row.invoice,
+        balance: row.invoice.totalAmount - row.invoice.paidAmount,
+        patient: row.patient,
+        treatmentPlan: row.treatmentPlan,
+        payments: includePayments ? (paymentsMap.get(row.invoice.id) ?? []) : undefined,
+        appointments:
+          includeAppointments && treatmentPlanId
+            ? (appointmentsMap.get(treatmentPlanId) ?? [])
+            : undefined,
+        totalDurationMinutes:
+          includeAppointments && treatmentPlanId
+            ? (durationMap.get(treatmentPlanId) ?? 0)
+            : undefined,
+      };
+    });
 
     const total = totalResult[0]?.count ?? 0;
 

@@ -37,7 +37,7 @@ export const invitation = pgTable(
     email: text('email').notNull(),
     inviterId: text('inviter_id')
       .notNull()
-      .references(() => member.id),
+      .references(() => user.id, { onDelete: 'cascade' }),
     organizationId: text('organization_id')
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),

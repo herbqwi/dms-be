@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { auth } from '../../../config/auth';
 import type { Database } from '../../../db';
-import { member, organization, pendingAccountDeletion, invitation } from '../../../db/schema';
+import { invitation, member, organization, pendingAccountDeletion } from '../../../db/schema';
 import { BadRequestException, ConflictException, NotFoundException } from '../../../lib/exceptions';
 import type {
   AcceptOwnershipTransferBody,
@@ -42,7 +42,9 @@ export class AccountDeletionService {
     const pending = await this.db
       .select()
       .from(pendingAccountDeletion)
-      .where(and(eq(pendingAccountDeletion.userId, userId), eq(pendingAccountDeletion.status, 'pending')))
+      .where(
+        and(eq(pendingAccountDeletion.userId, userId), eq(pendingAccountDeletion.status, 'pending'))
+      )
       .limit(1);
 
     const pendingRecord = pending[0];
@@ -76,7 +78,9 @@ export class AccountDeletionService {
     const existingPending = await this.db
       .select()
       .from(pendingAccountDeletion)
-      .where(and(eq(pendingAccountDeletion.userId, userId), eq(pendingAccountDeletion.status, 'pending')))
+      .where(
+        and(eq(pendingAccountDeletion.userId, userId), eq(pendingAccountDeletion.status, 'pending'))
+      )
       .limit(1);
 
     if (existingPending.length > 0) {
@@ -144,7 +148,8 @@ export class AccountDeletionService {
 
     return {
       success: true,
-      message: 'Ownership transfer invitations sent. Your account will be deleted when the new owner accepts.',
+      message:
+        'Ownership transfer invitations sent. Your account will be deleted when the new owner accepts.',
       pendingDeletionId,
       clinicsDeleted: false,
     };
@@ -154,7 +159,9 @@ export class AccountDeletionService {
     const pending = await this.db
       .select()
       .from(pendingAccountDeletion)
-      .where(and(eq(pendingAccountDeletion.userId, userId), eq(pendingAccountDeletion.status, 'pending')))
+      .where(
+        and(eq(pendingAccountDeletion.userId, userId), eq(pendingAccountDeletion.status, 'pending'))
+      )
       .limit(1);
 
     const pendingRecord = pending[0];
@@ -225,7 +232,12 @@ export class AccountDeletionService {
         await tx
           .update(member)
           .set({ role: 'admin' })
-          .where(and(eq(member.organizationId, inv.organizationId), eq(member.userId, currentOwnerRecord.userId)));
+          .where(
+            and(
+              eq(member.organizationId, inv.organizationId),
+              eq(member.userId, currentOwnerRecord.userId)
+            )
+          );
       }
 
       const existingMembership = await tx

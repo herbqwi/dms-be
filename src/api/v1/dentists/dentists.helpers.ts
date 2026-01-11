@@ -38,5 +38,12 @@ export const fetchDentistWithUser = async (
     throw new NotFoundException('Dentist not found');
   }
 
-  return result;
+  return {
+    ...result,
+    status: 'active' as const,
+    invitationId: null,
+    invitationEmail: null,
+    invitationExpiresAt: null,
+    invitationCreatedAt: null,
+  };
 };

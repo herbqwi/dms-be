@@ -37,14 +37,21 @@ export const updateDentistSchema = z.object({
   bio: sanitizedString(undefined, DENTIST.BIO_MAX_LENGTH).optional().nullable(),
 });
 
+export const dentistStatusSchema = z.enum(['active', 'pending']);
+
 export const dentistResponseSchema = z.object({
-  id: z.uuid(),
-  userId: z.string(),
+  id: z.string(),
+  userId: z.string().nullish(),
   licenseNumber: z.string().nullish(),
   specialization: z.string().nullish(),
   phone: z.string().nullish(),
   bio: z.string().nullish(),
   organizationId: z.string(),
+  status: dentistStatusSchema,
+  invitationId: z.string().nullish(),
+  invitationEmail: z.string().nullish(),
+  invitationExpiresAt: z.coerce.date().nullish(),
+  invitationCreatedAt: z.coerce.date().nullish(),
   user: z
     .object({
       id: z.string(),
@@ -52,7 +59,7 @@ export const dentistResponseSchema = z.object({
       email: z.string(),
       image: z.string().nullish(),
     })
-    .optional(),
+    .nullish(),
   ...timestampsSchema,
 });
 
@@ -100,6 +107,7 @@ export type DentistQueryFilters = z.infer<typeof dentistQuerySchema>;
 export type CreateDentistInput = z.infer<typeof createDentistSchema>;
 export type UpdateDentistInput = z.infer<typeof updateDentistSchema>;
 export type DentistResponse = z.infer<typeof dentistResponseSchema>;
+export type DentistStatus = z.infer<typeof dentistStatusSchema>;
 export type DentistSummary = z.infer<typeof dentistSummarySchema>;
 export type DentistScheduleSlot = z.infer<typeof dentistScheduleSlotSchema>;
 export type DentistScheduleResponse = z.infer<typeof dentistScheduleResponseSchema>;

@@ -61,8 +61,10 @@ export const dashboardRoutes = (db: Database) => {
 
   app.openapi(getSalesStatsRoute, async (c) => {
     const organizationId = getOrganizationId(c);
+    const user = c.get('user');
+    const userId = user?.id ?? '';
 
-    const salesStats = await dashboardService.getSalesStats(organizationId);
+    const salesStats = await dashboardService.getSalesStats(organizationId, userId);
 
     return c.json(salesStats, 200);
   });
