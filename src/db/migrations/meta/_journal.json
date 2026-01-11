@@ -127,6 +127,13 @@
       "when": 1767720089319,
       "tag": "0017_new_tombstone",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1768095886772,
+      "tag": "0018_stale_nekra",
+      "breakpoints": true
     }
   ]
 }

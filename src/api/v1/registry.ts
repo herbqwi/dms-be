@@ -1,3 +1,4 @@
+import { accountDeletionRoutes } from './account-deletion';
 import { appointmentsRoutes } from './appointments';
 import { branchesRoutes } from './branches';
 import { dashboardRoutes } from './dashboard';
@@ -14,6 +15,12 @@ import type { FeatureModule, PublicFeatureModule } from './types';
 import { uploadsRoutes } from './uploads';
 
 export const protectedFeatures: FeatureModule[] = [
+  {
+    name: 'account-deletion',
+    path: '/account-deletion',
+    routes: accountDeletionRoutes,
+    requiresAuth: true,
+  },
   {
     name: 'branches',
     path: '/branches',

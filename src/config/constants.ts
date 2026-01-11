@@ -92,6 +92,10 @@ export const ERROR_MESSAGES = {
   BRANCH_CREATE_FAILED: 'Failed to create branch',
   BRANCH_UPDATE_FAILED: 'Failed to update branch',
   BRANCH_DELETE_MAIN_ONLY: 'Cannot delete the only main branch',
+  PENDING_DELETION_EXISTS: 'You already have a pending account deletion request',
+  PENDING_DELETION_NOT_FOUND: 'No pending account deletion found',
+  CONFIRM_EMAIL_MISMATCH: 'Confirmation email does not match your account email',
+  CANNOT_TRANSFER_TO_SELF: 'Cannot transfer ownership to yourself',
 } as const;
 
 export const DATABASE = {

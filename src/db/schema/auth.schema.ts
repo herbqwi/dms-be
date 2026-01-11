@@ -69,9 +69,22 @@ export const subscription = pgTable('subscription', {
   updatedAt: timestamp('updated_at', { mode: 'date' }).notNull().defaultNow(),
 });
 
+export const pendingAccountDeletion = pgTable('pending_account_deletion', {
+  id: text('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  newOwnerEmail: text('new_owner_email').notNull(),
+  status: text('status').notNull().default('pending'),
+  createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { mode: 'date' }).notNull().defaultNow(),
+});
+
 export type User = typeof user.$inferSelect;
 export type NewUser = typeof user.$inferInsert;
 export type Session = typeof session.$inferSelect;
 export type Account = typeof account.$inferSelect;
 export type Verification = typeof verification.$inferSelect;
 export type Subscription = typeof subscription.$inferSelect;
+export type PendingAccountDeletion = typeof pendingAccountDeletion.$inferSelect;
+export type NewPendingAccountDeletion = typeof pendingAccountDeletion.$inferInsert;
