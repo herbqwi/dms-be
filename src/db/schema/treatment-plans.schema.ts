@@ -1,4 +1,4 @@
-import { index, integer, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { branch } from './branches.schema';
 import { dentist } from './dentists.schema';
@@ -58,6 +58,7 @@ export const treatmentProcedure = pgTable(
     treatmentPlanId: uuid('treatment_plan_id')
       .notNull()
       .references(() => treatmentPlan.id, { onDelete: 'cascade' }),
+    dentistId: uuid('dentist_id').references(() => dentist.id, { onDelete: 'set null' }),
     name: text('name').notNull(),
     description: text('description'),
     toothNumber: text('tooth_number'),
@@ -65,10 +66,12 @@ export const treatmentProcedure = pgTable(
     stepOrder: integer('step_order').notNull().default(1),
     cost: integer('cost').notNull().default(0),
     notes: text('notes'),
+    scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
     index('treatment_procedure_plan_idx').on(table.treatmentPlanId),
+    index('treatment_procedure_dentist_idx').on(table.dentistId),
     index('treatment_procedure_status_idx').on(table.status),
   ]
 );

@@ -2,12 +2,13 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
-import { requireParam, withOrganizationAndPermission } from '../../../lib/route-helpers';
+import { getOrganizationId, requireParam, withOrganizationAndPermission } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
 import type { AppVariables } from '../../../types/hono';
 import {
   createRoleRoute,
   deleteRoleRoute,
+  getMyPermissionsRoute,
   getPermissionsRoute,
   getRoleRoute,
   getRolesRoute,
@@ -21,6 +22,21 @@ export const rolesRoutes = (db: Database) => {
   const rolesService = new RolesService(db);
 
   app.use('*', requireAuth);
+
+  app.openapi(getMyPermissionsRoute, async (c) => {
+    getOrganizationId(c);
+    const permissions = c.get('permissions');
+    const userRole = c.get('userRole');
+    const isOwner = c.get('isOwner');
+    return c.json(
+      {
+        permissions: Array.from(permissions),
+        role: userRole,
+        isOwner,
+      },
+      200
+    );
+  });
 
   app.openapi(getPermissionsRoute, async (c) => {
     const { page, limit } = c.req.valid('query');

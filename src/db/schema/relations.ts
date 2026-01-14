@@ -163,6 +163,10 @@ export const treatmentProcedureRelations = relations(treatmentProcedure, ({ one 
     fields: [treatmentProcedure.treatmentPlanId],
     references: [treatmentPlan.id],
   }),
+  dentist: one(dentist, {
+    fields: [treatmentProcedure.dentistId],
+    references: [dentist.id],
+  }),
 }));
 
 export const invoiceRelations = relations(invoice, ({ one, many }) => ({

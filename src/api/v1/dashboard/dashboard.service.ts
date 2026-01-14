@@ -74,7 +74,7 @@ export class DashboardService {
         const [invoiceStats] = await this.db
           .select({
             count: count(),
-            total: sql<number>`COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0)`.as(
+            total: sql<number>`COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0)::integer`.as(
               'total'
             ),
           })
@@ -372,7 +372,7 @@ export class DashboardService {
     if (invoiceIds.length > 0) {
       const [paymentsThisMonth] = await this.db
         .select({
-          totalAmount: sql<number>`COALESCE(SUM(${payment.amount}), 0)`.as('totalAmount'),
+          totalAmount: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer`.as('totalAmount'),
           paymentCount: count(),
         })
         .from(payment)
@@ -391,7 +391,7 @@ export class DashboardService {
     const [unpaidStats] = await this.db
       .select({
         totalUnpaid:
-          sql<number>`COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0)`.as(
+          sql<number>`COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0)::integer`.as(
             'totalUnpaid'
           ),
       })

@@ -1,4 +1,4 @@
-import { and, count, eq, type SQL, sql, sum } from 'drizzle-orm';
+import { and, count, desc, eq, type SQL, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
@@ -76,6 +76,7 @@ export class TreatmentPlansService {
         await tx.insert(treatmentProcedure).values(
           input.procedures.map((proc, index) => ({
             treatmentPlanId: plan.id,
+            dentistId: proc.dentistId || null,
             name: proc.name,
             description: proc.description || null,
             toothNumber: proc.toothNumber || null,
@@ -135,7 +136,7 @@ export class TreatmentPlansService {
             id: user.id,
             name: user.name,
           },
-          totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)`.as('total_paid'),
+          totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
         })
         .from(treatmentPlan)
         .innerJoin(patient, eq(treatmentPlan.patientId, patient.id))
@@ -152,7 +153,7 @@ export class TreatmentPlansService {
           user.id,
           user.name
         )
-        .orderBy(treatmentPlan.createdAt)
+        .orderBy(desc(treatmentPlan.createdAt))
         .limit(limit)
         .offset(offset),
       this.db.select({ count: count() }).from(treatmentPlan).where(whereClause),
@@ -246,7 +247,7 @@ export class TreatmentPlansService {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
 
     const [maxOrderResult] = await this.db
-      .select({ maxOrder: sql<number>`COALESCE(MAX(${treatmentProcedure.stepOrder}), 0)` })
+      .select({ maxOrder: sql<number>`COALESCE(MAX(${treatmentProcedure.stepOrder}), 0)::integer` })
       .from(treatmentProcedure)
       .where(eq(treatmentProcedure.treatmentPlanId, treatmentPlanId));
 
@@ -256,6 +257,7 @@ export class TreatmentPlansService {
       .insert(treatmentProcedure)
       .values({
         treatmentPlanId,
+        dentistId: input.dentistId || null,
         name: input.name,
         description: input.description || null,
         toothNumber: input.toothNumber || null,
@@ -286,7 +288,7 @@ export class TreatmentPlansService {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
     await checkProcedureAccess(this.db, procedureId, treatmentPlanId);
 
-    const nullableFields: (keyof UpdateProcedureInput)[] = ['description', 'toothNumber', 'notes'];
+    const nullableFields: (keyof UpdateProcedureInput)[] = ['description', 'toothNumber', 'notes', 'dentistId'];
 
     const [updatedProcedure] = await this.db
       .update(treatmentProcedure)

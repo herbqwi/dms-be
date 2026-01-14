@@ -1,4 +1,4 @@
-import { and, count, eq, ilike, or } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, or } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { patient } from '../../../db/schema';
@@ -149,7 +149,7 @@ export class PatientsService {
         .where(whereClause)
         .limit(limit)
         .offset(offset)
-        .orderBy(patient.firstName, patient.lastName),
+        .orderBy(desc(patient.createdAt)),
       this.db.select({ count: count() }).from(patient).where(whereClause),
     ]);
 

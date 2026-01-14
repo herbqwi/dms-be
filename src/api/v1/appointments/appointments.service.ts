@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, lt, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gt, gte, inArray, lt, type SQL } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { appointment, dentist, invoice, patient, user } from '../../../db/schema';
@@ -122,12 +122,6 @@ export class AppointmentsService {
 
     const whereClause = and(...conditions);
 
-    // Use ascending order for date ranges (calendar view) and upcoming appointments,
-    // otherwise use descending for general list view (newest first)
-    const hasDateFilter = query.startDate || query.endDate;
-    const isUpcoming = query.upcoming;
-    const orderDirection = hasDateFilter || isUpcoming ? asc : desc;
-
     const [results, totalResult] = await Promise.all([
       this.db
         .select({
@@ -154,7 +148,7 @@ export class AppointmentsService {
         .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
         .innerJoin(user, eq(dentist.userId, user.id))
         .where(whereClause)
-        .orderBy(orderDirection(appointment.startTime))
+        .orderBy(desc(appointment.startTime))
         .limit(limit)
         .offset(offset),
       this.db.select({ count: count() }).from(appointment).where(whereClause),

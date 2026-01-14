@@ -63,6 +63,12 @@ export const roleQuerySchema = z.object({
   includeSystem: z.enum(['true', 'false']).optional().default('true'),
 });
 
+export const myPermissionsResponseSchema = z.object({
+  permissions: z.array(z.string()),
+  role: z.string(),
+  isOwner: z.boolean(),
+});
+
 export type PermissionResponse = z.infer<typeof permissionResponseSchema>;
 export type RoleResponse = z.infer<typeof roleResponseSchema>;
 export type RoleWithPermissions = z.infer<typeof roleWithPermissionsSchema>;
@@ -70,3 +76,4 @@ export type CreateRoleInput = z.infer<typeof createRoleSchema>;
 export type UpdateRoleInput = z.infer<typeof updateRoleSchema>;
 export type AssignPermissionsInput = z.infer<typeof assignPermissionsSchema>;
 export type RoleQueryFilters = z.infer<typeof roleQuerySchema>;
+export type MyPermissionsResponse = z.infer<typeof myPermissionsResponseSchema>;

@@ -12,6 +12,7 @@ import { createUuidParamSchema } from '../../../lib/schema-helpers';
 import {
   assignPermissionsSchema,
   createRoleSchema,
+  myPermissionsResponseSchema,
   permissionListResponseSchema,
   roleListResponseSchema,
   roleQuerySchema,
@@ -276,6 +277,33 @@ export const getPermissionsRoute = createRoute({
           schema: permissionListResponseSchema,
         },
       },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getMyPermissionsRoute = createRoute({
+  method: 'get',
+  path: '/me/permissions',
+  tags,
+  summary: 'Get current user permissions',
+  description: 'Retrieves the permissions of the currently authenticated user for the active organization',
+  responses: {
+    200: {
+      description: 'User permissions',
+      content: {
+        'application/json': {
+          schema: myPermissionsResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'No active organization selected',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
     },
     401: {
       description: 'Unauthorized',

@@ -60,7 +60,7 @@ export const fetchTreatmentPlanWithRelations = async (
           id: user.id,
           name: user.name,
         },
-        totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)`.as('total_paid'),
+        totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
       })
       .from(treatmentPlan)
       .innerJoin(patient, eq(treatmentPlan.patientId, patient.id))
@@ -111,7 +111,7 @@ export const calculateProceduresTotalCost = async (
 ): Promise<number> => {
   const [result] = await db
     .select({
-      totalCost: sql<number>`COALESCE(SUM(${treatmentProcedure.cost}), 0)`.as('total_cost'),
+      totalCost: sql<number>`COALESCE(SUM(${treatmentProcedure.cost}), 0)::integer`.as('total_cost'),
     })
     .from(treatmentProcedure)
     .where(eq(treatmentProcedure.treatmentPlanId, treatmentPlanId));

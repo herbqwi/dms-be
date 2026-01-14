@@ -1,7 +1,8 @@
+import { and, eq } from 'drizzle-orm';
 import { organization } from 'better-auth/plugins';
 
 import { db } from '../db';
-import { subscription } from '../db/schema';
+import { dentist, subscription } from '../db/schema';
 import { hasUserEverHadTrial } from './auth-helpers';
 import { isStripeEnabled, stripeClient } from './auth-stripe';
 import { ORGANIZATION, SUBSCRIPTION } from './constants';
@@ -35,6 +36,26 @@ export function createOrganizationPlugin() {
     },
     organizationHooks: {
       afterCreateOrganization: async ({ organization: org, user }) => {
+        try {
+          await db.insert(dentist).values({
+            userId: user.id,
+            organizationId: org.id,
+          });
+
+          logger.info({
+            event: 'dentist_created_for_owner',
+            organizationId: org.id,
+            userId: user.id,
+          });
+        } catch (error) {
+          logger.error({
+            event: 'dentist_creation_for_owner_failed',
+            organizationId: org.id,
+            userId: user.id,
+            error: error instanceof Error ? error.message : 'Unknown error',
+          });
+        }
+
         if (!isStripeEnabled || !stripeClient) {
           logger.info({
             event: 'organization_created_no_stripe',
@@ -92,6 +113,101 @@ export function createOrganizationPlugin() {
             userId: user.id,
             error: error instanceof Error ? error.message : 'Unknown error',
           });
+        }
+      },
+      afterAcceptInvitation: async ({ organization: org, user }) => {
+        try {
+          await db.insert(dentist).values({
+            userId: user.id,
+            organizationId: org.id,
+          });
+
+          logger.info({
+            event: 'dentist_created_from_invitation',
+            organizationId: org.id,
+            userId: user.id,
+          });
+        } catch (error) {
+          logger.error({
+            event: 'dentist_creation_from_invitation_failed',
+            organizationId: org.id,
+            userId: user.id,
+            error: error instanceof Error ? error.message : 'Unknown error',
+          });
+        }
+      },
+      afterUpdateMemberRole: async ({ member, previousRole, organization: org }) => {
+        const newRole = member.role;
+        const userId = member.userId;
+        const organizationId = org.id;
+
+        // When role changes TO "dentist", ensure dentist record exists
+        if (newRole === 'dentist' && previousRole !== 'dentist') {
+          try {
+            // Check if dentist record already exists
+            const existingDentist = await db
+              .select({ id: dentist.id })
+              .from(dentist)
+              .where(and(eq(dentist.userId, userId), eq(dentist.organizationId, organizationId)))
+              .limit(1);
+
+            if (existingDentist.length === 0) {
+              // Create dentist record
+              await db.insert(dentist).values({
+                userId,
+                organizationId,
+              });
+
+              logger.info({
+                event: 'dentist_created_from_role_change',
+                organizationId,
+                userId,
+                previousRole,
+                newRole,
+              });
+            } else {
+              logger.info({
+                event: 'dentist_already_exists_on_role_change',
+                organizationId,
+                userId,
+                newRole,
+              });
+            }
+          } catch (error) {
+            logger.error({
+              event: 'dentist_creation_from_role_change_failed',
+              organizationId,
+              userId,
+              newRole,
+              error: error instanceof Error ? error.message : 'Unknown error',
+            });
+          }
+        }
+
+        // When role changes FROM "dentist" to something else, remove dentist record
+        if (previousRole === 'dentist' && newRole !== 'dentist') {
+          try {
+            await db
+              .delete(dentist)
+              .where(and(eq(dentist.userId, userId), eq(dentist.organizationId, organizationId)));
+
+            logger.info({
+              event: 'dentist_removed_from_role_change',
+              organizationId,
+              userId,
+              previousRole,
+              newRole,
+            });
+          } catch (error) {
+            logger.error({
+              event: 'dentist_removal_from_role_change_failed',
+              organizationId,
+              userId,
+              previousRole,
+              newRole,
+              error: error instanceof Error ? error.message : 'Unknown error',
+            });
+          }
         }
       },
     },

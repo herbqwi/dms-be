@@ -86,7 +86,7 @@ export class RolesService {
         where: whereClause,
         limit,
         offset,
-        orderBy: (r, { asc }) => [asc(r.isSystem), asc(r.name)],
+        orderBy: (r, { desc }) => [desc(r.createdAt)],
       }),
       this.db.select({ count: count() }).from(role).where(whereClause),
     ]);
@@ -213,7 +213,7 @@ export class RolesService {
       this.db.query.permission.findMany({
         limit,
         offset,
-        orderBy: (p, { asc }) => [asc(p.resource), asc(p.action)],
+        orderBy: (p, { desc }) => [desc(p.createdAt)],
       }),
       this.db.select({ count: count() }).from(permission),
     ]);

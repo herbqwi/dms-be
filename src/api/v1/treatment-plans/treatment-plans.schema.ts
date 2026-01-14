@@ -27,10 +27,12 @@ export const createProcedureSchema = z.object({
   name: sanitizedString(PROCEDURE.NAME_MIN_LENGTH, PROCEDURE.NAME_MAX_LENGTH),
   description: sanitizedString(undefined, PROCEDURE.DESCRIPTION_MAX_LENGTH).optional().nullable(),
   toothNumber: sanitizedString(undefined, PROCEDURE.TOOTH_NUMBER_MAX_LENGTH).optional().nullable(),
+  dentistId: z.uuid().optional().nullable(),
   status: procedureStatusSchema.optional(),
   stepOrder: z.number().int().min(1).optional(),
   cost: z.number().int().min(0).optional(),
   notes: sanitizedString(undefined, PROCEDURE.NOTES_MAX_LENGTH).optional().nullable(),
+  scheduledAt: z.coerce.date().optional().nullable(),
 });
 
 export const updateProcedureSchema = createProcedureSchema.partial();
@@ -71,6 +73,7 @@ export const updateTreatmentPlanSchema = z.object({
 export const procedureResponseSchema = z.object({
   id: z.uuid(),
   treatmentPlanId: z.uuid(),
+  dentistId: z.uuid().nullish(),
   name: z.string(),
   description: z.string().nullish(),
   toothNumber: z.string().nullish(),
@@ -78,6 +81,7 @@ export const procedureResponseSchema = z.object({
   stepOrder: z.number().int(),
   cost: z.number().int(),
   notes: z.string().nullish(),
+  scheduledAt: z.union([z.string(), z.date()]).nullish(),
   ...timestampsSchema,
 });
 
