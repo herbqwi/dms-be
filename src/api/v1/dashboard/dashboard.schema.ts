@@ -68,9 +68,9 @@ export type CashFlowDataPoint = z.infer<typeof cashFlowDataPointSchema>;
 export type CashFlowResponse = z.infer<typeof cashFlowResponseSchema>;
 
 export const salesStatsResponseSchema = z.object({
-  totalSales: z.number().int().describe('Total amount received this month in agorot/cents'),
+  totalSales: z.number().int().describe('Total amount received this month'),
   totalPayments: z.number().int().describe('Number of payments received this month'),
-  totalUnpaid: z.number().int().describe('Total unpaid balance in agorot/cents'),
+  totalUnpaid: z.number().int().describe('Total unpaid balance'),
   period: z.object({
     start: z.string(),
     end: z.string(),

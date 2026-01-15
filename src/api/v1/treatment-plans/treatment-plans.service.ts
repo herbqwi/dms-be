@@ -84,6 +84,7 @@ export class TreatmentPlansService {
             stepOrder: proc.stepOrder || index + 1,
             cost: proc.cost || 0,
             notes: proc.notes || null,
+            scheduledAt: proc.scheduledAt ? new Date(proc.scheduledAt) : null,
           }))
         );
       }
@@ -265,6 +266,7 @@ export class TreatmentPlansService {
         stepOrder: nextOrder,
         cost: input.cost || 0,
         notes: input.notes || null,
+        scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : null,
       })
       .returning();
 
@@ -288,11 +290,15 @@ export class TreatmentPlansService {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
     await checkProcedureAccess(this.db, procedureId, treatmentPlanId);
 
-    const nullableFields: (keyof UpdateProcedureInput)[] = ['description', 'toothNumber', 'notes', 'dentistId'];
+    const nullableFields: (keyof UpdateProcedureInput)[] = ['description', 'toothNumber', 'notes', 'dentistId', 'scheduledAt'];
+    const updateFields = pickDefinedFields(input, nullableFields);
+    if (updateFields.scheduledAt !== undefined) {
+      updateFields.scheduledAt = updateFields.scheduledAt ? new Date(updateFields.scheduledAt) : null;
+    }
 
     const [updatedProcedure] = await this.db
       .update(treatmentProcedure)
-      .set(pickDefinedFields(input, nullableFields))
+      .set(updateFields)
       .where(eq(treatmentProcedure.id, procedureId))
       .returning();
 
