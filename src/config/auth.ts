@@ -1,8 +1,11 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { createAuthMiddleware } from 'better-auth/api';
 import { emailOTP, openAPI } from 'better-auth/plugins';
+import { eq } from 'drizzle-orm';
 
 import { db } from '../db';
+import { user } from '../db/schema/auth.schema';
 import { createOrganizationPlugin } from './auth-organization';
 import { createStripePlugin, stripeClient } from './auth-stripe';
 import { sendEmail } from './email';
@@ -54,6 +57,23 @@ export const auth = betterAuth({
       sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
       secure: env.NODE_ENV === 'production',
     },
+  },
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== '/sign-up/email') {
+        return;
+      }
+      const email = ctx.body?.email;
+      if (!email) return;
+      const existingUser = await db
+        .select({ id: user.id, emailVerified: user.emailVerified })
+        .from(user)
+        .where(eq(user.email, email))
+        .limit(1);
+      if (existingUser.length > 0 && !existingUser[0].emailVerified) {
+        await db.delete(user).where(eq(user.id, existingUser[0].id));
+      }
+    }),
   },
   plugins: [
     openAPI(),
