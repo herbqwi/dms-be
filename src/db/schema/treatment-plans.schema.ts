@@ -1,4 +1,4 @@
-import { index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { branch } from './branches.schema';
 import { dentist } from './dentists.schema';
@@ -19,6 +19,11 @@ export const procedureStatusEnum = pgEnum('procedure_status', [
   'completed',
   'cancelled',
 ]);
+
+type ProcedureTeethData = Record<
+  string,
+  { toothNumber: number; status: 'healthy' | 'warning' | 'danger'; comment?: string }
+>;
 
 export const treatmentPlan = pgTable(
   'treatment_plan',
@@ -62,6 +67,7 @@ export const treatmentProcedure = pgTable(
     name: text('name').notNull(),
     description: text('description'),
     toothNumber: text('tooth_number'),
+    teethData: jsonb('teeth_data').$type<ProcedureTeethData>(),
     status: procedureStatusEnum('status').notNull().default('pending'),
     stepOrder: integer('step_order').notNull().default(1),
     cost: integer('cost').notNull().default(0),

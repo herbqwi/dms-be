@@ -9,6 +9,7 @@ import {
 import { paginationQuerySchema } from '../../../lib/pagination';
 import { createUuidParamSchema } from '../../../lib/schema-helpers';
 import {
+  cancelInvoiceResponseSchema,
   createInvoiceSchema,
   createPaymentSchema,
   invoiceListResponseSchema,
@@ -210,21 +211,21 @@ export const cancelInvoiceRoute = createRoute({
   path: '/{invoiceId}/cancel',
   tags,
   summary: 'Cancel invoice',
-  description: 'Cancels an invoice',
+  description: 'Cancels an invoice and refunds any payments. Returns the refunded amount.',
   request: {
     params: createUuidParamSchema('invoiceId'),
   },
   responses: {
     200: {
-      description: 'Invoice cancelled successfully',
+      description: 'Invoice cancelled successfully with refund information',
       content: {
         'application/json': {
-          schema: invoiceResponseSchema,
+          schema: cancelInvoiceResponseSchema,
         },
       },
     },
     400: {
-      description: 'Invoice cannot be cancelled (already paid)',
+      description: 'Invoice is already cancelled',
       content: { 'application/json': { schema: badRequestErrorSchema } },
     },
     401: {

@@ -11,7 +11,6 @@ import {
 } from 'date-fns';
 import { and, count, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 
-import { SYSTEM_ROLES, type SystemRole } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { appointment, dentist, invoice, patient, payment, treatmentPlan } from '../../../db/schema';
 import type {
@@ -26,28 +25,11 @@ import type {
 export class DashboardService {
   constructor(private db: Database) {}
 
-  private shouldSeeClinicWideStats(userRole: string): boolean {
-    const role = userRole as SystemRole;
-    return (
-      role === SYSTEM_ROLES.OWNER ||
-      role === SYSTEM_ROLES.ADMIN ||
-      role === SYSTEM_ROLES.RECEPTIONIST
-    );
-  }
-
-  async getKpiStats(
-    organizationId: string,
-    userId: string,
-    userRole: string
-  ): Promise<KpiStatsResponse> {
-    const isClinicWide = this.shouldSeeClinicWideStats(userRole);
-    let dentistId: string | undefined;
-    if (!isClinicWide) {
-      const currentDentist = await this.db.query.dentist.findFirst({
-        where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
-      });
-      dentistId = currentDentist?.id;
-    }
+  async getKpiStats(organizationId: string, userId: string): Promise<KpiStatsResponse> {
+    const currentDentist = await this.db.query.dentist.findFirst({
+      where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
+    });
+    const dentistId = currentDentist?.id;
     const now = new Date();
     const thisWeekStart = startOfWeek(now, { weekStartsOn: 0 });
     const lastWeekStart = subWeeks(thisWeekStart, 1);
@@ -77,26 +59,7 @@ export class DashboardService {
           ? 100
           : 0;
     let outstandingInvoicesResult = { total: 0, count: 0 };
-    if (isClinicWide) {
-      const [invoiceStats] = await this.db
-        .select({
-          count: count(),
-          total: sql<number>`COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0)::integer`.as(
-            'total'
-          ),
-        })
-        .from(invoice)
-        .where(
-          and(
-            eq(invoice.organizationId, organizationId),
-            inArray(invoice.status, ['pending', 'partial', 'overdue'])
-          )
-        );
-      outstandingInvoicesResult = {
-        total: Number(invoiceStats?.total ?? 0),
-        count: invoiceStats?.count ?? 0,
-      };
-    } else if (dentistId) {
+    if (dentistId) {
       const treatmentPlanIds = await this.db
         .select({ id: treatmentPlan.id })
         .from(treatmentPlan)
@@ -130,18 +93,7 @@ export class DashboardService {
       }
     }
     let activeTreatmentPlansCount = 0;
-    if (isClinicWide) {
-      const [result] = await this.db
-        .select({ count: count() })
-        .from(treatmentPlan)
-        .where(
-          and(
-            eq(treatmentPlan.organizationId, organizationId),
-            sql`${treatmentPlan.status} IN ('pending', 'in_progress')`
-          )
-        );
-      activeTreatmentPlansCount = result?.count ?? 0;
-    } else if (dentistId) {
+    if (dentistId) {
       const [result] = await this.db
         .select({ count: count() })
         .from(treatmentPlan)
@@ -169,19 +121,14 @@ export class DashboardService {
 
   async getPopularTreatments(
     organizationId: string,
-    userId: string,
-    userRole: string
+    userId: string
   ): Promise<PopularTreatmentsResponse> {
-    const isClinicWide = this.shouldSeeClinicWideStats(userRole);
-    let dentistId: string | undefined;
-    if (!isClinicWide) {
-      const currentDentist = await this.db.query.dentist.findFirst({
-        where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
-      });
-      dentistId = currentDentist?.id;
-      if (!dentistId) {
-        return { data: [] };
-      }
+    const currentDentist = await this.db.query.dentist.findFirst({
+      where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
+    });
+    const dentistId = currentDentist?.id;
+    if (!dentistId) {
+      return { data: [] };
     }
     const results = await this.db
       .select({
@@ -192,7 +139,7 @@ export class DashboardService {
       .where(
         and(
           eq(appointment.organizationId, organizationId),
-          ...(isClinicWide ? [] : [eq(appointment.dentistId, dentistId!)]),
+          eq(appointment.dentistId, dentistId),
           isNotNull(appointment.title),
           sql`${appointment.title} != ''`
         )
@@ -211,20 +158,15 @@ export class DashboardService {
   async getVisitorStats(
     organizationId: string,
     userId: string,
-    userRole: string,
     days: number
   ): Promise<VisitorStatsResponse> {
-    const isClinicWide = this.shouldSeeClinicWideStats(userRole);
-    let dentistId: string | undefined;
-    if (!isClinicWide) {
-      const currentDentist = await this.db.query.dentist.findFirst({
-        where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
-      });
-      dentistId = currentDentist?.id;
+    const currentDentist = await this.db.query.dentist.findFirst({
+      where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
+    });
+    const dentistId = currentDentist?.id;
 
-      if (!dentistId) {
-        return { data: [] };
-      }
+    if (!dentistId) {
+      return { data: [] };
     }
 
     const now = new Date();
@@ -240,7 +182,7 @@ export class DashboardService {
       .where(
         and(
           eq(appointment.organizationId, organizationId),
-          ...(isClinicWide ? [] : [eq(appointment.dentistId, dentistId!)]),
+          eq(appointment.dentistId, dentistId),
           gte(appointment.startTime, startDate),
           lt(appointment.startTime, subDays(endDate, -1))
         )
@@ -254,7 +196,7 @@ export class DashboardService {
       .where(
         and(
           eq(appointment.organizationId, organizationId),
-          ...(isClinicWide ? [] : [eq(appointment.dentistId, dentistId!)]),
+          eq(appointment.dentistId, dentistId),
           lt(appointment.startTime, startDate)
         )
       );
@@ -348,6 +290,7 @@ export class DashboardService {
       .where(
         and(
           eq(invoice.organizationId, organizationId),
+          sql`${invoice.status} != 'cancelled'`,
           gte(payment.receivedAt, startDate),
           lt(payment.receivedAt, addDays(endDate, 1))
         )
@@ -371,25 +314,17 @@ export class DashboardService {
     return { data, total };
   }
 
-  async getSalesStats(
-    organizationId: string,
-    userId: string,
-    userRole: string
-  ): Promise<SalesStatsResponse> {
-    const isClinicWide = this.shouldSeeClinicWideStats(userRole);
-    let dentistId: string | undefined;
-    if (!isClinicWide) {
-      const currentDentist = await this.db.query.dentist.findFirst({
-        where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
-      });
-      dentistId = currentDentist?.id;
-    }
+  async getSalesStats(organizationId: string, userId: string): Promise<SalesStatsResponse> {
+    const currentDentist = await this.db.query.dentist.findFirst({
+      where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
+    });
+    const dentistId = currentDentist?.id;
 
     const now = new Date();
     const currentMonthStart = startOfMonth(now);
     const currentMonthEnd = endOfMonth(now);
 
-    if (!isClinicWide && !dentistId) {
+    if (!dentistId) {
       return {
         totalSales: 0,
         totalPayments: 0,
@@ -401,115 +336,83 @@ export class DashboardService {
       };
     }
 
+    const treatmentPlanIds = await this.db
+      .select({ id: treatmentPlan.id })
+      .from(treatmentPlan)
+      .where(
+        and(
+          eq(treatmentPlan.organizationId, organizationId),
+          eq(treatmentPlan.dentistId, dentistId)
+        )
+      );
+    const planIds = treatmentPlanIds.map((p) => p.id);
+
+    if (planIds.length === 0) {
+      return {
+        totalSales: 0,
+        totalPayments: 0,
+        totalUnpaid: 0,
+        period: {
+          start: format(currentMonthStart, 'yyyy-MM-dd'),
+          end: format(currentMonthEnd, 'yyyy-MM-dd'),
+        },
+      };
+    }
+
+    const dentistInvoiceIds = await this.db
+      .select({ id: invoice.id })
+      .from(invoice)
+      .where(
+        and(
+          eq(invoice.organizationId, organizationId),
+          inArray(invoice.treatmentPlanId, planIds),
+          sql`${invoice.status} != 'cancelled'`
+        )
+      );
+    const invoiceIds = dentistInvoiceIds.map((i) => i.id);
+
     let totalSales = 0;
     let totalPayments = 0;
-    let totalUnpaid = 0;
-    if (isClinicWide) {
+
+    if (invoiceIds.length > 0) {
       const [paymentsThisMonth] = await this.db
         .select({
           totalAmount: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer`.as('totalAmount'),
           paymentCount: count(),
         })
         .from(payment)
-        .innerJoin(invoice, eq(payment.invoiceId, invoice.id))
         .where(
           and(
-            eq(invoice.organizationId, organizationId),
+            inArray(payment.invoiceId, invoiceIds),
             gte(payment.receivedAt, currentMonthStart),
             lt(payment.receivedAt, addDays(currentMonthEnd, 1))
           )
         );
+
       totalSales = Number(paymentsThisMonth?.totalAmount ?? 0);
       totalPayments = paymentsThisMonth?.paymentCount ?? 0;
-      const [unpaidStats] = await this.db
-        .select({
-          totalUnpaid:
-            sql<number>`COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0)::integer`.as(
-              'totalUnpaid'
-            ),
-        })
-        .from(invoice)
-        .where(
-          and(
-            eq(invoice.organizationId, organizationId),
-            inArray(invoice.status, ['pending', 'partial', 'overdue'])
-          )
-        );
-      totalUnpaid = Number(unpaidStats?.totalUnpaid ?? 0);
-    } else {
-      const treatmentPlanIds = await this.db
-        .select({ id: treatmentPlan.id })
-        .from(treatmentPlan)
-        .where(
-          and(
-            eq(treatmentPlan.organizationId, organizationId),
-            eq(treatmentPlan.dentistId, dentistId!)
-          )
-        );
-      const planIds = treatmentPlanIds.map((p) => p.id);
-
-      if (planIds.length === 0) {
-        return {
-          totalSales: 0,
-          totalPayments: 0,
-          totalUnpaid: 0,
-          period: {
-            start: format(currentMonthStart, 'yyyy-MM-dd'),
-            end: format(currentMonthEnd, 'yyyy-MM-dd'),
-          },
-        };
-      }
-
-      const dentistInvoiceIds = await this.db
-        .select({ id: invoice.id })
-        .from(invoice)
-        .where(
-          and(eq(invoice.organizationId, organizationId), inArray(invoice.treatmentPlanId, planIds))
-        );
-      const invoiceIds = dentistInvoiceIds.map((i) => i.id);
-
-      if (invoiceIds.length > 0) {
-        const [paymentsThisMonth] = await this.db
-          .select({
-            totalAmount: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer`.as(
-              'totalAmount'
-            ),
-            paymentCount: count(),
-          })
-          .from(payment)
-          .where(
-            and(
-              inArray(payment.invoiceId, invoiceIds),
-              gte(payment.receivedAt, currentMonthStart),
-              lt(payment.receivedAt, addDays(currentMonthEnd, 1))
-            )
-          );
-
-        totalSales = Number(paymentsThisMonth?.totalAmount ?? 0);
-        totalPayments = paymentsThisMonth?.paymentCount ?? 0;
-      }
-      const [unpaidStats] = await this.db
-        .select({
-          totalUnpaid:
-            sql<number>`COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0)::integer`.as(
-              'totalUnpaid'
-            ),
-        })
-        .from(invoice)
-        .where(
-          and(
-            eq(invoice.organizationId, organizationId),
-            inArray(invoice.treatmentPlanId, planIds),
-            inArray(invoice.status, ['pending', 'partial', 'overdue'])
-          )
-        );
-      totalUnpaid = Number(unpaidStats?.totalUnpaid ?? 0);
     }
+
+    const [unpaidStats] = await this.db
+      .select({
+        totalUnpaid:
+          sql<number>`COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0)::integer`.as(
+            'totalUnpaid'
+          ),
+      })
+      .from(invoice)
+      .where(
+        and(
+          eq(invoice.organizationId, organizationId),
+          inArray(invoice.treatmentPlanId, planIds),
+          inArray(invoice.status, ['pending', 'partial', 'overdue'])
+        )
+      );
 
     return {
       totalSales,
       totalPayments,
-      totalUnpaid,
+      totalUnpaid: Number(unpaidStats?.totalUnpaid ?? 0),
       period: {
         start: format(currentMonthStart, 'yyyy-MM-dd'),
         end: format(currentMonthEnd, 'yyyy-MM-dd'),

@@ -257,7 +257,7 @@ export class InvoicesService {
   async cancelInvoice(
     activeOrganizationId: string | null,
     invoiceId: string
-  ): Promise<InvoiceResponse> {
+  ): Promise<InvoiceResponse & { refundedAmount: number }> {
     await checkInvoiceAccess(this.db, invoiceId, activeOrganizationId);
 
     const existingInvoice = await this.db.query.invoice.findFirst({
@@ -269,19 +269,25 @@ export class InvoicesService {
       throw new BadRequestException('Invoice not found');
     }
 
-    if (existingInvoice.status === 'paid') {
-      throw new BadRequestException('Paid invoices cannot be cancelled');
+    if (existingInvoice.status === 'cancelled') {
+      throw new BadRequestException('Invoice is already cancelled');
     }
 
-    if (existingInvoice.paidAmount > 0) {
-      throw new BadRequestException(
-        'Invoices with payments cannot be cancelled. Refund payments first.'
-      );
-    }
+    const refundedAmount = existingInvoice.paidAmount;
 
-    await this.db.update(invoice).set({ status: 'cancelled' }).where(eq(invoice.id, invoiceId));
+    await this.db.transaction(async (tx) => {
+      if (refundedAmount > 0) {
+        await tx.delete(payment).where(eq(payment.invoiceId, invoiceId));
+      }
 
-    return fetchInvoiceWithRelations(this.db, invoiceId, true);
+      await tx
+        .update(invoice)
+        .set({ status: 'cancelled', paidAmount: 0 })
+        .where(eq(invoice.id, invoiceId));
+    });
+
+    const invoiceResponse = await fetchInvoiceWithRelations(this.db, invoiceId, true);
+    return { ...invoiceResponse, refundedAmount };
   }
 
   async addPayment(

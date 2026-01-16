@@ -37,29 +37,20 @@ export const updateDentistSchema = z.object({
   bio: sanitizedString(undefined, DENTIST.BIO_MAX_LENGTH).optional().nullable(),
 });
 
-export const dentistStatusSchema = z.enum(['active', 'pending']);
-
 export const dentistResponseSchema = z.object({
   id: z.string(),
-  userId: z.string().nullish(),
+  userId: z.string(),
   licenseNumber: z.string().nullish(),
   specialization: z.string().nullish(),
   phone: z.string().nullish(),
   bio: z.string().nullish(),
   organizationId: z.string(),
-  status: dentistStatusSchema,
-  invitationId: z.string().nullish(),
-  invitationEmail: z.string().nullish(),
-  invitationExpiresAt: z.coerce.date().nullish(),
-  invitationCreatedAt: z.coerce.date().nullish(),
-  user: z
-    .object({
-      id: z.string(),
-      name: z.string(),
-      email: z.string(),
-      image: z.string().nullish(),
-    })
-    .nullish(),
+  user: z.object({
+    id: z.string(),
+    name: z.string(),
+    email: z.string(),
+    image: z.string().nullish(),
+  }),
   ...timestampsSchema,
 });
 
@@ -103,11 +94,30 @@ export const scheduleQuerySchema = z.object({
   endDate: z.coerce.date(),
 });
 
+export const eligibleMemberSchema = z.object({
+  memberId: z.string(),
+  userId: z.string(),
+  role: z.string(),
+  user: z.object({
+    id: z.string(),
+    name: z.string(),
+    email: z.string(),
+    image: z.string().nullish(),
+  }),
+});
+
+export const eligibleMembersResponseSchema = z.array(eligibleMemberSchema);
+
+export const promoteMemberSchema = z.object({
+  memberId: z.string(),
+});
+
 export type DentistQueryFilters = z.infer<typeof dentistQuerySchema>;
 export type CreateDentistInput = z.infer<typeof createDentistSchema>;
 export type UpdateDentistInput = z.infer<typeof updateDentistSchema>;
 export type DentistResponse = z.infer<typeof dentistResponseSchema>;
-export type DentistStatus = z.infer<typeof dentistStatusSchema>;
 export type DentistSummary = z.infer<typeof dentistSummarySchema>;
 export type DentistScheduleSlot = z.infer<typeof dentistScheduleSlotSchema>;
 export type DentistScheduleResponse = z.infer<typeof dentistScheduleResponseSchema>;
+export type EligibleMember = z.infer<typeof eligibleMemberSchema>;
+export type PromoteMemberInput = z.infer<typeof promoteMemberSchema>;

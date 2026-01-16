@@ -101,6 +101,10 @@ export const invoiceResponseSchema = z.object({
 
 export const invoiceListResponseSchema = createPaginatedResponseSchema(invoiceResponseSchema);
 
+export const cancelInvoiceResponseSchema = invoiceResponseSchema.extend({
+  refundedAmount: z.number().int(),
+});
+
 export const invoiceIncludeSchema = z
   .string()
   .regex(/^(payments|appointments)(,(payments|appointments))*$/)
@@ -120,5 +124,6 @@ export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
 export type UpdateInvoiceInput = z.infer<typeof updateInvoiceSchema>;
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
 export type InvoiceResponse = z.infer<typeof invoiceResponseSchema>;
+export type CancelInvoiceResponse = z.infer<typeof cancelInvoiceResponseSchema>;
 export type PaymentResponse = z.infer<typeof paymentResponseSchema>;
 export type InvoiceAppointmentResponse = z.infer<typeof invoiceAppointmentSchema>;

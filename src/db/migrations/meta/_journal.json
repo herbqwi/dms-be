@@ -155,6 +155,13 @@
       "when": 1768414769629,
       "tag": "0021_bent_rogue",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1737041100000,
+      "tag": "0022_add_teeth_data_to_treatment_procedure",
+      "breakpoints": true
     }
   ]
 }

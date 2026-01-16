@@ -1,84 +1,106 @@
+const COLORS = {
+  primary: '#2e6acd',
+  primaryLight: '#eaf0fa',
+  purple: '#9333ea',
+  purpleBg: '#f3e8ff',
+  textPrimary: '#0a0a0a',
+  textSecondary: '#525252',
+  textTertiary: '#737373',
+  backgroundBase: '#ffffff',
+  backgroundSurface: '#fbfcfe',
+  backgroundElevated: '#f5f5f5',
+  border: '#e5e5e5',
+  warning: '#eab308',
+  warningBg: '#fefce8',
+};
+
+const baseLayout = (content: string): string => `
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  </head>
+  <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: ${COLORS.backgroundSurface};">
+    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+      <tr>
+        <td align="center" style="padding: 48px 20px;">
+          <table role="presentation" style="max-width: 480px; width: 100%; border-collapse: collapse; background-color: ${COLORS.backgroundBase}; border-radius: 12px; border: 1px solid ${COLORS.border};">
+            ${content}
+          </table>
+          <p style="margin: 24px 0 0; font-size: 12px; color: ${COLORS.textTertiary};">
+            © ${new Date().getFullYear()} Naab App
+          </p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+`;
+
+const avatar = (name: string, image?: string, color: string = COLORS.primary): string => {
+  if (image) {
+    return `<img src="${image}" alt="${name}" style="width: 48px; height: 48px; border-radius: 50%; display: block;" />`;
+  }
+  return `
+    <div style="width: 48px; height: 48px; border-radius: 50%; background-color: ${color}; display: inline-block; text-align: center; line-height: 48px;">
+      <span style="font-size: 20px; color: #ffffff; font-weight: 600;">${name.charAt(0).toUpperCase()}</span>
+    </div>
+  `;
+};
+
+const button = (text: string, url: string, color: string = COLORS.primary): string => `
+  <a href="${url}" style="display: inline-block; background-color: ${color}; color: #ffffff; padding: 12px 32px; text-decoration: none; border-radius: 8px; font-size: 14px; font-weight: 500;">
+    ${text}
+  </a>
+`;
+
 export const getVerificationEmailTemplate = (
   userName: string,
   verificationUrl: string,
   userImage?: string
 ): string => {
-  return `
-    <!DOCTYPE html>
-    <html lang="en">
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Verify Your Email</title>
-      </head>
-      <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
-        <table role="presentation" style="width: 100%; border-collapse: collapse; min-height: 100vh;">
-          <tr>
-            <td align="center" style="padding: 60px 20px;">
-              <table role="presentation" style="max-width: 600px; width: 100%; border-collapse: collapse; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);">
-                <tr>
-                  <td style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 48px 40px; text-align: center;">
-                    ${userImage ? `<table role="presentation" style="margin: 0 auto 20px;"><tr><td><img src="${userImage}" alt="${userName}" style="width: 80px; height: 80px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.3); display: block;" /></td></tr></table>` : `<table role="presentation" style="width: 80px; height: 80px; margin: 0 auto 20px; background: rgba(255, 255, 255, 0.3); border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2);"><tr><td style="text-align: center; vertical-align: middle; height: 80px;"><span style="font-size: 32px; color: #ffffff; font-weight: 700; line-height: 80px;">${userName.charAt(0).toUpperCase()}</span></td></tr></table>`}
-                    <h1 style="margin: 0; font-size: 32px; color: #ffffff; font-weight: 700; letter-spacing: -0.5px;">
-                      Welcome to Naab App
-                    </h1>
-                    <p style="margin: 12px 0 0; font-size: 16px; color: rgba(255, 255, 255, 0.9); font-weight: 400;">
-                      Your Dental Management Solution
-                    </p>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 48px 40px;">
-                    <p style="margin: 0 0 16px; font-size: 18px; color: #1f2937; font-weight: 600;">
-                      Hi ${userName},
-                    </p>
-                    <p style="margin: 0 0 24px; font-size: 16px; color: #4b5563; line-height: 1.6;">
-                      Thank you for joining Naab App! We're excited to have you on board. To get started and access all features, please verify your email address.
-                    </p>
-                    <table role="presentation" style="width: 100%; border-collapse: collapse;">
-                      <tr>
-                        <td align="center" style="padding: 32px 0;">
-                          <a href="${verificationUrl}" style="display: inline-block; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #ffffff; padding: 16px 48px; text-decoration: none; border-radius: 8px; font-size: 16px; font-weight: 600; box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4); transition: transform 0.2s;">
-                            Verify Email Address
-                          </a>
-                        </td>
-                      </tr>
-                    </table>
-                    <div style="background: #f9fafb; border-left: 4px solid #667eea; padding: 16px 20px; border-radius: 4px; margin: 24px 0;">
-                      <p style="margin: 0 0 8px; font-size: 13px; color: #6b7280; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">
-                        Alternative Option
-                      </p>
-                      <p style="margin: 0 0 8px; font-size: 14px; color: #4b5563;">
-                        If the button doesn't work, copy and paste this link:
-                      </p>
-                      <p style="margin: 0; font-size: 13px; color: #667eea; word-break: break-all; font-family: 'Courier New', monospace;">
-                        ${verificationUrl}
-                      </p>
-                    </div>
-                    <div style="border-top: 1px solid #e5e7eb; margin-top: 40px; padding-top: 24px;">
-                      <p style="margin: 0; font-size: 13px; color: #9ca3af; line-height: 1.5;">
-                        If you didn't create an account with Naab App, you can safely ignore this email. This verification link will expire in 24 hours.
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="background: #f9fafb; padding: 24px 40px; text-align: center;">
-                    <p style="margin: 0 0 8px; font-size: 13px; color: #6b7280;">
-                      © 2025 Naab App. All rights reserved.
-                    </p>
-                    <p style="margin: 0; font-size: 12px; color: #9ca3af;">
-                      Naab App - Simplifying Practice Management
-                    </p>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-      </body>
-    </html>
-  `;
+  return baseLayout(`
+    <tr>
+      <td style="padding: 32px 32px 24px; text-align: center;">
+        ${avatar(userName, userImage)}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px;">
+        <h1 style="margin: 0 0 8px; font-size: 20px; color: ${COLORS.textPrimary}; font-weight: 600; text-align: center;">
+          Verify your email
+        </h1>
+        <p style="margin: 0 0 24px; font-size: 14px; color: ${COLORS.textSecondary}; line-height: 1.6; text-align: center;">
+          Hi ${userName}, click the button below to verify your email address.
+        </p>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" style="padding: 0 32px 24px;">
+        ${button('Verify Email', verificationUrl)}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px 32px;">
+        <div style="background-color: ${COLORS.backgroundSurface}; border-radius: 8px; padding: 16px;">
+          <p style="margin: 0 0 4px; font-size: 12px; color: ${COLORS.textTertiary};">
+            Or copy this link:
+          </p>
+          <p style="margin: 0; font-size: 12px; color: ${COLORS.primary}; word-break: break-all;">
+            ${verificationUrl}
+          </p>
+        </div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px 32px;">
+        <p style="margin: 0; font-size: 12px; color: ${COLORS.textTertiary}; text-align: center;">
+          This link expires in 24 hours. If you didn't create an account, ignore this email.
+        </p>
+      </td>
+    </tr>
+  `);
 };
 
 export const getOtpVerificationEmailTemplate = (
@@ -89,96 +111,54 @@ export const getOtpVerificationEmailTemplate = (
 ): string => {
   const typeMessages = {
     'sign-in': {
-      title: 'Sign In Verification',
-      description: 'Use this code to complete your sign-in to Naab App.',
+      title: 'Sign in code',
+      description: 'Use this code to sign in to your account.',
     },
     'email-verification': {
-      title: 'Verify Your Email',
-      description: 'Use this code to verify your email address for Naab App.',
+      title: 'Verification code',
+      description: 'Use this code to verify your email address.',
     },
     'forget-password': {
-      title: 'Reset Your Password',
-      description: 'Use this code to reset your password for Naab App.',
+      title: 'Password reset code',
+      description: 'Use this code to reset your password.',
     },
   };
 
   const { title, description } = typeMessages[type];
 
-  return `
-    <!DOCTYPE html>
-    <html lang="en">
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>${title}</title>
-      </head>
-      <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
-        <table role="presentation" style="width: 100%; border-collapse: collapse; min-height: 100vh;">
-          <tr>
-            <td align="center" style="padding: 60px 20px;">
-              <table role="presentation" style="max-width: 600px; width: 100%; border-collapse: collapse; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);">
-                <tr>
-                  <td style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 48px 40px; text-align: center;">
-                    ${userImage ? `<table role="presentation" style="margin: 0 auto 20px;"><tr><td><img src="${userImage}" alt="${userName}" style="width: 80px; height: 80px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.3); display: block;" /></td></tr></table>` : `<table role="presentation" style="width: 80px; height: 80px; margin: 0 auto 20px; background: rgba(255, 255, 255, 0.3); border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2);"><tr><td style="text-align: center; vertical-align: middle; height: 80px;"><span style="font-size: 32px; color: #ffffff; font-weight: 700; line-height: 80px;">${userName.charAt(0).toUpperCase()}</span></td></tr></table>`}
-                    <h1 style="margin: 0; font-size: 32px; color: #ffffff; font-weight: 700; letter-spacing: -0.5px;">
-                      ${title}
-                    </h1>
-                    <p style="margin: 12px 0 0; font-size: 16px; color: rgba(255, 255, 255, 0.9); font-weight: 400;">
-                      Naab App - Your Dental Management Solution
-                    </p>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 48px 40px;">
-                    <p style="margin: 0 0 16px; font-size: 18px; color: #1f2937; font-weight: 600;">
-                      Hi ${userName},
-                    </p>
-                    <p style="margin: 0 0 32px; font-size: 16px; color: #4b5563; line-height: 1.6;">
-                      ${description}
-                    </p>
-                    <table role="presentation" style="width: 100%; border-collapse: collapse;">
-                      <tr>
-                        <td align="center" style="padding: 24px 0;">
-                          <div style="background: linear-gradient(135deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.1) 100%); border-radius: 16px; padding: 32px 48px; display: inline-block;">
-                            <p style="margin: 0 0 8px; font-size: 14px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 1px;">
-                              Your Verification Code
-                            </p>
-                            <p style="margin: 0; font-size: 48px; color: #667eea; font-weight: 700; letter-spacing: 12px; font-family: 'Courier New', monospace;">
-                              ${otp}
-                            </p>
-                          </div>
-                        </td>
-                      </tr>
-                    </table>
-                    <div style="background: #f9fafb; border-left: 4px solid #667eea; padding: 16px 20px; border-radius: 4px; margin: 24px 0;">
-                      <p style="margin: 0; font-size: 14px; color: #4b5563;">
-                        <strong>Security Tip:</strong> This code will expire in 5 minutes. Never share this code with anyone.
-                      </p>
-                    </div>
-                    <div style="border-top: 1px solid #e5e7eb; margin-top: 40px; padding-top: 24px;">
-                      <p style="margin: 0; font-size: 13px; color: #9ca3af; line-height: 1.5;">
-                        If you didn't request this code, you can safely ignore this email. Someone may have entered your email address by mistake.
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="background: #f9fafb; padding: 24px 40px; text-align: center;">
-                    <p style="margin: 0 0 8px; font-size: 13px; color: #6b7280;">
-                      © 2025 Naab App. All rights reserved.
-                    </p>
-                    <p style="margin: 0; font-size: 12px; color: #9ca3af;">
-                      Naab App - Simplifying Practice Management
-                    </p>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-      </body>
-    </html>
-  `;
+  return baseLayout(`
+    <tr>
+      <td style="padding: 32px 32px 24px; text-align: center;">
+        ${avatar(userName, userImage)}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px;">
+        <h1 style="margin: 0 0 8px; font-size: 20px; color: ${COLORS.textPrimary}; font-weight: 600; text-align: center;">
+          ${title}
+        </h1>
+        <p style="margin: 0 0 24px; font-size: 14px; color: ${COLORS.textSecondary}; line-height: 1.6; text-align: center;">
+          Hi ${userName}, ${description.toLowerCase()}
+        </p>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" style="padding: 0 32px 24px;">
+        <div style="background-color: ${COLORS.primaryLight}; border-radius: 8px; padding: 20px 32px; display: inline-block;">
+          <p style="margin: 0; font-size: 32px; color: ${COLORS.primary}; font-weight: 700; letter-spacing: 8px; font-family: monospace;">
+            ${otp}
+          </p>
+        </div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px 32px;">
+        <p style="margin: 0; font-size: 12px; color: ${COLORS.textTertiary}; text-align: center;">
+          This code expires in 5 minutes. Never share it with anyone.
+        </p>
+      </td>
+    </tr>
+  `);
 };
 
 export const getOrganizationInviteTemplate = (
@@ -187,87 +167,47 @@ export const getOrganizationInviteTemplate = (
   inviteUrl: string,
   inviterImage?: string
 ): string => {
-  return `
-    <!DOCTYPE html>
-    <html lang="en">
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Organization Invitation</title>
-      </head>
-      <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
-        <table role="presentation" style="width: 100%; border-collapse: collapse; min-height: 100vh;">
-          <tr>
-            <td align="center" style="padding: 60px 20px;">
-              <table role="presentation" style="max-width: 600px; width: 100%; border-collapse: collapse; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);">
-                <tr>
-                  <td style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 48px 40px; text-align: center;">
-                    ${inviterImage ? `<table role="presentation" style="margin: 0 auto 20px;"><tr><td><img src="${inviterImage}" alt="${inviterName}" style="width: 80px; height: 80px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.3); display: block;" /></td></tr></table>` : `<table role="presentation" style="width: 80px; height: 80px; margin: 0 auto 20px; background: rgba(255, 255, 255, 0.3); border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2);"><tr><td style="text-align: center; vertical-align: middle; height: 80px;"><span style="font-size: 32px; color: #ffffff; font-weight: 700; line-height: 80px;">${inviterName.charAt(0).toUpperCase()}</span></td></tr></table>`}
-                    <h1 style="margin: 0; font-size: 32px; color: #ffffff; font-weight: 700; letter-spacing: -0.5px;">
-                      You're Invited!
-                    </h1>
-                    <p style="margin: 12px 0 0; font-size: 16px; color: rgba(255, 255, 255, 0.9); font-weight: 400;">
-                      Join ${organizationName}
-                    </p>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 48px 40px;">
-                    <div style="background: linear-gradient(135deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.1) 100%); border-radius: 12px; padding: 24px; margin-bottom: 32px;">
-                      <p style="margin: 0 0 8px; font-size: 14px; color: #6b7280; font-weight: 500;">
-                        Invited by
-                      </p>
-                      <p style="margin: 0; font-size: 20px; color: #1f2937; font-weight: 600;">
-                        ${inviterName}
-                      </p>
-                    </div>
-                    <p style="margin: 0 0 24px; font-size: 16px; color: #4b5563; line-height: 1.6;">
-                      You've been invited to join <strong style="color: #667eea;">${organizationName}</strong> on Naab App. Accept this invitation to collaborate and manage dental practice operations together.
-                    </p>
-                    <table role="presentation" style="width: 100%; border-collapse: collapse;">
-                      <tr>
-                        <td align="center" style="padding: 32px 0;">
-                          <a href="${inviteUrl}" style="display: inline-block; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: #ffffff; padding: 16px 48px; text-decoration: none; border-radius: 8px; font-size: 16px; font-weight: 600; box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4); transition: transform 0.2s;">
-                            Accept Invitation
-                          </a>
-                        </td>
-                      </tr>
-                    </table>
-                    <div style="background: #f9fafb; border-left: 4px solid #667eea; padding: 16px 20px; border-radius: 4px; margin: 24px 0;">
-                      <p style="margin: 0 0 8px; font-size: 13px; color: #6b7280; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">
-                        Alternative Option
-                      </p>
-                      <p style="margin: 0 0 8px; font-size: 14px; color: #4b5563;">
-                        If the button doesn't work, copy and paste this link:
-                      </p>
-                      <p style="margin: 0; font-size: 13px; color: #667eea; word-break: break-all; font-family: 'Courier New', monospace;">
-                        ${inviteUrl}
-                      </p>
-                    </div>
-                    <div style="border-top: 1px solid #e5e7eb; margin-top: 40px; padding-top: 24px;">
-                      <p style="margin: 0; font-size: 13px; color: #9ca3af; line-height: 1.5;">
-                        If you weren't expecting this invitation, you can safely ignore this email. This invitation link will expire based on the organization's settings.
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="background: #f9fafb; padding: 24px 40px; text-align: center;">
-                    <p style="margin: 0 0 8px; font-size: 13px; color: #6b7280;">
-                      © 2025 Naab App. All rights reserved.
-                    </p>
-                    <p style="margin: 0; font-size: 12px; color: #9ca3af;">
-                      Naab App - Simplifying Practice Management
-                    </p>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-      </body>
-    </html>
-  `;
+  return baseLayout(`
+    <tr>
+      <td style="padding: 32px 32px 24px; text-align: center;">
+        ${avatar(inviterName, inviterImage)}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px;">
+        <h1 style="margin: 0 0 8px; font-size: 20px; color: ${COLORS.textPrimary}; font-weight: 600; text-align: center;">
+          You're invited
+        </h1>
+        <p style="margin: 0 0 24px; font-size: 14px; color: ${COLORS.textSecondary}; line-height: 1.6; text-align: center;">
+          <strong>${inviterName}</strong> invited you to join <strong>${organizationName}</strong> on Naab App.
+        </p>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" style="padding: 0 32px 24px;">
+        ${button('Accept Invitation', inviteUrl)}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px 32px;">
+        <div style="background-color: ${COLORS.backgroundSurface}; border-radius: 8px; padding: 16px;">
+          <p style="margin: 0 0 4px; font-size: 12px; color: ${COLORS.textTertiary};">
+            Or copy this link:
+          </p>
+          <p style="margin: 0; font-size: 12px; color: ${COLORS.primary}; word-break: break-all;">
+            ${inviteUrl}
+          </p>
+        </div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px 32px;">
+        <p style="margin: 0; font-size: 12px; color: ${COLORS.textTertiary}; text-align: center;">
+          If you weren't expecting this invitation, you can ignore this email.
+        </p>
+      </td>
+    </tr>
+  `);
 };
 
 export const getOwnershipTransferTemplate = (
@@ -276,90 +216,54 @@ export const getOwnershipTransferTemplate = (
   inviteUrl: string,
   inviterImage?: string
 ): string => {
-  return `
-    <!DOCTYPE html>
-    <html lang="en">
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Ownership Transfer Invitation</title>
-      </head>
-      <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: linear-gradient(135deg, #9333ea 0%, #7c3aed 100%);">
-        <table role="presentation" style="width: 100%; border-collapse: collapse; min-height: 100vh;">
-          <tr>
-            <td align="center" style="padding: 60px 20px;">
-              <table role="presentation" style="max-width: 600px; width: 100%; border-collapse: collapse; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);">
-                <tr>
-                  <td style="background: linear-gradient(135deg, #9333ea 0%, #7c3aed 100%); padding: 48px 40px; text-align: center;">
-                    ${inviterImage ? `<table role="presentation" style="margin: 0 auto 20px;"><tr><td><img src="${inviterImage}" alt="${inviterName}" style="width: 80px; height: 80px; border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.3); display: block;" /></td></tr></table>` : `<table role="presentation" style="width: 80px; height: 80px; margin: 0 auto 20px; background: rgba(255, 255, 255, 0.3); border-radius: 50%; border: 4px solid rgba(255, 255, 255, 0.2);"><tr><td style="text-align: center; vertical-align: middle; height: 80px;"><span style="font-size: 32px; color: #ffffff; font-weight: 700; line-height: 80px;">${inviterName.charAt(0).toUpperCase()}</span></td></tr></table>`}
-                    <h1 style="margin: 0; font-size: 32px; color: #ffffff; font-weight: 700; letter-spacing: -0.5px;">
-                      Ownership Transfer
-                    </h1>
-                    <p style="margin: 12px 0 0; font-size: 16px; color: rgba(255, 255, 255, 0.9); font-weight: 400;">
-                      ${organizationName}
-                    </p>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding: 48px 40px;">
-                    <div style="background: linear-gradient(135deg, rgba(147, 51, 234, 0.1) 0%, rgba(124, 58, 237, 0.1) 100%); border-radius: 12px; padding: 24px; margin-bottom: 32px;">
-                      <p style="margin: 0 0 8px; font-size: 14px; color: #6b7280; font-weight: 500;">
-                        Transfer initiated by
-                      </p>
-                      <p style="margin: 0; font-size: 20px; color: #1f2937; font-weight: 600;">
-                        ${inviterName}
-                      </p>
-                    </div>
-                    <p style="margin: 0 0 24px; font-size: 16px; color: #4b5563; line-height: 1.6;">
-                      You've been selected to become the new owner of <strong style="color: #9333ea;">${organizationName}</strong> on Naab App. By accepting this invitation, you will receive full ownership and administrative control of this clinic.
-                    </p>
-                    <div style="background: #fef3c7; border-left: 4px solid #f59e0b; padding: 16px 20px; border-radius: 4px; margin: 24px 0;">
-                      <p style="margin: 0; font-size: 14px; color: #92400e;">
-                        <strong>Important:</strong> Once you accept, the current owner's account will be scheduled for deletion. This action cannot be undone.
-                      </p>
-                    </div>
-                    <table role="presentation" style="width: 100%; border-collapse: collapse;">
-                      <tr>
-                        <td align="center" style="padding: 32px 0;">
-                          <a href="${inviteUrl}" style="display: inline-block; background: linear-gradient(135deg, #9333ea 0%, #7c3aed 100%); color: #ffffff; padding: 16px 48px; text-decoration: none; border-radius: 8px; font-size: 16px; font-weight: 600; box-shadow: 0 4px 12px rgba(147, 51, 234, 0.4); transition: transform 0.2s;">
-                            Accept Ownership
-                          </a>
-                        </td>
-                      </tr>
-                    </table>
-                    <div style="background: #f9fafb; border-left: 4px solid #9333ea; padding: 16px 20px; border-radius: 4px; margin: 24px 0;">
-                      <p style="margin: 0 0 8px; font-size: 13px; color: #6b7280; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">
-                        Alternative Option
-                      </p>
-                      <p style="margin: 0 0 8px; font-size: 14px; color: #4b5563;">
-                        If the button doesn't work, copy and paste this link:
-                      </p>
-                      <p style="margin: 0; font-size: 13px; color: #9333ea; word-break: break-all; font-family: 'Courier New', monospace;">
-                        ${inviteUrl}
-                      </p>
-                    </div>
-                    <div style="border-top: 1px solid #e5e7eb; margin-top: 40px; padding-top: 24px;">
-                      <p style="margin: 0; font-size: 13px; color: #9ca3af; line-height: 1.5;">
-                        If you weren't expecting this invitation or don't want to become the owner, you can safely ignore this email. This invitation link will expire in 48 hours.
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="background: #f9fafb; padding: 24px 40px; text-align: center;">
-                    <p style="margin: 0 0 8px; font-size: 13px; color: #6b7280;">
-                      © 2025 Naab App. All rights reserved.
-                    </p>
-                    <p style="margin: 0; font-size: 12px; color: #9ca3af;">
-                      Naab App - Simplifying Practice Management
-                    </p>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-      </body>
-    </html>
-  `;
+  return baseLayout(`
+    <tr>
+      <td style="padding: 32px 32px 24px; text-align: center;">
+        ${avatar(inviterName, inviterImage, COLORS.purple)}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px;">
+        <h1 style="margin: 0 0 8px; font-size: 20px; color: ${COLORS.textPrimary}; font-weight: 600; text-align: center;">
+          Ownership transfer
+        </h1>
+        <p style="margin: 0 0 24px; font-size: 14px; color: ${COLORS.textSecondary}; line-height: 1.6; text-align: center;">
+          <strong>${inviterName}</strong> wants to transfer ownership of <strong>${organizationName}</strong> to you.
+        </p>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px 24px;">
+        <div style="background-color: ${COLORS.warningBg}; border-radius: 8px; padding: 12px 16px;">
+          <p style="margin: 0; font-size: 13px; color: #92400e;">
+            Once accepted, the current owner's account will be scheduled for deletion.
+          </p>
+        </div>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" style="padding: 0 32px 24px;">
+        ${button('Accept Ownership', inviteUrl, COLORS.purple)}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px 32px;">
+        <div style="background-color: ${COLORS.purpleBg}; border-radius: 8px; padding: 16px;">
+          <p style="margin: 0 0 4px; font-size: 12px; color: ${COLORS.textTertiary};">
+            Or copy this link:
+          </p>
+          <p style="margin: 0; font-size: 12px; color: ${COLORS.purple}; word-break: break-all;">
+            ${inviteUrl}
+          </p>
+        </div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px 32px;">
+        <p style="margin: 0; font-size: 12px; color: ${COLORS.textTertiary}; text-align: center;">
+          This link expires in 48 hours. If you don't want to become the owner, ignore this email.
+        </p>
+      </td>
+    </tr>
+  `);
 };

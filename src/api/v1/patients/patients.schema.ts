@@ -55,6 +55,9 @@ export const patientResponseSchema = z.object({
   notes: z.string().nullish(),
   primaryDentistId: z.uuid().nullish(),
   organizationId: z.string(),
+  totalPaid: z.number().int().default(0),
+  totalUnpaid: z.number().int().default(0),
+  lastTreatmentTitle: z.string().nullish(),
   ...timestampsSchema,
 });
 

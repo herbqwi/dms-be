@@ -6,6 +6,7 @@ import { dentistsRoutes } from './dentists';
 import { healthRoutes } from './health';
 import { invoicesRoutes } from './invoices';
 import { notificationsRoutes } from './notifications';
+import { organizationsRoutes } from './organizations';
 import { patientAttachmentsRoutes } from './patient-attachments';
 import { patientsRoutes } from './patients';
 import { rolesRoutes } from './roles';
@@ -85,6 +86,12 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'notifications',
     path: '/notifications',
     routes: notificationsRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'organizations',
+    path: '/organizations',
+    routes: organizationsRoutes,
     requiresAuth: true,
   },
   {

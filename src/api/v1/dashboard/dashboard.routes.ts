@@ -23,9 +23,8 @@ export const dashboardRoutes = (db: Database) => {
     const organizationId = getOrganizationId(c);
     const user = c.get('user');
     const userId = user?.id ?? '';
-    const userRole = c.get('userRole');
 
-    const stats = await dashboardService.getKpiStats(organizationId, userId, userRole);
+    const stats = await dashboardService.getKpiStats(organizationId, userId);
 
     return c.json(stats, 200);
   });
@@ -34,9 +33,8 @@ export const dashboardRoutes = (db: Database) => {
     const organizationId = getOrganizationId(c);
     const user = c.get('user');
     const userId = user?.id ?? '';
-    const userRole = c.get('userRole');
 
-    const treatments = await dashboardService.getPopularTreatments(organizationId, userId, userRole);
+    const treatments = await dashboardService.getPopularTreatments(organizationId, userId);
 
     return c.json(treatments, 200);
   });
@@ -45,10 +43,9 @@ export const dashboardRoutes = (db: Database) => {
     const organizationId = getOrganizationId(c);
     const user = c.get('user');
     const userId = user?.id ?? '';
-    const userRole = c.get('userRole');
     const { days } = c.req.valid('query');
 
-    const stats = await dashboardService.getVisitorStats(organizationId, userId, userRole, days);
+    const stats = await dashboardService.getVisitorStats(organizationId, userId, days);
 
     return c.json(stats, 200);
   });
@@ -66,9 +63,8 @@ export const dashboardRoutes = (db: Database) => {
     const organizationId = getOrganizationId(c);
     const user = c.get('user');
     const userId = user?.id ?? '';
-    const userRole = c.get('userRole');
 
-    const salesStats = await dashboardService.getSalesStats(organizationId, userId, userRole);
+    const salesStats = await dashboardService.getSalesStats(organizationId, userId);
 
     return c.json(salesStats, 200);
   });

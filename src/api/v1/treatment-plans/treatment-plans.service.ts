@@ -1,4 +1,4 @@
-import { and, count, desc, eq, type SQL, sql, sum } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, type SQL, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
@@ -80,11 +80,12 @@ export class TreatmentPlansService {
             name: proc.name,
             description: proc.description || null,
             toothNumber: proc.toothNumber || null,
+            teethData: proc.teethData ?? null,
             status: proc.status || 'pending',
             stepOrder: proc.stepOrder || index + 1,
             cost: proc.cost || 0,
             notes: proc.notes || null,
-            scheduledAt: proc.scheduledAt ? new Date(proc.scheduledAt) : null,
+            scheduledAt: proc.scheduledAt ?? null,
           }))
         );
       }
@@ -162,17 +163,41 @@ export class TreatmentPlansService {
 
     const planIds = plansWithRelations.map((row) => row.treatmentPlan.id);
     const proceduresMap: Map<string, ProcedureResponse[]> = new Map();
+    const invoicesMap: Map<string, { id: string; invoiceNumber: string; status: string }> = new Map();
 
-    if (includeProcedures && planIds.length > 0) {
-      const allProcedures = await this.db.query.treatmentProcedure.findMany({
-        where: (procs, { inArray: inArrayOp }) => inArrayOp(procs.treatmentPlanId, planIds),
-        orderBy: (procs, { asc }) => [asc(procs.stepOrder)],
-      });
+    if (planIds.length > 0) {
+      if (includeProcedures) {
+        const allProcedures = await this.db.query.treatmentProcedure.findMany({
+          where: (procs, { inArray: inArrayOp }) => inArrayOp(procs.treatmentPlanId, planIds),
+          orderBy: (procs, { asc }) => [asc(procs.stepOrder)],
+        });
+        for (const proc of allProcedures) {
+          const existing = proceduresMap.get(proc.treatmentPlanId) ?? [];
+          existing.push(proc);
+          proceduresMap.set(proc.treatmentPlanId, existing);
+        }
+      }
 
-      for (const proc of allProcedures) {
-        const existing = proceduresMap.get(proc.treatmentPlanId) ?? [];
-        existing.push(proc);
-        proceduresMap.set(proc.treatmentPlanId, existing);
+      const allInvoices = await this.db
+        .select({
+          id: invoice.id,
+          invoiceNumber: invoice.invoiceNumber,
+          status: invoice.status,
+          treatmentPlanId: invoice.treatmentPlanId,
+          createdAt: invoice.createdAt,
+        })
+        .from(invoice)
+        .where(inArray(invoice.treatmentPlanId, planIds))
+        .orderBy(desc(invoice.createdAt));
+
+      for (const inv of allInvoices) {
+        if (inv.treatmentPlanId && !invoicesMap.has(inv.treatmentPlanId)) {
+          invoicesMap.set(inv.treatmentPlanId, {
+            id: inv.id,
+            invoiceNumber: inv.invoiceNumber,
+            status: inv.status,
+          });
+        }
       }
     }
 
@@ -185,6 +210,7 @@ export class TreatmentPlansService {
         user: row.user,
       },
       procedures: includeProcedures ? (proceduresMap.get(row.treatmentPlan.id) ?? []) : undefined,
+      invoice: invoicesMap.get(row.treatmentPlan.id) ?? null,
     }));
 
     const total = totalResult[0]?.count ?? 0;
@@ -262,11 +288,12 @@ export class TreatmentPlansService {
         name: input.name,
         description: input.description || null,
         toothNumber: input.toothNumber || null,
+        teethData: input.teethData ?? null,
         status: input.status || 'pending',
         stepOrder: nextOrder,
         cost: input.cost || 0,
         notes: input.notes || null,
-        scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : null,
+        scheduledAt: input.scheduledAt ?? null,
       })
       .returning();
 
@@ -290,15 +317,11 @@ export class TreatmentPlansService {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
     await checkProcedureAccess(this.db, procedureId, treatmentPlanId);
 
-    const nullableFields: (keyof UpdateProcedureInput)[] = ['description', 'toothNumber', 'notes', 'dentistId', 'scheduledAt'];
-    const updateFields = pickDefinedFields(input, nullableFields);
-    if (updateFields.scheduledAt !== undefined) {
-      updateFields.scheduledAt = updateFields.scheduledAt ? new Date(updateFields.scheduledAt) : null;
-    }
+    const nullableFields: (keyof UpdateProcedureInput)[] = ['description', 'toothNumber', 'notes', 'dentistId', 'teethData'];
 
     const [updatedProcedure] = await this.db
       .update(treatmentProcedure)
-      .set(updateFields)
+      .set(pickDefinedFields(input, nullableFields))
       .where(eq(treatmentProcedure.id, procedureId))
       .returning();
 

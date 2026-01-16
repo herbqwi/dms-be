@@ -15,6 +15,8 @@ import {
   dentistResponseSchema,
   dentistScheduleResponseSchema,
   dentistSummaryListResponseSchema,
+  eligibleMembersResponseSchema,
+  promoteMemberSchema,
   scheduleQuerySchema,
   updateDentistSchema,
 } from './dentists.schema';
@@ -267,6 +269,75 @@ export const deleteDentistRoute = createRoute({
     },
     404: {
       description: 'Dentist not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getEligibleMembersRoute = createRoute({
+  method: 'get',
+  path: '/eligible-members',
+  tags,
+  summary: 'Get eligible members',
+  description: 'Retrieves organization members who are not already dentists',
+  responses: {
+    200: {
+      description: 'List of eligible members',
+      content: {
+        'application/json': {
+          schema: eligibleMembersResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'No active organization selected',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const promoteMemberRoute = createRoute({
+  method: 'post',
+  path: '/promote-member',
+  tags,
+  summary: 'Promote member to dentist',
+  description:
+    'Promotes an organization member to dentist. For admin roles (owner, admin, receptionist), only adds to dentists table. For member role, changes role to dentist.',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: promoteMemberSchema,
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    201: {
+      description: 'Member promoted to dentist successfully',
+      content: {
+        'application/json': {
+          schema: dentistResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'Bad request',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    404: {
+      description: 'Member not found',
       content: { 'application/json': { schema: notFoundErrorSchema } },
     },
   },

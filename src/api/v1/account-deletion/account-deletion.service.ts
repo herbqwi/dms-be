@@ -1,17 +1,14 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 
 import { auth } from '../../../config/auth';
 import type { Database } from '../../../db';
-import { invitation, member, organization, pendingAccountDeletion } from '../../../db/schema';
-import { BadRequestException, ConflictException, NotFoundException } from '../../../lib/exceptions';
+import { member, organization, user } from '../../../db/schema';
+import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import type {
-  AcceptOwnershipTransferBody,
-  AcceptOwnershipTransferResponse,
-  CancelAccountDeletionResponse,
+  EligibleOwnersResponse,
   InitiateAccountDeletionBody,
   InitiateAccountDeletionResponse,
   OwnedClinicsResponse,
-  PendingDeletionStatusResponse,
 } from './account-deletion.schema';
 
 export class AccountDeletionService {
@@ -27,7 +24,6 @@ export class AccountDeletionService {
       .from(member)
       .innerJoin(organization, eq(member.organizationId, organization.id))
       .where(and(eq(member.userId, userId), eq(member.role, 'owner')));
-
     return {
       clinics: ownedMemberships.map((m) => ({
         id: m.organizationId,
@@ -38,31 +34,38 @@ export class AccountDeletionService {
     };
   }
 
-  async getPendingDeletionStatus(userId: string): Promise<PendingDeletionStatusResponse> {
-    const pending = await this.db
-      .select()
-      .from(pendingAccountDeletion)
-      .where(
-        and(eq(pendingAccountDeletion.userId, userId), eq(pendingAccountDeletion.status, 'pending'))
-      )
-      .limit(1);
-
-    const pendingRecord = pending[0];
-    if (!pendingRecord) {
-      return {
-        hasPendingDeletion: false,
-        pendingDeletion: null,
-      };
+  async getEligibleOwners(userId: string): Promise<EligibleOwnersResponse> {
+    const ownedClinics = await this.getOwnedClinics(userId);
+    if (!ownedClinics.isOwner) {
+      return { owners: [] };
     }
-
+    const organizationIds = ownedClinics.clinics.map((c) => c.id);
+    const eligibleMembers = await this.db
+      .select({
+        id: member.id,
+        userId: member.userId,
+        organizationId: member.organizationId,
+        role: member.role,
+        userName: user.name,
+        userEmail: user.email,
+        userImage: user.image,
+        organizationName: organization.name,
+      })
+      .from(member)
+      .innerJoin(user, eq(member.userId, user.id))
+      .innerJoin(organization, eq(member.organizationId, organization.id))
+      .where(and(inArray(member.organizationId, organizationIds), ne(member.userId, userId)));
     return {
-      hasPendingDeletion: true,
-      pendingDeletion: {
-        id: pendingRecord.id,
-        newOwnerEmail: pendingRecord.newOwnerEmail,
-        status: pendingRecord.status as 'pending' | 'completed' | 'cancelled',
-        createdAt: pendingRecord.createdAt.toISOString(),
-      },
+      owners: eligibleMembers.map((m) => ({
+        id: m.id,
+        userId: m.userId,
+        name: m.userName,
+        email: m.userEmail,
+        image: m.userImage,
+        organizationId: m.organizationId,
+        organizationName: m.organizationName,
+        role: m.role,
+      })),
     };
   }
 
@@ -74,31 +77,17 @@ export class AccountDeletionService {
     if (body.confirmEmail.toLowerCase() !== userEmail.toLowerCase()) {
       throw new BadRequestException('Confirmation email does not match your account email');
     }
-
-    const existingPending = await this.db
-      .select()
-      .from(pendingAccountDeletion)
-      .where(
-        and(eq(pendingAccountDeletion.userId, userId), eq(pendingAccountDeletion.status, 'pending'))
-      )
-      .limit(1);
-
-    if (existingPending.length > 0) {
-      throw new ConflictException('You already have a pending account deletion request');
-    }
-
     const ownedClinics = await this.getOwnedClinics(userId);
-
     if (!ownedClinics.isOwner) {
       await auth.api.deleteUser({ body: { callbackURL: '/' }, headers: {} });
       return {
         success: true,
         message: 'Account deleted successfully',
         clinicsDeleted: false,
+        ownershipTransferred: false,
       };
     }
-
-    if (!body.newOwnerEmail) {
+    if (!body.newOwnerId) {
       await this.db.transaction(async (tx) => {
         for (const clinic of ownedClinics.clinics) {
           await tx.delete(organization).where(eq(organization.id, clinic.id));
@@ -109,204 +98,45 @@ export class AccountDeletionService {
         success: true,
         message: 'Account and all owned clinics deleted successfully',
         clinicsDeleted: true,
+        ownershipTransferred: false,
       };
     }
-
-    if (body.newOwnerEmail.toLowerCase() === userEmail.toLowerCase()) {
+    if (body.newOwnerId === userId) {
       throw new BadRequestException('Cannot transfer ownership to yourself');
     }
-
-    const pendingDeletionId = crypto.randomUUID();
-
-    await this.db.insert(pendingAccountDeletion).values({
-      id: pendingDeletionId,
-      userId,
-      newOwnerEmail: body.newOwnerEmail,
-      status: 'pending',
-    });
-
-    for (const clinic of ownedClinics.clinics) {
-      const ownerMember = await this.db
-        .select()
-        .from(member)
-        .where(and(eq(member.organizationId, clinic.id), eq(member.userId, userId)))
-        .limit(1);
-
-      const ownerMemberRecord = ownerMember[0];
-      if (ownerMemberRecord) {
-        await this.db.insert(invitation).values({
-          id: crypto.randomUUID(),
-          email: body.newOwnerEmail,
-          organizationId: clinic.id,
-          inviterId: ownerMemberRecord.id,
-          role: 'owner',
-          status: 'pending',
-          expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
-        });
-      }
+    const newOwnerUser = await this.db.select().from(user).where(eq(user.id, body.newOwnerId)).limit(1);
+    if (!newOwnerUser[0]) {
+      throw new NotFoundException('New owner not found');
     }
-
-    return {
-      success: true,
-      message:
-        'Ownership transfer invitations sent. Your account will be deleted when the new owner accepts.',
-      pendingDeletionId,
-      clinicsDeleted: false,
-    };
-  }
-
-  async cancelAccountDeletion(userId: string): Promise<CancelAccountDeletionResponse> {
-    const pending = await this.db
-      .select()
-      .from(pendingAccountDeletion)
-      .where(
-        and(eq(pendingAccountDeletion.userId, userId), eq(pendingAccountDeletion.status, 'pending'))
-      )
-      .limit(1);
-
-    const pendingRecord = pending[0];
-    if (!pendingRecord) {
-      throw new NotFoundException('No pending account deletion found');
-    }
-
-    await this.db
-      .update(pendingAccountDeletion)
-      .set({ status: 'cancelled', updatedAt: new Date() })
-      .where(eq(pendingAccountDeletion.id, pendingRecord.id));
-
-    const ownedClinics = await this.getOwnedClinics(userId);
-
-    for (const clinic of ownedClinics.clinics) {
-      await this.db
-        .delete(invitation)
-        .where(
-          and(
-            eq(invitation.organizationId, clinic.id),
-            eq(invitation.email, pendingRecord.newOwnerEmail),
-            eq(invitation.role, 'owner'),
-            eq(invitation.status, 'pending')
-          )
-        );
-    }
-
-    return {
-      success: true,
-      message: 'Account deletion cancelled successfully',
-    };
-  }
-
-  async acceptOwnershipTransfer(
-    userId: string,
-    userEmail: string,
-    body: AcceptOwnershipTransferBody
-  ): Promise<AcceptOwnershipTransferResponse> {
-    const invitationRecord = await this.db
-      .select()
-      .from(invitation)
-      .where(and(eq(invitation.id, body.invitationId), eq(invitation.status, 'pending')))
-      .limit(1);
-
-    const inv = invitationRecord[0];
-    if (!inv) {
-      throw new NotFoundException('Invitation not found or already processed');
-    }
-
-    if (inv.email.toLowerCase() !== userEmail.toLowerCase()) {
-      throw new BadRequestException('This invitation was not sent to your email address');
-    }
-
-    if (inv.role !== 'owner') {
-      throw new BadRequestException('This is not an ownership transfer invitation');
-    }
-
-    const currentOwner = await this.db
-      .select({ userId: member.userId })
-      .from(member)
-      .where(and(eq(member.organizationId, inv.organizationId), eq(member.role, 'owner')))
-      .limit(1);
-
-    const currentOwnerRecord = currentOwner[0];
-
     await this.db.transaction(async (tx) => {
-      if (currentOwnerRecord) {
+      for (const clinic of ownedClinics.clinics) {
         await tx
           .update(member)
           .set({ role: 'admin' })
-          .where(
-            and(
-              eq(member.organizationId, inv.organizationId),
-              eq(member.userId, currentOwnerRecord.userId)
-            )
-          );
-      }
-
-      const existingMembership = await tx
-        .select()
-        .from(member)
-        .where(and(eq(member.organizationId, inv.organizationId), eq(member.userId, userId)))
-        .limit(1);
-
-      if (existingMembership[0]) {
-        await tx
-          .update(member)
-          .set({ role: 'owner' })
-          .where(eq(member.id, existingMembership[0].id));
-      } else {
-        await tx.insert(member).values({
-          id: crypto.randomUUID(),
-          userId,
-          organizationId: inv.organizationId,
-          role: 'owner',
-        });
-      }
-
-      await tx.update(invitation).set({ status: 'accepted' }).where(eq(invitation.id, inv.id));
-    });
-
-    if (currentOwnerRecord) {
-      const pending = await this.db
-        .select()
-        .from(pendingAccountDeletion)
-        .where(
-          and(
-            eq(pendingAccountDeletion.userId, currentOwnerRecord.userId),
-            eq(pendingAccountDeletion.status, 'pending')
-          )
-        )
-        .limit(1);
-
-      const pendingRecord = pending[0];
-      if (pendingRecord) {
-        const remainingOwnerInvitations = await this.db
+          .where(and(eq(member.organizationId, clinic.id), eq(member.userId, userId)));
+        const existingMembership = await tx
           .select()
-          .from(invitation)
-          .where(
-            and(
-              eq(invitation.email, pendingRecord.newOwnerEmail),
-              eq(invitation.role, 'owner'),
-              eq(invitation.status, 'pending')
-            )
-          );
-
-        if (remainingOwnerInvitations.length === 0) {
-          await this.db
-            .update(pendingAccountDeletion)
-            .set({ status: 'completed', updatedAt: new Date() })
-            .where(eq(pendingAccountDeletion.id, pendingRecord.id));
-
-          try {
-            await auth.api.deleteUser({ body: { callbackURL: '/' }, headers: {} });
-          } catch (error) {
-            console.error('Failed to delete previous owner account:', error);
-          }
+          .from(member)
+          .where(and(eq(member.organizationId, clinic.id), eq(member.userId, body.newOwnerId!)))
+          .limit(1);
+        if (existingMembership[0]) {
+          await tx.update(member).set({ role: 'owner' }).where(eq(member.id, existingMembership[0].id));
+        } else {
+          await tx.insert(member).values({
+            id: crypto.randomUUID(),
+            userId: body.newOwnerId!,
+            organizationId: clinic.id,
+            role: 'owner',
+          });
         }
       }
-    }
-
+    });
+    await auth.api.deleteUser({ body: { callbackURL: '/' }, headers: {} });
     return {
       success: true,
-      message: 'Ownership transferred successfully',
-      organizationId: inv.organizationId,
+      message: 'Ownership transferred and account deleted successfully',
+      clinicsDeleted: false,
+      ownershipTransferred: true,
     };
   }
 }

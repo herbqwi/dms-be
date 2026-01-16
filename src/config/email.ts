@@ -18,12 +18,35 @@ const getSESClient = () => {
   return sesClient;
 };
 
+export const isEmailConfigured = (): boolean => {
+  return !!(env.AWS_SES_ACCESS_KEY_ID && env.AWS_SES_SECRET_ACCESS_KEY && env.AWS_SES_FROM_EMAIL);
+};
+
+const extractInviteUrl = (html: string): string | null => {
+  const urlMatch = html.match(/href="([^"]*accept-invitation[^"]*)"/);
+  return urlMatch ? urlMatch[1] : null;
+};
+
 export const sendEmail = async (to: string, subject: string, html: string): Promise<void> => {
   const client = getSESClient();
 
   if (!client || !env.AWS_SES_FROM_EMAIL) {
-    logger.warn('AWS SES not configured, skipping email send');
-    return;
+    if (env.NODE_ENV === 'development') {
+      logger.warn('='.repeat(80));
+      logger.warn('[DEV MODE] AWS SES not configured - Email NOT sent!');
+      logger.warn(`To: ${to}`);
+      logger.warn(`Subject: ${subject}`);
+      const inviteUrl = extractInviteUrl(html);
+      if (inviteUrl) {
+        logger.warn(`Invitation URL: ${inviteUrl}`);
+      }
+      logger.warn('='.repeat(80));
+      logger.warn('To enable email sending, set AWS_SES_ACCESS_KEY_ID, AWS_SES_SECRET_ACCESS_KEY, and AWS_SES_FROM_EMAIL');
+      return;
+    }
+    const errorMessage = 'AWS SES not configured. Please set AWS_SES_ACCESS_KEY_ID, AWS_SES_SECRET_ACCESS_KEY, and AWS_SES_FROM_EMAIL environment variables.';
+    logger.error(errorMessage);
+    throw new Error(errorMessage);
   }
 
   try {

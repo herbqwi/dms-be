@@ -1,7 +1,7 @@
-import { and, count, desc, eq, ilike, or } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, or, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { patient } from '../../../db/schema';
+import { invoice, patient, treatmentPlan } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -62,7 +62,12 @@ export class PatientsService {
         throw new BadRequestException('Failed to create patient');
       }
 
-      return this.serializePatient(newPatient);
+      return {
+        ...this.serializePatient(newPatient),
+        totalPaid: 0,
+        totalUnpaid: 0,
+        lastTreatmentTitle: null,
+      };
     } catch (error) {
       return handlePatientDuplicateError(error);
     }
@@ -97,17 +102,38 @@ export class PatientsService {
 
     const whereClause = and(...conditions);
 
-    const [patients, totalResult] = await Promise.all([
-      this.db.query.patient.findMany({
-        where: whereClause,
-        limit,
-        offset,
-        orderBy: (patients, { desc }) => [desc(patients.createdAt)],
-      }),
+    const [patientsWithFinancials, totalResult] = await Promise.all([
+      this.db
+        .select({
+          patient: patient,
+          totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
+          totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as('total_invoiced'),
+          lastTreatmentTitle: sql<string | null>`(
+            SELECT ${treatmentPlan.title} FROM ${treatmentPlan}
+            WHERE ${treatmentPlan.patientId} = ${patient.id}
+            ORDER BY ${treatmentPlan.createdAt} DESC
+            LIMIT 1
+          )`.as('last_treatment_title'),
+        })
+        .from(patient)
+        .leftJoin(
+          invoice,
+          and(eq(invoice.patientId, patient.id), sql`${invoice.status} != 'cancelled'`)
+        )
+        .where(whereClause)
+        .groupBy(patient.id)
+        .orderBy(desc(patient.createdAt))
+        .limit(limit)
+        .offset(offset),
       this.db.select({ count: count() }).from(patient).where(whereClause),
     ]);
 
-    const serializedPatients = patients.map((p) => this.serializePatient(p));
+    const serializedPatients = patientsWithFinancials.map((row) => ({
+      ...this.serializePatient(row.patient),
+      totalPaid: Number(row.totalPaid),
+      totalUnpaid: Number(row.totalInvoiced) - Number(row.totalPaid),
+      lastTreatmentTitle: row.lastTreatmentTitle,
+    }));
     const total = totalResult[0]?.count ?? 0;
 
     return createPaginatedResponse(serializedPatients, total, page, limit);
@@ -164,15 +190,36 @@ export class PatientsService {
   ): Promise<PatientResponse> {
     await checkPatientAccess(this.db, patientId, activeOrganizationId);
 
-    const existingPatient = await this.db.query.patient.findFirst({
-      where: (patients, { eq }) => eq(patients.id, patientId),
-    });
+    const [result] = await this.db
+      .select({
+        patient: patient,
+        totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
+        totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as('total_invoiced'),
+        lastTreatmentTitle: sql<string | null>`(
+          SELECT ${treatmentPlan.title} FROM ${treatmentPlan}
+          WHERE ${treatmentPlan.patientId} = ${patient.id}
+          ORDER BY ${treatmentPlan.createdAt} DESC
+          LIMIT 1
+        )`.as('last_treatment_title'),
+      })
+      .from(patient)
+      .leftJoin(
+        invoice,
+        and(eq(invoice.patientId, patient.id), sql`${invoice.status} != 'cancelled'`)
+      )
+      .where(eq(patient.id, patientId))
+      .groupBy(patient.id);
 
-    if (!existingPatient) {
+    if (!result) {
       throw new NotFoundException('Patient not found');
     }
 
-    return this.serializePatient(existingPatient);
+    return {
+      ...this.serializePatient(result.patient),
+      totalPaid: Number(result.totalPaid),
+      totalUnpaid: Number(result.totalInvoiced) - Number(result.totalPaid),
+      lastTreatmentTitle: result.lastTreatmentTitle,
+    };
   }
 
   async updatePatient(
@@ -220,7 +267,28 @@ export class PatientsService {
         throw new BadRequestException('Failed to update patient');
       }
 
-      return this.serializePatient(updatedPatient);
+      const [[financialData], [treatmentData]] = await Promise.all([
+        this.db
+          .select({
+            totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
+            totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as('total_invoiced'),
+          })
+          .from(invoice)
+          .where(and(eq(invoice.patientId, patientId), sql`${invoice.status} != 'cancelled'`)),
+        this.db
+          .select({ title: treatmentPlan.title })
+          .from(treatmentPlan)
+          .where(eq(treatmentPlan.patientId, patientId))
+          .orderBy(desc(treatmentPlan.createdAt))
+          .limit(1),
+      ]);
+
+      return {
+        ...this.serializePatient(updatedPatient),
+        totalPaid: Number(financialData?.totalPaid ?? 0),
+        totalUnpaid: Number(financialData?.totalInvoiced ?? 0) - Number(financialData?.totalPaid ?? 0),
+        lastTreatmentTitle: treatmentData?.title ?? null,
+      };
     } catch (error) {
       return handlePatientDuplicateError(error);
     }

@@ -5,15 +5,12 @@ import { createTestDb, type TestDatabase } from '../helpers/test-db';
 import {
   createFullTestContext,
   createTestAppointment,
-  createTestDentist,
   createTestInvoice,
   createTestPatient,
   createTestPayment,
   createTestTreatmentPlan,
-  createTestUser,
 } from '../helpers/test-factories';
 import { createTestApp, testRoute } from '../helpers/test-utils';
-import { member } from '../../src/db/schema';
 
 describe('Dashboard API', () => {
   let db: TestDatabase;
@@ -290,159 +287,6 @@ describe('Dashboard API', () => {
       const response = await testRoute(app, 'GET', '/dashboard/sales-stats');
 
       expect(response.status).toBe(400);
-    });
-
-    test('should return clinic-wide stats for owner and receptionist', async () => {
-      const localContext = await createFullTestContext(db, {
-        plan: 'professional',
-        withDentist: true,
-      });
-      const localOrganizationId = localContext.organization.id;
-      const ownerUserId = localContext.user.id;
-      const ownerDentistId = localContext.dentist!.id;
-
-      const dentistUser = await createTestUser(db);
-      await db.insert(member).values({
-        id: `member-${dentistUser.id}`,
-        userId: dentistUser.id,
-        organizationId: localOrganizationId,
-        role: 'dentist',
-      });
-      const dentistRecord = await createTestDentist(
-        db,
-        localOrganizationId,
-        dentistUser.id
-      );
-
-      const receptionistUser = await createTestUser(db);
-      await db.insert(member).values({
-        id: `member-${receptionistUser.id}`,
-        userId: receptionistUser.id,
-        organizationId: localOrganizationId,
-        role: 'receptionist',
-      });
-
-      const patient = await createTestPatient(db, localOrganizationId);
-
-      const ownerPlan = await createTestTreatmentPlan(
-        db,
-        localOrganizationId,
-        patient.id,
-        ownerDentistId
-      );
-      const ownerInvoice = await createTestInvoice(db, localOrganizationId, patient.id, {
-        treatmentPlanId: ownerPlan.id,
-        totalAmount: 4000,
-      });
-      await createTestPayment(db, ownerInvoice.id, {
-        amount: 4000,
-        organizationId: localOrganizationId,
-      });
-
-      const dentistPlan = await createTestTreatmentPlan(
-        db,
-        localOrganizationId,
-        patient.id,
-        dentistRecord.id
-      );
-      const dentistInvoice = await createTestInvoice(db, localOrganizationId, patient.id, {
-        treatmentPlanId: dentistPlan.id,
-        totalAmount: 6000,
-      });
-      await createTestPayment(db, dentistInvoice.id, {
-        amount: 6000,
-        organizationId: localOrganizationId,
-      });
-
-      const ownerApp = createTestApp(db, {
-        userId: ownerUserId,
-        organizationId: localOrganizationId,
-      });
-      const ownerResponse = await testRoute(ownerApp, 'GET', '/dashboard/sales-stats');
-      expect(ownerResponse.status).toBe(200);
-      const ownerBody = ownerResponse.body as { totalSales: number };
-      expect(ownerBody.totalSales).toBeGreaterThanOrEqual(10000);
-
-      const receptionistApp = createTestApp(db, {
-        userId: receptionistUser.id,
-        organizationId: localOrganizationId,
-      });
-      const receptionistResponse = await testRoute(
-        receptionistApp,
-        'GET',
-        '/dashboard/sales-stats'
-      );
-      expect(receptionistResponse.status).toBe(200);
-      const receptionistBody = receptionistResponse.body as { totalSales: number };
-      expect(receptionistBody.totalSales).toBeGreaterThanOrEqual(10000);
-
-      await localContext.cleanup();
-    });
-
-    test('should return dentist-only stats for dentist role', async () => {
-      const localContext = await createFullTestContext(db, {
-        plan: 'professional',
-        withDentist: true,
-      });
-      const localOrganizationId = localContext.organization.id;
-      const ownerDentistId = localContext.dentist!.id;
-
-      const dentistUser = await createTestUser(db);
-      await db.insert(member).values({
-        id: `member-${dentistUser.id}`,
-        userId: dentistUser.id,
-        organizationId: localOrganizationId,
-        role: 'dentist',
-      });
-      const dentistRecord = await createTestDentist(
-        db,
-        localOrganizationId,
-        dentistUser.id
-      );
-
-      const patient = await createTestPatient(db, localOrganizationId);
-
-      const ownerPlan = await createTestTreatmentPlan(
-        db,
-        localOrganizationId,
-        patient.id,
-        ownerDentistId
-      );
-      const ownerInvoice = await createTestInvoice(db, localOrganizationId, patient.id, {
-        treatmentPlanId: ownerPlan.id,
-        totalAmount: 4000,
-      });
-      await createTestPayment(db, ownerInvoice.id, {
-        amount: 4000,
-        organizationId: localOrganizationId,
-      });
-
-      const dentistPlan = await createTestTreatmentPlan(
-        db,
-        localOrganizationId,
-        patient.id,
-        dentistRecord.id
-      );
-      const dentistInvoice = await createTestInvoice(db, localOrganizationId, patient.id, {
-        treatmentPlanId: dentistPlan.id,
-        totalAmount: 6000,
-      });
-      await createTestPayment(db, dentistInvoice.id, {
-        amount: 6000,
-        organizationId: localOrganizationId,
-      });
-
-      const dentistApp = createTestApp(db, {
-        userId: dentistUser.id,
-        organizationId: localOrganizationId,
-      });
-      const dentistResponse = await testRoute(dentistApp, 'GET', '/dashboard/sales-stats');
-      expect(dentistResponse.status).toBe(200);
-      const dentistBody = dentistResponse.body as { totalSales: number };
-      expect(dentistBody.totalSales).toBeGreaterThanOrEqual(6000);
-      expect(dentistBody.totalSales).toBeLessThan(10000);
-
-      await localContext.cleanup();
     });
   });
 

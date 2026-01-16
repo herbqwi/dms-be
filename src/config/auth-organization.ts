@@ -2,8 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { organization } from 'better-auth/plugins';
 
 import { db } from '../db';
-import { dentist, subscription } from '../db/schema';
-import { hasUserEverHadTrial } from './auth-helpers';
+import { dentist, invitation, subscription } from '../db/schema';
 import { isStripeEnabled, stripeClient } from './auth-stripe';
 import { ORGANIZATION, SUBSCRIPTION } from './constants';
 import { sendEmail } from './email';
@@ -19,6 +18,7 @@ export function createOrganizationPlugin() {
     membershipLimit: ORGANIZATION.MAX_MEMBERS,
     invitationExpiresIn: ORGANIZATION.INVITATION_EXPIRES_IN,
     requireEmailVerificationOnInvitation: true,
+    cancelPendingInvitationsOnReInvite: true,
     async sendInvitationEmail(data) {
       const primaryOrigin = env.CORS_ORIGIN?.split(',')[0]?.trim() || 'http://localhost:3000';
       const inviteUrl = new URL(`/accept-invitation/${data.id}`, primaryOrigin).toString();
@@ -35,6 +35,25 @@ export function createOrganizationPlugin() {
       );
     },
     organizationHooks: {
+      beforeCreateOrganization: async ({ organization: orgInput }) => {
+        const baseSlug =
+          orgInput.slug ||
+          orgInput.name
+            .toLowerCase()
+            .trim()
+            .replace(/[\s_]+/g, '-')
+            .replace(/[^\w-]/g, '')
+            .replace(/-+/g, '-')
+            .replace(/^-|-$/g, '');
+        const uniqueSuffix = crypto.randomUUID().slice(0, 8);
+        const uniqueSlug = `${baseSlug}-${uniqueSuffix}`;
+        return {
+          data: {
+            ...orgInput,
+            slug: uniqueSlug,
+          },
+        };
+      },
       afterCreateOrganization: async ({ organization: org, user }) => {
         try {
           await db.insert(dentist).values({
@@ -67,18 +86,6 @@ export function createOrganizationPlugin() {
         }
 
         try {
-          const userHadTrial = await hasUserEverHadTrial(user.id);
-
-          if (userHadTrial) {
-            logger.info({
-              event: 'organization_created_trial_skipped',
-              organizationId: org.id,
-              userId: user.id,
-              reason: 'User has already used a trial',
-            });
-            return;
-          }
-
           const now = new Date();
           const trialEnd = new Date(
             now.getTime() + SUBSCRIPTION.DEFAULT_TRIAL_DAYS * 24 * 60 * 60 * 1000
@@ -132,6 +139,38 @@ export function createOrganizationPlugin() {
             event: 'dentist_creation_from_invitation_failed',
             organizationId: org.id,
             userId: user.id,
+            error: error instanceof Error ? error.message : 'Unknown error',
+          });
+        }
+      },
+      afterAddMember: async ({ member: newMember, user, organization: org }) => {
+        try {
+          const result = await db
+            .update(invitation)
+            .set({ status: 'canceled' })
+            .where(
+              and(
+                eq(invitation.email, user.email.toLowerCase()),
+                eq(invitation.organizationId, org.id),
+                eq(invitation.status, 'pending')
+              )
+            );
+
+          if (result.rowCount && result.rowCount > 0) {
+            logger.info({
+              event: 'pending_invitations_cancelled_on_member_add',
+              organizationId: org.id,
+              userId: user.id,
+              email: user.email,
+              cancelledCount: result.rowCount,
+            });
+          }
+        } catch (error) {
+          logger.error({
+            event: 'pending_invitations_cancellation_failed',
+            organizationId: org.id,
+            userId: user.id,
+            email: user.email,
             error: error instanceof Error ? error.message : 'Unknown error',
           });
         }

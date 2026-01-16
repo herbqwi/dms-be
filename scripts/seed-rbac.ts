@@ -73,8 +73,8 @@ const generatePermissionDefinitions = (): PermissionDefinition[] => {
 const roleDescriptions: Record<string, string> = {
   [SYSTEM_ROLES.OWNER]: 'Organization owner with full access to all features',
   [SYSTEM_ROLES.ADMIN]: 'Administrator with access to most features except billing',
-  [SYSTEM_ROLES.DENTIST]: 'Dental practitioner with clinical access to treatment plans',
-  [SYSTEM_ROLES.RECEPTIONIST]: 'Front desk staff with full system access',
+  [SYSTEM_ROLES.DENTIST]: 'Dental practitioner with clinical access',
+  [SYSTEM_ROLES.RECEPTIONIST]: 'Front desk staff with appointment and patient access',
 };
 
 async function seedPermissions() {

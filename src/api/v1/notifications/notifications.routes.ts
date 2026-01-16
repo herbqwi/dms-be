@@ -1,8 +1,7 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 
-import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
-import { requireParam, withOrganizationAndPermission } from '../../../lib/route-helpers';
+import { getOrganizationId, requireParam } from '../../../lib/route-helpers';
 import { sseManager } from '../../../lib/sse-manager';
 import { requireAuth } from '../../../middlewares/auth';
 import type { AppVariables } from '../../../types/hono';
@@ -21,7 +20,7 @@ export const notificationsRoutes = (db: Database) => {
   app.use('*', requireAuth);
 
   app.openapi(getNotificationsRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.NOTIFICATIONS_READ);
+    const organizationId = getOrganizationId(c);
     const userId = c.get('user')?.id ?? null;
     const { page, limit } = c.req.valid('query');
 
@@ -36,7 +35,7 @@ export const notificationsRoutes = (db: Database) => {
   });
 
   app.openapi(getUnreadCountRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.NOTIFICATIONS_READ);
+    const organizationId = getOrganizationId(c);
     const userId = c.get('user')?.id ?? null;
 
     const count = await notificationsService.getUnreadCount(userId, organizationId);
@@ -45,7 +44,7 @@ export const notificationsRoutes = (db: Database) => {
   });
 
   app.openapi(markAsReadRoute, async (c) => {
-    withOrganizationAndPermission(c, PERMISSIONS.NOTIFICATIONS_UPDATE);
+    getOrganizationId(c);
     const userId = c.get('user')?.id ?? null;
     const params = c.req.valid('param');
     const notificationId = requireParam(params, 'notificationId');
@@ -56,7 +55,7 @@ export const notificationsRoutes = (db: Database) => {
   });
 
   app.openapi(markAllAsReadRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.NOTIFICATIONS_UPDATE);
+    const organizationId = getOrganizationId(c);
     const userId = c.get('user')?.id ?? null;
 
     await notificationsService.markAllAsRead(userId, organizationId);

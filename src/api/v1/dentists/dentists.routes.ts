@@ -1,5 +1,6 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 
+import { auth } from '../../../config/auth';
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
 import {
@@ -16,6 +17,8 @@ import {
   getDentistScheduleRoute,
   getDentistsRoute,
   getDentistsSummaryRoute,
+  getEligibleMembersRoute,
+  promoteMemberRoute,
   updateDentistRoute,
 } from './dentists.openapi';
 import { DentistsService } from './dentists.service';
@@ -52,6 +55,29 @@ export const dentistsRoutes = (db: Database) => {
     const dentists = await dentistsService.getDentistsSummary(organizationId, page, limit, query);
 
     return c.json(dentists, 200);
+  });
+
+  app.openapi(getEligibleMembersRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.DENTISTS_READ);
+
+    const members = await dentistsService.getEligibleMembers(organizationId);
+
+    return c.json(members, 200);
+  });
+
+  app.openapi(promoteMemberRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.DENTISTS_CREATE);
+    const subscriptionCache = getSubscriptionCache(c);
+    const { memberId } = c.req.valid('json');
+
+    const dentist = await dentistsService.promoteMemberToDentist(
+      organizationId,
+      memberId,
+      auth,
+      subscriptionCache
+    );
+
+    return c.json(dentist, 201);
   });
 
   app.openapi(getDentistRoute, async (c) => {

@@ -6,6 +6,7 @@ import {
   sanitizedString,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
+import { invoiceStatusSchema } from '../invoices/invoices.schema';
 
 const PROCEDURE = {
   NAME_MIN_LENGTH: 2,
@@ -22,11 +23,17 @@ export const treatmentPlanStatusSchema = z.enum([
   'cancelled',
 ]);
 export const procedureStatusSchema = z.enum(['pending', 'in_progress', 'completed', 'cancelled']);
+const procedureToothDataSchema = z.object({
+  toothNumber: z.number(),
+  status: z.enum(['healthy', 'warning', 'danger']),
+  comment: sanitizedString(undefined, PROCEDURE.NOTES_MAX_LENGTH).optional().nullable(),
+});
 
 export const createProcedureSchema = z.object({
   name: sanitizedString(PROCEDURE.NAME_MIN_LENGTH, PROCEDURE.NAME_MAX_LENGTH),
   description: sanitizedString(undefined, PROCEDURE.DESCRIPTION_MAX_LENGTH).optional().nullable(),
   toothNumber: sanitizedString(undefined, PROCEDURE.TOOTH_NUMBER_MAX_LENGTH).optional().nullable(),
+  teethData: z.record(z.string(), procedureToothDataSchema).optional().nullable(),
   dentistId: z.uuid().optional().nullable(),
   status: procedureStatusSchema.optional(),
   stepOrder: z.number().int().min(1).optional(),
@@ -77,6 +84,7 @@ export const procedureResponseSchema = z.object({
   name: z.string(),
   description: z.string().nullish(),
   toothNumber: z.string().nullish(),
+  teethData: z.record(z.string(), procedureToothDataSchema).nullish(),
   status: procedureStatusSchema,
   stepOrder: z.number().int(),
   cost: z.number().int(),
@@ -114,6 +122,13 @@ export const treatmentPlanResponseSchema = z.object({
       }),
     })
     .optional(),
+  invoice: z
+    .object({
+      id: z.uuid(),
+      invoiceNumber: z.string(),
+      status: invoiceStatusSchema,
+    })
+    .nullish(),
   ...timestampsSchema,
 });
 

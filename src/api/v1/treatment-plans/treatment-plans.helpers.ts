@@ -44,7 +44,7 @@ export const fetchTreatmentPlanWithRelations = async (
   db: Database,
   treatmentPlanId: string
 ): Promise<TreatmentPlanResponse> => {
-  const [planData, procedures] = await Promise.all([
+  const [planData, procedures, linkedInvoice] = await Promise.all([
     db
       .select({
         treatmentPlan: treatmentPlan,
@@ -82,6 +82,11 @@ export const fetchTreatmentPlanWithRelations = async (
       where: (procs, { eq }) => eq(procs.treatmentPlanId, treatmentPlanId),
       orderBy: (procs, { asc }) => [asc(procs.stepOrder)],
     }),
+    db.query.invoice.findFirst({
+      where: (inv, { eq }) => eq(inv.treatmentPlanId, treatmentPlanId),
+      columns: { id: true, invoiceNumber: true, status: true },
+      orderBy: (inv, { desc }) => [desc(inv.createdAt)],
+    }),
   ]);
 
   const row = planData[0];
@@ -98,6 +103,7 @@ export const fetchTreatmentPlanWithRelations = async (
       user: row.user,
     },
     procedures,
+    invoice: linkedInvoice ?? null,
   };
 };
 
