@@ -19,7 +19,7 @@ const genderSchema = z.enum(['male', 'female', 'other']).optional().nullable();
 export const createPatientSchema = z.object({
   customId: sanitizedString(undefined, PATIENT.CUSTOM_ID_MAX_LENGTH).optional().nullable(),
   firstName: sanitizedString(PATIENT.NAME_MIN_LENGTH, PATIENT.NAME_MAX_LENGTH),
-  lastName: sanitizedString(PATIENT.NAME_MIN_LENGTH, PATIENT.NAME_MAX_LENGTH),
+  lastName: sanitizedString(undefined, PATIENT.NAME_MAX_LENGTH),
   dateOfBirth: z.coerce.date().optional().nullable(),
   gender: genderSchema,
   email: z.email().max(PATIENT.EMAIL_MAX_LENGTH).optional().nullable(),

@@ -1,6 +1,5 @@
 import { and, eq, inArray, ne } from 'drizzle-orm';
 
-import { auth } from '../../../config/auth';
 import type { Database } from '../../../db';
 import { member, organization, user } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
@@ -69,6 +68,10 @@ export class AccountDeletionService {
     };
   }
 
+  private async deleteUser(userId: string): Promise<void> {
+    await this.db.delete(user).where(eq(user.id, userId));
+  }
+
   async initiateAccountDeletion(
     userId: string,
     userEmail: string,
@@ -79,7 +82,7 @@ export class AccountDeletionService {
     }
     const ownedClinics = await this.getOwnedClinics(userId);
     if (!ownedClinics.isOwner) {
-      await auth.api.deleteUser({ body: { callbackURL: '/' }, headers: {} });
+      await this.deleteUser(userId);
       return {
         success: true,
         message: 'Account deleted successfully',
@@ -92,8 +95,8 @@ export class AccountDeletionService {
         for (const clinic of ownedClinics.clinics) {
           await tx.delete(organization).where(eq(organization.id, clinic.id));
         }
+        await tx.delete(user).where(eq(user.id, userId));
       });
-      await auth.api.deleteUser({ body: { callbackURL: '/' }, headers: {} });
       return {
         success: true,
         message: 'Account and all owned clinics deleted successfully',
@@ -110,10 +113,6 @@ export class AccountDeletionService {
     }
     await this.db.transaction(async (tx) => {
       for (const clinic of ownedClinics.clinics) {
-        await tx
-          .update(member)
-          .set({ role: 'admin' })
-          .where(and(eq(member.organizationId, clinic.id), eq(member.userId, userId)));
         const existingMembership = await tx
           .select()
           .from(member)
@@ -130,8 +129,8 @@ export class AccountDeletionService {
           });
         }
       }
+      await tx.delete(user).where(eq(user.id, userId));
     });
-    await auth.api.deleteUser({ body: { callbackURL: '/' }, headers: {} });
     return {
       success: true,
       message: 'Ownership transferred and account deleted successfully',
