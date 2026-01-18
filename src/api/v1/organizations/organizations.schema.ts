@@ -12,3 +12,37 @@ export const organizationWithOwnerSchema = z.object({
 export const organizationListResponseSchema = z.array(organizationWithOwnerSchema);
 
 export type OrganizationWithOwner = z.infer<typeof organizationWithOwnerSchema>;
+
+export const staffMemberUserSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  image: z.string().nullable(),
+});
+
+export const staffMemberSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  role: z.string(),
+  createdAt: z.string(),
+  user: staffMemberUserSchema,
+});
+
+export const staffInvitationSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  role: z.string(),
+  status: z.string(),
+  expiresAt: z.string(),
+  organizationId: z.string(),
+  inviterId: z.string(),
+});
+
+export const staffResponseSchema = z.object({
+  members: z.array(staffMemberSchema),
+  invitations: z.array(staffInvitationSchema),
+});
+
+export type StaffMember = z.infer<typeof staffMemberSchema>;
+export type StaffInvitation = z.infer<typeof staffInvitationSchema>;
+export type StaffResponse = z.infer<typeof staffResponseSchema>;

@@ -1,10 +1,10 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 
 import type { Database } from '../../../db';
-import { UnauthorizedException } from '../../../lib/exceptions';
+import { BadRequestException, UnauthorizedException } from '../../../lib/exceptions';
 import { requireAuth } from '../../../middlewares/auth';
 import type { AppVariables } from '../../../types/hono';
-import { getOrganizationsRoute } from './organizations.openapi';
+import { getOrganizationsRoute, getOrganizationStaffRoute } from './organizations.openapi';
 import { OrganizationsService } from './organizations.service';
 
 export const organizationsRoutes = (db: Database) => {
@@ -22,6 +22,17 @@ export const organizationsRoutes = (db: Database) => {
     const organizations = await organizationsService.getUserOrganizationsWithOwner(userId);
 
     return c.json(organizations, 200);
+  });
+
+  app.openapi(getOrganizationStaffRoute, async (c) => {
+    const organizationId = c.get('activeOrganizationId');
+    if (!organizationId) {
+      throw new BadRequestException('No active organization');
+    }
+
+    const staff = await organizationsService.getOrganizationStaff(organizationId);
+
+    return c.json(staff, 200);
   });
 
   return app;

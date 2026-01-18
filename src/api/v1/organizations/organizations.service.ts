@@ -1,8 +1,8 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { member, organization, user } from '../../../db/schema';
-import type { OrganizationWithOwner } from './organizations.schema';
+import { invitation, member, organization, user } from '../../../db/schema';
+import type { OrganizationWithOwner, StaffResponse } from './organizations.schema';
 
 export class OrganizationsService {
   constructor(private db: Database) {}
@@ -40,5 +40,64 @@ export class OrganizationsService {
       ownerName: row.ownerName,
       createdAt: row.createdAt.toISOString(),
     }));
+  }
+
+  async getOrganizationStaff(organizationId: string): Promise<StaffResponse> {
+    const [membersData, invitationsData] = await Promise.all([
+      this.db
+        .select({
+          id: member.id,
+          userId: member.userId,
+          role: member.role,
+          createdAt: member.createdAt,
+          user: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            image: user.image,
+          },
+        })
+        .from(member)
+        .innerJoin(user, eq(user.id, member.userId))
+        .where(eq(member.organizationId, organizationId)),
+      this.db
+        .select({
+          id: invitation.id,
+          email: invitation.email,
+          role: invitation.role,
+          status: invitation.status,
+          expiresAt: invitation.expiresAt,
+          organizationId: invitation.organizationId,
+          inviterId: invitation.inviterId,
+        })
+        .from(invitation)
+        .where(
+          and(eq(invitation.organizationId, organizationId), eq(invitation.status, 'pending'))
+        ),
+    ]);
+
+    return {
+      members: membersData.map((m) => ({
+        id: m.id,
+        userId: m.userId,
+        role: m.role,
+        createdAt: m.createdAt.toISOString(),
+        user: {
+          id: m.user.id,
+          name: m.user.name,
+          email: m.user.email,
+          image: m.user.image,
+        },
+      })),
+      invitations: invitationsData.map((i) => ({
+        id: i.id,
+        email: i.email,
+        role: i.role,
+        status: i.status,
+        expiresAt: i.expiresAt.toISOString(),
+        organizationId: i.organizationId,
+        inviterId: i.inviterId,
+      })),
+    };
   }
 }

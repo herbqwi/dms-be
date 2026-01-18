@@ -33,7 +33,7 @@ export const auth = betterAuth({
         url,
         user.image || undefined
       );
-      await sendEmail(user.email, 'Verify Your Email - Naab App', emailTemplate);
+      await sendEmail(user.email, 'Verify Your Email - Naab', emailTemplate);
     },
   },
   socialProviders: {
@@ -69,9 +69,9 @@ export const auth = betterAuth({
         );
 
         const subjectMap = {
-          'sign-in': 'Sign In Verification Code - Naab App',
-          'email-verification': 'Verify Your Email - Naab App',
-          'forget-password': 'Reset Your Password - Naab App',
+          'sign-in': 'Sign In Verification Code - Naab',
+          'email-verification': 'Verify Your Email - Naab',
+          'forget-password': 'Reset Your Password - Naab',
         };
 
         await sendEmail(email, subjectMap[type], emailTemplate);

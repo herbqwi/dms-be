@@ -10,9 +10,9 @@ export const generateCombinedOpenAPISchema = async (v1Router: OpenAPIHono) => {
   const dmsSchema = v1Router.getOpenAPIDocument({
     openapi: '3.0.0',
     info: {
-      title: 'Naab App API',
+      title: 'Naab API',
       version: '1.0.0',
-      description: 'Naab App - Dental Management System API',
+      description: 'Naab - Dental Management System API',
     },
     servers: [
       {
@@ -25,10 +25,10 @@ export const generateCombinedOpenAPISchema = async (v1Router: OpenAPIHono) => {
   const combinedSchema = {
     openapi: '3.0.0',
     info: {
-      title: 'Naab App Complete API',
+      title: 'Naab Complete API',
       version: '1.0.0',
       description:
-        'Complete API documentation for Naab App including authentication and business endpoints',
+        'Complete API documentation for Naab including authentication and business endpoints',
     },
     servers: [
       {

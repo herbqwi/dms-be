@@ -2,7 +2,7 @@
   "name": "naab-app",
   "version": "1.0.0",
   "type": "module",
-  "description": "Naab App - Modern dental clinic management platform",
+  "description": "Naab - Modern dental clinic management platform",
   "author": "Your Name",
   "license": "MIT",
   "private": true,

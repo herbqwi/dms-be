@@ -2,9 +2,9 @@ import { and, eq } from 'drizzle-orm';
 import { organization } from 'better-auth/plugins';
 
 import { db } from '../db';
-import { dentist, invitation, subscription } from '../db/schema';
+import { branch, dentist, invitation, subscription } from '../db/schema';
 import { isStripeEnabled, stripeClient } from './auth-stripe';
-import { ORGANIZATION, SUBSCRIPTION } from './constants';
+import { BRANCH, ORGANIZATION, SUBSCRIPTION } from './constants';
 import { sendEmail } from './email';
 import { getOrganizationInviteTemplate } from './email-templates';
 import { env } from './env';
@@ -30,7 +30,7 @@ export function createOrganizationPlugin() {
       );
       await sendEmail(
         data.email,
-        `You've been invited to join ${data.organization.name} - Naab App`,
+        `You've been invited to join ${data.organization.name} - Naab`,
         emailTemplate
       );
     },
@@ -74,7 +74,25 @@ export function createOrganizationPlugin() {
             error: error instanceof Error ? error.message : 'Unknown error',
           });
         }
-
+        try {
+          await db.insert(branch).values({
+            name: BRANCH.DEFAULT_NAME,
+            code: BRANCH.DEFAULT_CODE,
+            isMain: true,
+            isActive: true,
+            organizationId: org.id,
+          });
+          logger.info({
+            event: 'default_branch_created',
+            organizationId: org.id,
+          });
+        } catch (error) {
+          logger.error({
+            event: 'default_branch_creation_failed',
+            organizationId: org.id,
+            error: error instanceof Error ? error.message : 'Unknown error',
+          });
+        }
         if (!isStripeEnabled || !stripeClient) {
           logger.info({
             event: 'organization_created_no_stripe',

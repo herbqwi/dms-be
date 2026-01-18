@@ -1,7 +1,11 @@
 import { createRoute } from '@hono/zod-openapi';
 
-import { badRequestErrorSchema, unauthorizedErrorSchema } from '../../../lib/error-schema';
-import { organizationListResponseSchema } from './organizations.schema';
+import {
+  badRequestErrorSchema,
+  forbiddenErrorSchema,
+  unauthorizedErrorSchema,
+} from '../../../lib/error-schema';
+import { organizationListResponseSchema, staffResponseSchema } from './organizations.schema';
 
 const tags = ['Organizations'];
 
@@ -28,6 +32,37 @@ export const getOrganizationsRoute = createRoute({
     401: {
       description: 'Unauthorized',
       content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getOrganizationStaffRoute = createRoute({
+  method: 'get',
+  path: '/staff',
+  tags,
+  summary: 'Get organization staff (members and invitations)',
+  description: 'Retrieves all members and pending invitations for the active organization',
+  responses: {
+    200: {
+      description: 'Staff data including members and pending invitations',
+      content: {
+        'application/json': {
+          schema: staffResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'Bad request (no active organization)',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    403: {
+      description: 'Forbidden',
+      content: { 'application/json': { schema: forbiddenErrorSchema } },
     },
   },
   security: [{ cookieAuth: [] }],

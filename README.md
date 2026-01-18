@@ -1,4 +1,4 @@
-# Naab App - Dental Management System
+# Naab - Dental Management System
 
 ## Getting Started
 
@@ -53,11 +53,13 @@ For local development, you must forward Stripe webhooks to your local server usi
 1. Install the [Stripe CLI](https://stripe.com/docs/stripe-cli)
 
 2. Login to Stripe:
+
    ```bash
    stripe login
    ```
 
 3. Start webhook forwarding:
+
    ```bash
    stripe listen --forward-to localhost:3000/api/auth/stripe/webhook
    ```
@@ -73,6 +75,7 @@ For local development, you must forward Stripe webhooks to your local server usi
 2. Click "Add endpoint"
 
 3. Enter your webhook URL:
+
    ```
    https://your-production-domain.com/api/auth/stripe/webhook
    ```

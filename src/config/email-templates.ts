@@ -29,7 +29,7 @@ const baseLayout = (content: string): string => `
             ${content}
           </table>
           <p style="margin: 24px 0 0; font-size: 12px; color: ${COLORS.textTertiary};">
-            © ${new Date().getFullYear()} Naab App
+            © ${new Date().getFullYear()} Naab
           </p>
         </td>
       </tr>
@@ -179,7 +179,7 @@ export const getOrganizationInviteTemplate = (
           You're invited
         </h1>
         <p style="margin: 0 0 24px; font-size: 14px; color: ${COLORS.textSecondary}; line-height: 1.6; text-align: center;">
-          <strong>${inviterName}</strong> invited you to join <strong>${organizationName}</strong> on Naab App.
+          <strong>${inviterName}</strong> invited you to join <strong>${organizationName}</strong> on Naab.
         </p>
       </td>
     </tr>
