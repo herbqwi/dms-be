@@ -71,10 +71,6 @@ export const notificationsRoutes = (db: Database) => {
       return c.json({ error: 'Unauthorized' }, 401);
     }
 
-    const encoder = new TextEncoder();
-    const formatSSE = (event: string, data: unknown) =>
-      `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-
     const stream = new ReadableStream({
       start(controller) {
         sseManager.addClient(userId, organizationId, controller);
@@ -83,12 +79,12 @@ export const notificationsRoutes = (db: Database) => {
           sseManager.sendKeepalive(controller);
         }, sseManager.getKeepaliveInterval());
 
-        const connectedMessage = formatSSE('connected', {
+        const connected = sseManager['formatSSEMessage']('connected', {
           userId,
           organizationId,
           timestamp: Date.now(),
         });
-        controller.enqueue(encoder.encode(connectedMessage));
+        controller.enqueue(new TextEncoder().encode(connected));
 
         c.req.raw.signal.addEventListener('abort', () => {
           clearInterval(keepaliveInterval);
@@ -105,9 +101,8 @@ export const notificationsRoutes = (db: Database) => {
     return new Response(stream, {
       headers: {
         'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache, no-transform',
+        'Cache-Control': 'no-cache',
         Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no',
       },
     });
   });

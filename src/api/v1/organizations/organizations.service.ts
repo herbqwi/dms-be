@@ -3,8 +3,6 @@ import { and, eq } from 'drizzle-orm';
 import type { Database } from '../../../db';
 import { invitation, member, organization, user } from '../../../db/schema';
 import type { OrganizationWithOwner, StaffResponse } from './organizations.schema';
-import { DentistsService } from '../dentists/dentists.service';
-import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 
 export class OrganizationsService {
   constructor(private db: Database) {}
@@ -101,28 +99,5 @@ export class OrganizationsService {
         inviterId: i.inviterId,
       })),
     };
-  }
-
-  async removeStaffMember(organizationId: string, memberId: string): Promise<void> {
-    const memberRecord = await this.db.query.member.findFirst({
-      where: (members, { and, eq }) => and(eq(members.id, memberId), eq(members.organizationId, organizationId)),
-      columns: { id: true, userId: true, role: true },
-    });
-    if (!memberRecord) {
-      throw new NotFoundException('Member not found');
-    }
-    if (memberRecord.role === 'owner') {
-      throw new BadRequestException('Clinic owners cannot be deleted');
-    }
-    const dentistRecord = await this.db.query.dentist.findFirst({
-      where: (d, { and, eq }) =>
-        and(eq(d.userId, memberRecord.userId), eq(d.organizationId, organizationId)),
-      columns: { id: true, deletedAt: true },
-    });
-    if (dentistRecord && !dentistRecord.deletedAt) {
-      const dentistsService = new DentistsService(this.db);
-      await dentistsService.deleteDentist(organizationId, dentistRecord.id);
-    }
-    await this.db.delete(member).where(eq(member.id, memberId));
   }
 }

@@ -1,13 +1,17 @@
 import { betterAuth } from 'better-auth';
+import { createAuthMiddleware } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { emailOTP, openAPI, twoFactor } from 'better-auth/plugins';
+import { eq } from 'drizzle-orm';
 
 import { db } from '../db';
+import { user } from '../db/schema/auth.schema';
 import { createOrganizationPlugin } from './auth-organization';
 import { createStripePlugin, stripeClient } from './auth-stripe';
 import { sendEmail } from './email';
 import { get2FAOtpEmailTemplate, getOtpVerificationEmailTemplate, getVerificationEmailTemplate } from './email-templates';
 import { env } from './env';
+import { logger } from './logger';
 
 export { stripeClient };
 
@@ -54,6 +58,40 @@ export const auth = betterAuth({
       sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
       secure: env.NODE_ENV === 'production',
     },
+  },
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== '/sign-up/email') {
+        return;
+      }
+      const email = (ctx.body as { email?: string })?.email;
+      if (!email) {
+        return;
+      }
+      try {
+        const existingUsers = await db
+          .select()
+          .from(user)
+          .where(eq(user.email, email))
+          .limit(1);
+        if (existingUsers.length === 0) {
+          return;
+        }
+        const existingUser = existingUsers[0];
+        if (existingUser.emailVerified) {
+          return;
+        }
+        await db.delete(user).where(eq(user.id, existingUser.id));
+        logger.info('Deleted unverified user to allow email reclaim', {
+          email: existingUser.email,
+        });
+      } catch (error) {
+        logger.error('Error checking/deleting unverified user during sign-up', {
+          email,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }),
   },
   plugins: [
     openAPI(),

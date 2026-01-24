@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { eq } from 'drizzle-orm';
 import type { Sql } from 'postgres';
 
+import { invoice as invoiceTable } from '../../src/db/schema';
 import { createTestDb, type TestDatabase } from '../helpers/test-db';
 import {
   createFullTestContext,
@@ -209,9 +211,9 @@ describe('Dashboard API', () => {
       });
 
       await db
-        .update(require('../../src/db/schema').invoice)
+        .update(invoiceTable)
         .set({ paidAmount: 5500, status: 'paid' })
-        .where(require('drizzle-orm').eq(require('../../src/db/schema').invoice.id, invoice.id));
+        .where(eq(invoiceTable.id, invoice.id));
 
       const app = createTestApp(db, { userId, organizationId });
 
@@ -254,9 +256,9 @@ describe('Dashboard API', () => {
       });
 
       await db
-        .update(require('../../src/db/schema').invoice)
+        .update(invoiceTable)
         .set({ paidAmount: 5000, status: 'partial' })
-        .where(require('drizzle-orm').eq(require('../../src/db/schema').invoice.id, invoice.id));
+        .where(eq(invoiceTable.id, invoice.id));
 
       const app = createTestApp(db, { userId, organizationId });
 
@@ -350,9 +352,9 @@ describe('Dashboard API', () => {
       });
 
       await db
-        .update(require('../../src/db/schema').invoice)
+        .update(invoiceTable)
         .set({ paidAmount: 7500, status: 'paid' })
-        .where(require('drizzle-orm').eq(require('../../src/db/schema').invoice.id, invoice.id));
+        .where(eq(invoiceTable.id, invoice.id));
 
       const app = createTestApp(db, { userId, organizationId });
 

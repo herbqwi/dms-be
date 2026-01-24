@@ -67,7 +67,6 @@ export const myPermissionsResponseSchema = z.object({
   permissions: z.array(z.string()),
   role: z.string(),
   isOwner: z.boolean(),
-  dentistId: z.string().nullable(),
 });
 
 export type PermissionResponse = z.infer<typeof permissionResponseSchema>;

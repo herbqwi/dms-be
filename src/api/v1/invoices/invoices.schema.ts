@@ -113,7 +113,6 @@ export const invoiceIncludeSchema = z
 export const invoiceQuerySchema = z.object({
   patientId: z.uuid().optional(),
   treatmentPlanId: z.uuid().optional(),
-  dentistId: z.uuid().optional(),
   status: invoiceStatusSchema.optional(),
   include: invoiceIncludeSchema,
 });

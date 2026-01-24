@@ -1,17 +1,7 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, max, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, max, type SQL } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import {
-  appointment,
-  dentist,
-  invoice,
-  patient,
-  payment,
-  paymentDistribution,
-  treatmentPlan,
-  treatmentProcedure,
-} from '../../../db/schema';
-import { isBillDeletable } from '../../../lib/deletion-helpers';
+import { appointment, invoice, patient, payment, treatmentPlan } from '../../../db/schema';
 import { BadRequestException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -101,10 +91,6 @@ export class InvoicesService {
       conditions.push(eq(invoice.status, query.status));
     }
 
-    if (query.dentistId) {
-      conditions.push(eq(treatmentPlan.dentistId, query.dentistId));
-    }
-
     const whereClause = and(...conditions);
 
     const [invoicesWithRelations, totalResult] = await Promise.all([
@@ -128,11 +114,7 @@ export class InvoicesService {
         .orderBy(desc(invoice.createdAt))
         .limit(limit)
         .offset(offset),
-      this.db
-        .select({ count: count() })
-        .from(invoice)
-        .leftJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
-        .where(whereClause),
+      this.db.select({ count: count() }).from(invoice).where(whereClause),
     ]);
 
     const invoiceIds = invoicesWithRelations.map((row) => row.invoice.id);
@@ -291,21 +273,28 @@ export class InvoicesService {
       throw new BadRequestException('Invoice is already cancelled');
     }
 
-    const refundedAmount = existingInvoice.paidAmount;
+    if (existingInvoice.status === 'paid') {
+      throw new BadRequestException('Cannot cancel a paid invoice');
+    }
 
-    await this.db.transaction(async (tx) => {
-      if (refundedAmount > 0) {
-        await tx.delete(payment).where(eq(payment.invoiceId, invoiceId));
-      }
-
-      await tx
-        .update(invoice)
-        .set({ status: 'cancelled', paidAmount: 0 })
-        .where(eq(invoice.id, invoiceId));
+    const existingPayments = await this.db.query.payment.findMany({
+      where: (payments, { eq }) => eq(payments.invoiceId, invoiceId),
+      columns: { id: true },
     });
 
+    if (existingPayments.length > 0) {
+      throw new BadRequestException(
+        'Cannot cancel an invoice with payments. Delete the payments first.'
+      );
+    }
+
+    await this.db
+      .update(invoice)
+      .set({ status: 'cancelled', paidAmount: 0 })
+      .where(eq(invoice.id, invoiceId));
+
     const invoiceResponse = await fetchInvoiceWithRelations(this.db, invoiceId, true);
-    return { ...invoiceResponse, refundedAmount };
+    return { ...invoiceResponse, refundedAmount: 0 };
   }
 
   async addPayment(
@@ -318,7 +307,7 @@ export class InvoicesService {
 
     const existingInvoice = await this.db.query.invoice.findFirst({
       where: (invoices, { eq }) => eq(invoices.id, invoiceId),
-      columns: { status: true, totalAmount: true, paidAmount: true, treatmentPlanId: true },
+      columns: { status: true, totalAmount: true, paidAmount: true },
     });
 
     if (!existingInvoice) {
@@ -345,6 +334,7 @@ export class InvoicesService {
       newPaidAmount >= existingInvoice.totalAmount ? 'paid' : 'partial';
 
     const newPayment = await this.db.transaction(async (tx) => {
+      // Get the next payment number for this organization
       const [maxResult] = await tx
         .select({ maxNumber: max(payment.paymentNumber) })
         .from(payment)
@@ -368,99 +358,6 @@ export class InvoicesService {
 
       if (!insertedPayment) {
         throw new BadRequestException('Failed to create payment');
-      }
-
-      if (existingInvoice.treatmentPlanId) {
-        const procedures = await tx
-          .select({
-            id: treatmentProcedure.id,
-            dentistId: treatmentProcedure.dentistId,
-            cost: treatmentProcedure.cost,
-            scheduledAt: treatmentProcedure.scheduledAt,
-            stepOrder: treatmentProcedure.stepOrder,
-          })
-          .from(treatmentProcedure)
-          .where(eq(treatmentProcedure.treatmentPlanId, existingInvoice.treatmentPlanId))
-          .orderBy(asc(treatmentProcedure.scheduledAt), asc(treatmentProcedure.stepOrder));
-
-        const treatmentPlanRecord = await tx.query.treatmentPlan.findFirst({
-          where: eq(treatmentPlan.id, existingInvoice.treatmentPlanId),
-          columns: { dentistId: true },
-        });
-
-        const dentistIds = [
-          ...new Set(
-            procedures
-              .map((p) => p.dentistId)
-              .filter((id): id is string => id !== null)
-              .concat(treatmentPlanRecord?.dentistId ? [treatmentPlanRecord.dentistId] : [])
-          ),
-        ];
-
-        const dentistRecords =
-          dentistIds.length > 0
-            ? await tx
-                .select({ id: dentist.id, commissionRate: dentist.commissionRate })
-                .from(dentist)
-                .where(inArray(dentist.id, dentistIds))
-            : [];
-        const dentistCommissionMap = new Map(dentistRecords.map((d) => [d.id, d.commissionRate]));
-
-        const existingPayments = await tx
-          .select({ amount: payment.amount })
-          .from(payment)
-          .where(and(eq(payment.invoiceId, invoiceId), eq(payment.id, insertedPayment.id)));
-        const previousPayments = await tx
-          .select({ amount: payment.amount })
-          .from(payment)
-          .where(eq(payment.invoiceId, invoiceId));
-        const totalPreviousPaid =
-          previousPayments.reduce((sum, p) => sum + p.amount, 0) - insertedPayment.amount;
-
-        let remainingPayment = input.amount;
-        let cumulativeCost = 0;
-        const distributions: {
-          paymentId: string;
-          dentistId: string;
-          procedureId: string | null;
-          amount: number;
-          commissionRate: number;
-          dentistShare: number;
-          clinicShare: number;
-        }[] = [];
-
-        for (const proc of procedures) {
-          if (remainingPayment <= 0) break;
-          const procDentistId = proc.dentistId ?? treatmentPlanRecord?.dentistId;
-          if (!procDentistId) continue;
-
-          cumulativeCost += proc.cost;
-          const paidForThisProcBefore = Math.min(proc.cost, Math.max(0, totalPreviousPaid - (cumulativeCost - proc.cost)));
-          const unpaidForThisProc = proc.cost - paidForThisProcBefore;
-
-          if (unpaidForThisProc <= 0) continue;
-
-          const amountForThisProc = Math.min(remainingPayment, unpaidForThisProc);
-          remainingPayment -= amountForThisProc;
-
-          const commissionRate = dentistCommissionMap.get(procDentistId) ?? 100;
-          const dentistShare = Math.round((amountForThisProc * commissionRate) / 100);
-          const clinicShare = amountForThisProc - dentistShare;
-
-          distributions.push({
-            paymentId: insertedPayment.id,
-            dentistId: procDentistId,
-            procedureId: proc.id,
-            amount: amountForThisProc,
-            commissionRate,
-            dentistShare,
-            clinicShare,
-          });
-        }
-
-        if (distributions.length > 0) {
-          await tx.insert(paymentDistribution).values(distributions);
-        }
       }
 
       await tx
@@ -526,14 +423,5 @@ export class InvoicesService {
         })
         .where(eq(invoice.id, invoiceId));
     });
-  }
-
-  async deleteInvoice(activeOrganizationId: string | null, invoiceId: string): Promise<void> {
-    await checkInvoiceAccess(this.db, invoiceId, activeOrganizationId);
-    const deletable = await isBillDeletable(this.db, invoiceId);
-    if (!deletable) {
-      throw new BadRequestException('Cannot delete invoice with payments. Refund all payments first.');
-    }
-    await this.db.delete(invoice).where(eq(invoice.id, invoiceId));
   }
 }

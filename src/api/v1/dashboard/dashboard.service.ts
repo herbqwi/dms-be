@@ -9,7 +9,7 @@ import {
   subMonths,
   subWeeks,
 } from 'date-fns';
-import { and, count, eq, gte, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { appointment, dentist, invoice, patient, payment, treatmentPlan } from '../../../db/schema';
@@ -27,11 +27,7 @@ export class DashboardService {
 
   async getKpiStats(organizationId: string, userId: string): Promise<KpiStatsResponse> {
     const currentDentist = await this.db.query.dentist.findFirst({
-      where: and(
-        eq(dentist.organizationId, organizationId),
-        eq(dentist.userId, userId),
-        isNull(dentist.deletedAt)
-      ),
+      where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
     });
     const dentistId = currentDentist?.id;
     const now = new Date();
@@ -128,11 +124,7 @@ export class DashboardService {
     userId: string
   ): Promise<PopularTreatmentsResponse> {
     const currentDentist = await this.db.query.dentist.findFirst({
-      where: and(
-        eq(dentist.organizationId, organizationId),
-        eq(dentist.userId, userId),
-        isNull(dentist.deletedAt)
-      ),
+      where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
     });
     const dentistId = currentDentist?.id;
     if (!dentistId) {
@@ -169,11 +161,7 @@ export class DashboardService {
     days: number
   ): Promise<VisitorStatsResponse> {
     const currentDentist = await this.db.query.dentist.findFirst({
-      where: and(
-        eq(dentist.organizationId, organizationId),
-        eq(dentist.userId, userId),
-        isNull(dentist.deletedAt)
-      ),
+      where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
     });
     const dentistId = currentDentist?.id;
 
@@ -259,18 +247,7 @@ export class DashboardService {
     return { data: result };
   }
 
-  async getCashFlow(organizationId: string, userId: string, period: CashFlowPeriod): Promise<CashFlowResponse> {
-    const currentDentist = await this.db.query.dentist.findFirst({
-      where: and(
-        eq(dentist.organizationId, organizationId),
-        eq(dentist.userId, userId),
-        isNull(dentist.deletedAt)
-      ),
-    });
-    const dentistId = currentDentist?.id;
-    if (!dentistId) {
-      return { data: [], total: 0 };
-    }
+  async getCashFlow(organizationId: string, period: CashFlowPeriod): Promise<CashFlowResponse> {
     const periodsCount = 12;
     const now = new Date();
     const periods: { start: Date; end: Date; label: string }[] = [];
@@ -303,20 +280,6 @@ export class DashboardService {
       return { data: [], total: 0 };
     }
 
-    const treatmentPlanIds = await this.db
-      .select({ id: treatmentPlan.id })
-      .from(treatmentPlan)
-      .where(
-        and(
-          eq(treatmentPlan.organizationId, organizationId),
-          eq(treatmentPlan.dentistId, dentistId)
-        )
-      );
-    const planIds = treatmentPlanIds.map((p) => p.id);
-    if (planIds.length === 0) {
-      return { data: [], total: 0 };
-    }
-
     const payments = await this.db
       .select({
         amount: payment.amount,
@@ -327,7 +290,6 @@ export class DashboardService {
       .where(
         and(
           eq(invoice.organizationId, organizationId),
-          inArray(invoice.treatmentPlanId, planIds),
           sql`${invoice.status} != 'cancelled'`,
           gte(payment.receivedAt, startDate),
           lt(payment.receivedAt, addDays(endDate, 1))
@@ -354,11 +316,7 @@ export class DashboardService {
 
   async getSalesStats(organizationId: string, userId: string): Promise<SalesStatsResponse> {
     const currentDentist = await this.db.query.dentist.findFirst({
-      where: and(
-        eq(dentist.organizationId, organizationId),
-        eq(dentist.userId, userId),
-        isNull(dentist.deletedAt)
-      ),
+      where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
     });
     const dentistId = currentDentist?.id;
 

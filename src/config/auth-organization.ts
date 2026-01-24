@@ -1,9 +1,9 @@
-import { and, eq } from 'drizzle-orm';
 import { organization } from 'better-auth/plugins';
+import { and, eq } from 'drizzle-orm';
 
 import { db } from '../db';
 import { branch, dentist, invitation, subscription } from '../db/schema';
-import { isStripePartiallyEnabled, stripeClient } from './auth-stripe';
+import { isStripeEnabled, stripeClient } from './auth-stripe';
 import { BRANCH, ORGANIZATION, SUBSCRIPTION } from './constants';
 import { sendEmail } from './email';
 import { getOrganizationInviteTemplate } from './email-templates';
@@ -93,12 +93,12 @@ export function createOrganizationPlugin() {
             error: error instanceof Error ? error.message : 'Unknown error',
           });
         }
-        if (!isStripePartiallyEnabled) {
+        if (!isStripeEnabled || !stripeClient) {
           logger.info({
             event: 'organization_created_no_stripe',
             organizationId: org.id,
             userId: user.id,
-            message: 'Stripe not configured (no secret key), skipping trial subscription creation',
+            message: 'Stripe not enabled, skipping trial subscription creation',
           });
           return;
         }
@@ -161,7 +161,7 @@ export function createOrganizationPlugin() {
           });
         }
       },
-      afterAddMember: async ({ member: newMember, user, organization: org }) => {
+      afterAddMember: async ({ member: _newMember, user, organization: org }) => {
         try {
           const result = await db
             .update(invitation)

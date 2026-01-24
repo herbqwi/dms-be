@@ -162,6 +162,34 @@
       "when": 1737041100000,
       "tag": "0022_add_teeth_data_to_treatment_procedure",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1737041200000,
+      "tag": "0023_add_commission_rate_to_dentist",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1737041300000,
+      "tag": "0024_add_deleted_at_to_dentist",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1737041400000,
+      "tag": "0025_add_payment_distribution",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1737041500000,
+      "tag": "0026_add_two_factor_table",
+      "breakpoints": true
     }
   ]
 }
