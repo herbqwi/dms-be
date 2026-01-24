@@ -11,6 +11,7 @@ import { patientAttachmentsRoutes } from './patient-attachments';
 import { patientsRoutes } from './patients';
 import { rolesRoutes } from './roles';
 import { subscriptionRoutes } from './subscription';
+import { treasuryRoutes } from './treasury';
 import { treatmentPlansRoutes } from './treatment-plans';
 import type { FeatureModule, PublicFeatureModule } from './types';
 import { uploadsRoutes } from './uploads';
@@ -98,6 +99,12 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'patient-attachments',
     path: '/patient-attachments',
     routes: patientAttachmentsRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'treasury',
+    path: '/treasury',
+    routes: treasuryRoutes,
     requiresAuth: true,
   },
 ];

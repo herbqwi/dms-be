@@ -46,3 +46,15 @@ export const staffResponseSchema = z.object({
 export type StaffMember = z.infer<typeof staffMemberSchema>;
 export type StaffInvitation = z.infer<typeof staffInvitationSchema>;
 export type StaffResponse = z.infer<typeof staffResponseSchema>;
+
+export const deleteMemberParamsSchema = z.object({
+  organizationId: z.string().min(1),
+  memberId: z.string().min(1),
+});
+
+export const deleteMemberResponseSchema = z.object({
+  success: z.boolean(),
+});
+
+export type DeleteMemberParams = z.infer<typeof deleteMemberParamsSchema>;
+export type DeleteMemberResponse = z.infer<typeof deleteMemberResponseSchema>;

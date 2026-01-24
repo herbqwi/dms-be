@@ -38,14 +38,23 @@ const baseLayout = (content: string): string => `
 </html>
 `;
 
+const getInitial = (name: string): string => {
+  if (!name || name.trim() === '') return '?';
+  return name.trim()[0].toUpperCase();
+};
+
 const avatar = (name: string, image?: string, color: string = COLORS.primary): string => {
   if (image) {
-    return `<img src="${image}" alt="${name}" style="width: 48px; height: 48px; border-radius: 50%; display: block;" />`;
+    return `<img src="${image}" alt="${name}" style="width: 48px; height: 48px; border-radius: 50%; display: block; margin: 0 auto;" />`;
   }
   return `
-    <div style="width: 48px; height: 48px; border-radius: 50%; background-color: ${color}; display: inline-block; text-align: center; line-height: 48px;">
-      <span style="font-size: 20px; color: #ffffff; font-weight: 600;">${name.charAt(0).toUpperCase()}</span>
-    </div>
+    <table role="presentation" style="border-collapse: collapse; margin: 0 auto;">
+      <tr>
+        <td style="width: 48px; height: 48px; border-radius: 50%; background-color: ${color}; text-align: center; vertical-align: middle;">
+          <span style="font-size: 20px; color: #ffffff; font-weight: 600; line-height: 1;">${getInitial(name)}</span>
+        </td>
+      </tr>
+    </table>
   `;
 };
 

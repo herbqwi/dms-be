@@ -99,12 +99,15 @@ export const auth = betterAuth({
       otpLength: 5,
       expiresIn: 300,
       sendVerificationOTP: async ({ email, otp, type }) => {
-        const emailTemplate = getOtpVerificationEmailTemplate(
-          email.split('@')[0] || email,
-          otp,
-          type,
-          undefined
-        );
+        const existingUser = await db
+          .select({ name: user.name, image: user.image })
+          .from(user)
+          .where(eq(user.email, email))
+          .limit(1)
+          .then((rows) => rows[0]);
+        const userName = existingUser?.name || email.split('@')[0] || email;
+        const userImage = existingUser?.image || undefined;
+        const emailTemplate = getOtpVerificationEmailTemplate(userName, otp, type, userImage);
         const subjectMap = {
           'sign-in': 'Sign In Verification Code - Naab',
           'email-verification': 'Verify Your Email - Naab',
