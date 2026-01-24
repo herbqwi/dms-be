@@ -1,6 +1,6 @@
 import { betterAuth } from 'better-auth';
-import { createAuthMiddleware } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { createAuthMiddleware } from 'better-auth/api';
 import { emailOTP, openAPI, twoFactor } from 'better-auth/plugins';
 import { eq } from 'drizzle-orm';
 
@@ -9,7 +9,11 @@ import { user } from '../db/schema/auth.schema';
 import { createOrganizationPlugin } from './auth-organization';
 import { createStripePlugin, stripeClient } from './auth-stripe';
 import { sendEmail } from './email';
-import { get2FAOtpEmailTemplate, getOtpVerificationEmailTemplate, getVerificationEmailTemplate } from './email-templates';
+import {
+  get2FAOtpEmailTemplate,
+  getOtpVerificationEmailTemplate,
+  getVerificationEmailTemplate,
+} from './email-templates';
 import { env } from './env';
 import { logger } from './logger';
 
@@ -69,15 +73,11 @@ export const auth = betterAuth({
         return;
       }
       try {
-        const existingUsers = await db
-          .select()
-          .from(user)
-          .where(eq(user.email, email))
-          .limit(1);
-        if (existingUsers.length === 0) {
+        const existingUsers = await db.select().from(user).where(eq(user.email, email)).limit(1);
+        const existingUser = existingUsers[0];
+        if (!existingUser) {
           return;
         }
-        const existingUser = existingUsers[0];
         if (existingUser.emailVerified) {
           return;
         }

@@ -12,6 +12,7 @@ import { pickDefinedFields } from '../../../lib/schema-helpers';
 import { checkSubscriptionLimit, type SubscriptionCache } from '../../../lib/subscription-limits';
 import {
   checkAppointmentAccess,
+  checkAppointmentConflicts,
   ensureOrganizationAccess,
   fetchAppointmentWithRelations,
 } from './appointments.helpers';
@@ -22,10 +23,6 @@ import type {
   UpdateAppointmentInput,
 } from './appointments.schema';
 
-/**
- * Gets the start of the next day (midnight of the following day).
- * Used for date range queries to include all appointments on the endDate.
- */
 function getStartOfNextDay(date: Date): Date {
   const nextDay = new Date(date);
   nextDay.setUTCDate(nextDay.getUTCDate() + 1);
@@ -43,6 +40,13 @@ export class AppointmentsService {
   ): Promise<AppointmentResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkSubscriptionLimit(this.db, organizationId, 'appointments', cache);
+
+    await checkAppointmentConflicts(this.db, organizationId, {
+      dentistId: input.dentistId,
+      patientId: input.patientId,
+      startTime: input.startTime,
+      endTime: input.endTime,
+    });
 
     const newAppointment = await this.db.transaction(async (tx) => {
       const [insertedAppointment] = await tx
@@ -99,8 +103,6 @@ export class AppointmentsService {
     }
 
     if (query.startDate && query.endDate) {
-      // Use gte for startDate and lt for the day after endDate to include all appointments
-      // on both days (inclusive date range)
       conditions.push(gte(appointment.startTime, query.startDate));
       conditions.push(lt(appointment.startTime, getStartOfNextDay(query.endDate)));
     } else if (query.startDate) {
@@ -212,11 +214,16 @@ export class AppointmentsService {
     appointmentId: string,
     input: UpdateAppointmentInput
   ): Promise<AppointmentResponse> {
-    await checkAppointmentAccess(this.db, appointmentId, activeOrganizationId);
+    const appointmentEntity = await checkAppointmentAccess(
+      this.db,
+      appointmentId,
+      activeOrganizationId
+    );
+    const organizationId = appointmentEntity.organizationId;
 
     const existingAppointment = await this.db.query.appointment.findFirst({
       where: (appt, { eq: eqOp }) => eqOp(appt.id, appointmentId),
-      columns: { startTime: true, endTime: true },
+      columns: { startTime: true, endTime: true, dentistId: true, patientId: true },
     });
 
     if (!existingAppointment) {
@@ -225,9 +232,23 @@ export class AppointmentsService {
 
     const newStartTime = input.startTime ?? existingAppointment.startTime;
     const newEndTime = input.endTime ?? existingAppointment.endTime;
+    const newDentistId = input.dentistId ?? existingAppointment.dentistId;
 
     if (newEndTime <= newStartTime) {
       throw new BadRequestException('End time must be after start time');
+    }
+
+    const hasTimeOrDentistChange =
+      input.startTime !== undefined || input.endTime !== undefined || input.dentistId !== undefined;
+
+    if (hasTimeOrDentistChange) {
+      await checkAppointmentConflicts(this.db, organizationId, {
+        dentistId: newDentistId,
+        patientId: existingAppointment.patientId,
+        startTime: newStartTime,
+        endTime: newEndTime,
+        excludeAppointmentId: appointmentId,
+      });
     }
 
     const nullableFields: (keyof UpdateAppointmentInput)[] = [

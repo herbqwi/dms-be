@@ -1,6 +1,7 @@
 import { relations } from 'drizzle-orm';
 
 import { appointment } from './appointments.schema';
+import { auditLog } from './audit.schema';
 import { account, session, user } from './auth.schema';
 import { branch } from './branches.schema';
 import { dentist } from './dentists.schema';
@@ -63,9 +64,9 @@ export const invitationRelations = relations(invitation, ({ one }) => ({
     fields: [invitation.organizationId],
     references: [organization.id],
   }),
-  inviter: one(member, {
+  inviter: one(user, {
     fields: [invitation.inviterId],
-    references: [member.id],
+    references: [user.id],
   }),
 }));
 
@@ -238,6 +239,17 @@ export const notificationRelations = relations(notification, ({ one }) => ({
   }),
   organization: one(organization, {
     fields: [notification.organizationId],
+    references: [organization.id],
+  }),
+}));
+
+export const auditLogRelations = relations(auditLog, ({ one }) => ({
+  user: one(user, {
+    fields: [auditLog.userId],
+    references: [user.id],
+  }),
+  organization: one(organization, {
+    fields: [auditLog.organizationId],
     references: [organization.id],
   }),
 }));

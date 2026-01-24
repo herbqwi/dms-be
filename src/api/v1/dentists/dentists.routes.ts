@@ -1,15 +1,13 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
-
 import { auth } from '../../../config/auth';
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
+import { createOpenAPIRouter } from '../../../lib/route-factory';
 import {
   getSubscriptionCache,
   requireParam,
   withOrganizationAndPermission,
 } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
-import type { AppVariables } from '../../../types/hono';
 import {
   createDentistRoute,
   deleteDentistRoute,
@@ -24,7 +22,7 @@ import {
 import { DentistsService } from './dentists.service';
 
 export const dentistsRoutes = (db: Database) => {
-  const app = new OpenAPIHono<{ Variables: AppVariables }>();
+  const app = createOpenAPIRouter();
   const dentistsService = new DentistsService(db);
 
   app.use('*', requireAuth);

@@ -17,6 +17,11 @@ import {
 } from '../../../lib/pagination';
 import { pickDefinedFields } from '../../../lib/schema-helpers';
 import {
+  type TreatmentPlanStatus,
+  validateTreatmentPlanStatusTransition,
+} from '../../../lib/status-transitions';
+import type { InvoiceStatus } from '../invoices/invoices.schema';
+import {
   checkProcedureAccess,
   checkTreatmentPlanAccess,
   ensureOrganizationAccess,
@@ -43,10 +48,8 @@ export class TreatmentPlansService {
   ): Promise<TreatmentPlanResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
 
-    // Calculate estimatedCost from procedures if provided
     const proceduresTotalCost =
       input.procedures?.reduce((sum, proc) => sum + (proc.cost || 0), 0) ?? 0;
-    // Use calculated cost if procedures provided, otherwise use input.estimatedCost
     const estimatedCost =
       input.procedures && input.procedures.length > 0
         ? proceduresTotalCost
@@ -163,7 +166,8 @@ export class TreatmentPlansService {
 
     const planIds = plansWithRelations.map((row) => row.treatmentPlan.id);
     const proceduresMap: Map<string, ProcedureResponse[]> = new Map();
-    const invoicesMap: Map<string, { id: string; invoiceNumber: string; status: string }> = new Map();
+    const invoicesMap: Map<string, { id: string; invoiceNumber: string; status: InvoiceStatus }> =
+      new Map();
 
     if (planIds.length > 0) {
       if (includeProcedures) {
@@ -195,7 +199,7 @@ export class TreatmentPlansService {
           invoicesMap.set(inv.treatmentPlanId, {
             id: inv.id,
             invoiceNumber: inv.invoiceNumber,
-            status: inv.status,
+            status: inv.status as InvoiceStatus,
           });
         }
       }
@@ -232,6 +236,19 @@ export class TreatmentPlansService {
     input: UpdateTreatmentPlanInput
   ): Promise<TreatmentPlanResponse> {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
+
+    if (input.status !== undefined) {
+      const currentPlan = await this.db.query.treatmentPlan.findFirst({
+        where: (tp, { eq: eqOp }) => eqOp(tp.id, treatmentPlanId),
+        columns: { status: true },
+      });
+      if (currentPlan) {
+        validateTreatmentPlanStatusTransition(
+          currentPlan.status as TreatmentPlanStatus,
+          input.status as TreatmentPlanStatus
+        );
+      }
+    }
 
     const nullableFields: (keyof UpdateTreatmentPlanInput)[] = [
       'description',
@@ -273,39 +290,42 @@ export class TreatmentPlansService {
   ): Promise<ProcedureResponse> {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
 
-    const [maxOrderResult] = await this.db
-      .select({ maxOrder: sql<number>`COALESCE(MAX(${treatmentProcedure.stepOrder}), 0)::integer` })
-      .from(treatmentProcedure)
-      .where(eq(treatmentProcedure.treatmentPlanId, treatmentPlanId));
+    return this.db.transaction(async (tx) => {
+      const [maxOrderResult] = await tx
+        .select({
+          maxOrder: sql<number>`COALESCE(MAX(${treatmentProcedure.stepOrder}), 0)::integer`,
+        })
+        .from(treatmentProcedure)
+        .where(eq(treatmentProcedure.treatmentPlanId, treatmentPlanId));
 
-    const nextOrder = input.stepOrder || (maxOrderResult?.maxOrder ?? 0) + 1;
+      const nextOrder = input.stepOrder || (maxOrderResult?.maxOrder ?? 0) + 1;
 
-    const [newProcedure] = await this.db
-      .insert(treatmentProcedure)
-      .values({
-        treatmentPlanId,
-        dentistId: input.dentistId || null,
-        name: input.name,
-        description: input.description || null,
-        toothNumber: input.toothNumber || null,
-        teethData: input.teethData ?? null,
-        status: input.status || 'pending',
-        stepOrder: nextOrder,
-        cost: input.cost || 0,
-        notes: input.notes || null,
-        scheduledAt: input.scheduledAt ?? null,
-      })
-      .returning();
+      const [newProcedure] = await tx
+        .insert(treatmentProcedure)
+        .values({
+          treatmentPlanId,
+          dentistId: input.dentistId || null,
+          name: input.name,
+          description: input.description || null,
+          toothNumber: input.toothNumber || null,
+          teethData: input.teethData ?? null,
+          status: input.status || 'pending',
+          stepOrder: nextOrder,
+          cost: input.cost || 0,
+          notes: input.notes || null,
+          scheduledAt: input.scheduledAt ?? null,
+        })
+        .returning();
 
-    if (!newProcedure) {
-      throw new BadRequestException('Failed to create procedure');
-    }
+      if (!newProcedure) {
+        throw new BadRequestException('Failed to create procedure');
+      }
 
-    // Recalculate treatment plan estimatedCost and sync linked invoices
-    const newEstimatedCost = await recalculateAndUpdateEstimatedCost(this.db, treatmentPlanId);
-    await syncLinkedInvoicesTotalAmount(this.db, treatmentPlanId, newEstimatedCost);
+      const newEstimatedCost = await recalculateAndUpdateEstimatedCost(tx, treatmentPlanId);
+      await syncLinkedInvoicesTotalAmount(tx, treatmentPlanId, newEstimatedCost);
 
-    return newProcedure;
+      return newProcedure;
+    });
   }
 
   async updateProcedure(
@@ -317,7 +337,32 @@ export class TreatmentPlansService {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
     await checkProcedureAccess(this.db, procedureId, treatmentPlanId);
 
-    const nullableFields: (keyof UpdateProcedureInput)[] = ['description', 'toothNumber', 'notes', 'dentistId', 'teethData'];
+    const nullableFields: (keyof UpdateProcedureInput)[] = [
+      'description',
+      'toothNumber',
+      'notes',
+      'dentistId',
+      'teethData',
+    ];
+
+    if (input.cost !== undefined) {
+      return this.db.transaction(async (tx) => {
+        const [updatedProcedure] = await tx
+          .update(treatmentProcedure)
+          .set(pickDefinedFields(input, nullableFields))
+          .where(eq(treatmentProcedure.id, procedureId))
+          .returning();
+
+        if (!updatedProcedure) {
+          throw new BadRequestException('Failed to update procedure');
+        }
+
+        const newEstimatedCost = await recalculateAndUpdateEstimatedCost(tx, treatmentPlanId);
+        await syncLinkedInvoicesTotalAmount(tx, treatmentPlanId, newEstimatedCost);
+
+        return updatedProcedure;
+      });
+    }
 
     const [updatedProcedure] = await this.db
       .update(treatmentProcedure)
@@ -327,12 +372,6 @@ export class TreatmentPlansService {
 
     if (!updatedProcedure) {
       throw new BadRequestException('Failed to update procedure');
-    }
-
-    // Recalculate treatment plan estimatedCost and sync linked invoices if cost changed
-    if (input.cost !== undefined) {
-      const newEstimatedCost = await recalculateAndUpdateEstimatedCost(this.db, treatmentPlanId);
-      await syncLinkedInvoicesTotalAmount(this.db, treatmentPlanId, newEstimatedCost);
     }
 
     return updatedProcedure;
@@ -345,10 +384,12 @@ export class TreatmentPlansService {
   ): Promise<void> {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
     await checkProcedureAccess(this.db, procedureId, treatmentPlanId);
-    await this.db.delete(treatmentProcedure).where(eq(treatmentProcedure.id, procedureId));
 
-    // Recalculate treatment plan estimatedCost and sync linked invoices
-    const newEstimatedCost = await recalculateAndUpdateEstimatedCost(this.db, treatmentPlanId);
-    await syncLinkedInvoicesTotalAmount(this.db, treatmentPlanId, newEstimatedCost);
+    await this.db.transaction(async (tx) => {
+      await tx.delete(treatmentProcedure).where(eq(treatmentProcedure.id, procedureId));
+
+      const newEstimatedCost = await recalculateAndUpdateEstimatedCost(tx, treatmentPlanId);
+      await syncLinkedInvoicesTotalAmount(tx, treatmentPlanId, newEstimatedCost);
+    });
   }
 }

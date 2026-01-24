@@ -70,7 +70,7 @@ describe('Appointments API', () => {
     test('should create appointment with title', async () => {
       const app = createTestApp(db, { userId, organizationId });
 
-      const startTime = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const startTime = new Date(Date.now() + 48 * 60 * 60 * 1000);
       const endTime = new Date(startTime.getTime() + 60 * 60 * 1000);
 
       const response = await testRoute(app, 'POST', '/appointments', {

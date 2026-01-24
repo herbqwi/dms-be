@@ -16,10 +16,16 @@ class SSEManager {
     const existing = this.clients.get(key) || [];
     existing.push({ userId, organizationId, controller });
     this.clients.set(key, existing);
-    logger.debug(`[SSE] Client connected: userId=${userId}, orgId=${organizationId}, totalClients=${this.getTotalClientCount()}`);
+    logger.debug(
+      `[SSE] Client connected: userId=${userId}, orgId=${organizationId}, totalClients=${this.getTotalClientCount()}`
+    );
   }
 
-  removeClient(userId: string, organizationId: string, controller: ReadableStreamDefaultController) {
+  removeClient(
+    userId: string,
+    organizationId: string,
+    controller: ReadableStreamDefaultController
+  ) {
     const key = this.getKey(userId, organizationId);
     const existing = this.clients.get(key) || [];
     const filtered = existing.filter((client) => client.controller !== controller);
@@ -28,21 +34,25 @@ class SSEManager {
     } else {
       this.clients.set(key, filtered);
     }
-    logger.debug(`[SSE] Client disconnected: userId=${userId}, orgId=${organizationId}, totalClients=${this.getTotalClientCount()}`);
+    logger.debug(
+      `[SSE] Client disconnected: userId=${userId}, orgId=${organizationId}, totalClients=${this.getTotalClientCount()}`
+    );
   }
 
   broadcast(userId: string, organizationId: string, notification: NotificationResponse) {
     const key = this.getKey(userId, organizationId);
     const clients = this.clients.get(key) || [];
 
-    logger.debug(`[SSE] Broadcasting notification: type=${notification.type}, userId=${userId}, clientCount=${clients.length}`);
+    logger.debug(
+      `[SSE] Broadcasting notification: type=${notification.type}, userId=${userId}, clientCount=${clients.length}`
+    );
 
     if (clients.length === 0) {
       logger.debug(`[SSE] No clients connected for userId=${userId}, orgId=${organizationId}`);
       return;
     }
 
-    const message = this.formatSSEMessage('notification', notification);
+    const message = this.formatMessage('notification', notification);
 
     for (const client of clients) {
       try {
@@ -63,21 +73,29 @@ class SSEManager {
     return count;
   }
 
-  sendKeepalive(controller: ReadableStreamDefaultController) {
+  sendKeepalive(controller: ReadableStreamDefaultController): boolean {
     try {
-      const message = this.formatSSEMessage('keepalive', { timestamp: Date.now() });
+      const message = this.formatMessage('keepalive', { timestamp: Date.now() });
       controller.enqueue(new TextEncoder().encode(message));
-    } catch {
-      // Connection likely closed, will be cleaned up
+      return true;
+    } catch (error) {
+      logger.warn(`[SSE] Keepalive failed: ${error}`);
+      return false;
     }
+  }
+
+  hasActiveConnections(userId: string, organizationId: string): boolean {
+    const key = this.getKey(userId, organizationId);
+    const clients = this.clients.get(key) || [];
+    return clients.length > 0;
+  }
+
+  formatMessage(event: string, data: unknown): string {
+    return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   }
 
   private getKey(userId: string, organizationId: string): string {
     return `${userId}:${organizationId}`;
-  }
-
-  private formatSSEMessage(event: string, data: unknown): string {
-    return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   }
 
   getKeepaliveInterval(): number {

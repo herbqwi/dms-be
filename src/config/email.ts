@@ -24,7 +24,7 @@ export const isEmailConfigured = (): boolean => {
 
 const extractInviteUrl = (html: string): string | null => {
   const urlMatch = html.match(/href="([^"]*accept-invitation[^"]*)"/);
-  return urlMatch ? urlMatch[1] : null;
+  return urlMatch?.[1] ?? null;
 };
 
 export const sendEmail = async (to: string, subject: string, html: string): Promise<void> => {
@@ -41,10 +41,13 @@ export const sendEmail = async (to: string, subject: string, html: string): Prom
         logger.warn(`Invitation URL: ${inviteUrl}`);
       }
       logger.warn('='.repeat(80));
-      logger.warn('To enable email sending, set AWS_SES_ACCESS_KEY_ID, AWS_SES_SECRET_ACCESS_KEY, and AWS_SES_FROM_EMAIL');
+      logger.warn(
+        'To enable email sending, set AWS_SES_ACCESS_KEY_ID, AWS_SES_SECRET_ACCESS_KEY, and AWS_SES_FROM_EMAIL'
+      );
       return;
     }
-    const errorMessage = 'AWS SES not configured. Please set AWS_SES_ACCESS_KEY_ID, AWS_SES_SECRET_ACCESS_KEY, and AWS_SES_FROM_EMAIL environment variables.';
+    const errorMessage =
+      'AWS SES not configured. Please set AWS_SES_ACCESS_KEY_ID, AWS_SES_SECRET_ACCESS_KEY, and AWS_SES_FROM_EMAIL environment variables.';
     logger.error(errorMessage);
     throw new Error(errorMessage);
   }

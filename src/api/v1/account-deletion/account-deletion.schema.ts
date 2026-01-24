@@ -15,7 +15,7 @@ export const eligibleOwnerSchema = z.object({
   id: z.string().openapi({ example: 'member_123' }),
   userId: z.string().openapi({ example: 'user_456' }),
   name: z.string().openapi({ example: 'John Doe' }),
-  email: z.string().email().openapi({ example: 'john@example.com' }),
+  email: z.email().openapi({ example: 'john@example.com' }),
   image: z.string().nullable().openapi({ example: 'https://example.com/avatar.jpg' }),
   organizationId: z.string().openapi({ example: 'org_123' }),
   organizationName: z.string().openapi({ example: 'My Dental Clinic' }),
@@ -32,7 +32,7 @@ export const initiateAccountDeletionBodySchema = z.object({
     description:
       'User ID of the new owner to transfer clinics to. If not provided, clinics will be deleted.',
   }),
-  confirmEmail: z.string().email().openapi({
+  confirmEmail: z.email().openapi({
     example: 'user@example.com',
     description: 'User must confirm with their own email address',
   }),

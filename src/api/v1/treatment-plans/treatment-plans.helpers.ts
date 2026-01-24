@@ -107,17 +107,17 @@ export const fetchTreatmentPlanWithRelations = async (
   };
 };
 
-/**
- * Calculate the total cost of all procedures for a treatment plan.
- * Returns 0 if no procedures exist.
- */
+type DbOrTx = Database | Parameters<Parameters<Database['transaction']>[0]>[0];
+
 export const calculateProceduresTotalCost = async (
-  db: Database,
+  db: DbOrTx,
   treatmentPlanId: string
 ): Promise<number> => {
   const [result] = await db
     .select({
-      totalCost: sql<number>`COALESCE(SUM(${treatmentProcedure.cost}), 0)::integer`.as('total_cost'),
+      totalCost: sql<number>`COALESCE(SUM(${treatmentProcedure.cost}), 0)::integer`.as(
+        'total_cost'
+      ),
     })
     .from(treatmentProcedure)
     .where(eq(treatmentProcedure.treatmentPlanId, treatmentPlanId));
@@ -125,12 +125,8 @@ export const calculateProceduresTotalCost = async (
   return Number(result?.totalCost ?? 0);
 };
 
-/**
- * Recalculate and update the treatment plan's estimatedCost based on procedure costs.
- * Returns the new estimatedCost value.
- */
 export const recalculateAndUpdateEstimatedCost = async (
-  db: Database,
+  db: DbOrTx,
   treatmentPlanId: string
 ): Promise<number> => {
   const newEstimatedCost = await calculateProceduresTotalCost(db, treatmentPlanId);
@@ -143,26 +139,17 @@ export const recalculateAndUpdateEstimatedCost = async (
   return newEstimatedCost;
 };
 
-/**
- * Sync linked invoices' totalAmount with the treatment plan's estimatedCost.
- * Only updates invoices with status 'draft', 'pending', or 'partial'.
- * Paid and cancelled invoices are not modified.
- */
 export const syncLinkedInvoicesTotalAmount = async (
-  db: Database,
+  db: DbOrTx,
   treatmentPlanId: string,
   newTotalAmount: number
 ): Promise<void> => {
-  // Only update invoices that haven't been fully paid or cancelled
   const updatableStatuses = ['draft', 'pending', 'partial'] as const;
 
   await db
     .update(invoice)
     .set({ totalAmount: newTotalAmount })
     .where(
-      and(
-        eq(invoice.treatmentPlanId, treatmentPlanId),
-        inArray(invoice.status, updatableStatuses)
-      )
+      and(eq(invoice.treatmentPlanId, treatmentPlanId), inArray(invoice.status, updatableStatuses))
     );
 };

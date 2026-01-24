@@ -1,5 +1,21 @@
 export * from './audit';
-export * from './error-schema';
+export * from './database-errors';
+export {
+  authErrorResponses,
+  badRequestErrorSchema,
+  commonErrorResponses,
+  conflictErrorSchema,
+  crudErrorResponses,
+  errorDetailsSchema,
+  type ErrorResponse,
+  errorResponseSchema,
+  fieldErrorSchema,
+  forbiddenErrorSchema,
+  internalServerErrorSchema,
+  notFoundErrorSchema,
+  unauthorizedErrorSchema,
+  unprocessableEntityErrorSchema,
+} from './error-schema';
 export * from './exceptions';
 export * from './filters';
 export * from './number-utils';

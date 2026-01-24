@@ -6,7 +6,7 @@ export const treasuryQuerySchema = z.object({
 });
 
 export const dentistEarningSchema = z.object({
-  dentistId: z.string().uuid(),
+  dentistId: z.uuid(),
   dentistName: z.string(),
   commissionRate: z.number().int(),
   totalEarnings: z.number().int(),
@@ -14,8 +14,8 @@ export const dentistEarningSchema = z.object({
 });
 
 export const recentTransactionSchema = z.object({
-  paymentId: z.string().uuid(),
-  invoiceId: z.string().uuid(),
+  paymentId: z.uuid(),
+  invoiceId: z.uuid(),
   invoiceNumber: z.string(),
   patientName: z.string(),
   totalAmount: z.number().int(),

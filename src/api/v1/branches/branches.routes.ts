@@ -1,10 +1,8 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
-
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
+import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { getSubscriptionCache, withOrganizationAndPermission } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
-import type { AppVariables } from '../../../types/hono';
 import {
   createBranchRoute,
   deleteBranchRoute,
@@ -15,7 +13,7 @@ import {
 import { BranchesService } from './branches.service';
 
 export const branchesRoutes = (db: Database) => {
-  const app = new OpenAPIHono<{ Variables: AppVariables }>();
+  const app = createOpenAPIRouter();
   const branchesService = new BranchesService(db);
 
   app.use('*', requireAuth);

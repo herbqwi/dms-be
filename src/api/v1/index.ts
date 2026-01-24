@@ -3,10 +3,11 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 
 import { env } from '../../config/env';
 import type { Database } from '../../db';
+import { validationHook } from '../../lib/openapi-hook';
 import { protectedFeatures, publicFeatures } from './registry';
 
 export const createV1Routes = (db: Database) => {
-  const v1 = new OpenAPIHono();
+  const v1 = new OpenAPIHono({ defaultHook: validationHook });
   const baseUrl = env.BETTER_AUTH_URL;
 
   v1.openAPIRegistry.registerComponent('securitySchemes', 'cookieAuth', {

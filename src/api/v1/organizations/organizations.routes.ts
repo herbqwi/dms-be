@@ -1,14 +1,16 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
-
 import type { Database } from '../../../db';
 import { BadRequestException, UnauthorizedException } from '../../../lib/exceptions';
+import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { requireAuth } from '../../../middlewares/auth';
-import type { AppVariables } from '../../../types/hono';
-import { deleteMemberRoute, getOrganizationsRoute, getOrganizationStaffRoute } from './organizations.openapi';
+import {
+  deleteMemberRoute,
+  getOrganizationsRoute,
+  getOrganizationStaffRoute,
+} from './organizations.openapi';
 import { OrganizationsService } from './organizations.service';
 
 export const organizationsRoutes = (db: Database) => {
-  const app = new OpenAPIHono<{ Variables: AppVariables }>();
+  const app = createOpenAPIRouter();
   const organizationsService = new OrganizationsService(db);
 
   app.use('*', requireAuth);

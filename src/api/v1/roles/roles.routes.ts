@@ -1,10 +1,12 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
-
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
-import { getOrganizationId, requireParam, withOrganizationAndPermission } from '../../../lib/route-helpers';
+import { createOpenAPIRouter } from '../../../lib/route-factory';
+import {
+  getOrganizationId,
+  requireParam,
+  withOrganizationAndPermission,
+} from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
-import type { AppVariables } from '../../../types/hono';
 import {
   createRoleRoute,
   deleteRoleRoute,
@@ -18,7 +20,7 @@ import {
 import { RolesService } from './roles.service';
 
 export const rolesRoutes = (db: Database) => {
-  const app = new OpenAPIHono<{ Variables: AppVariables }>();
+  const app = createOpenAPIRouter();
   const rolesService = new RolesService(db);
 
   app.use('*', requireAuth);

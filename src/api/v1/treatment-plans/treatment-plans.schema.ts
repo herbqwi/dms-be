@@ -73,7 +73,6 @@ export const updateTreatmentPlanSchema = z.object({
     .optional()
     .nullable(),
   status: treatmentPlanStatusSchema.optional(),
-  // Note: estimatedCost is auto-calculated from procedures and cannot be manually set
   notes: sanitizedString(undefined, TREATMENT_PLAN.NOTES_MAX_LENGTH).optional().nullable(),
 });
 

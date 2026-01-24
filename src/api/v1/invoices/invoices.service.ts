@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, max, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, lt, max, type SQL } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { appointment, invoice, patient, payment, treatmentPlan } from '../../../db/schema';
@@ -9,6 +9,10 @@ import {
   type PaginatedResponse,
 } from '../../../lib/pagination';
 import { pickDefinedFields } from '../../../lib/schema-helpers';
+import {
+  type InvoiceStatus as StatusType,
+  validateInvoiceStatusTransition,
+} from '../../../lib/status-transitions';
 import {
   checkInvoiceAccess,
   checkPaymentAccess,
@@ -212,6 +216,19 @@ export class InvoicesService {
   ): Promise<InvoiceResponse> {
     await checkInvoiceAccess(this.db, invoiceId, activeOrganizationId);
 
+    if (input.status !== undefined) {
+      const currentInvoice = await this.db.query.invoice.findFirst({
+        where: (inv, { eq: eqOp }) => eqOp(inv.id, invoiceId),
+        columns: { status: true },
+      });
+      if (currentInvoice) {
+        validateInvoiceStatusTransition(
+          currentInvoice.status as StatusType,
+          input.status as StatusType
+        );
+      }
+    }
+
     const updateData = pickDefinedFields(
       {
         title: input.title,
@@ -334,7 +351,6 @@ export class InvoicesService {
       newPaidAmount >= existingInvoice.totalAmount ? 'paid' : 'partial';
 
     const newPayment = await this.db.transaction(async (tx) => {
-      // Get the next payment number for this organization
       const [maxResult] = await tx
         .select({ maxNumber: max(payment.paymentNumber) })
         .from(payment)
@@ -423,5 +439,26 @@ export class InvoicesService {
         })
         .where(eq(invoice.id, invoiceId));
     });
+  }
+
+  async markOverdueInvoices(organizationId?: string): Promise<{ updated: number }> {
+    const now = new Date();
+    const conditions = [
+      inArray(invoice.status, ['pending', 'partial']),
+      isNotNull(invoice.dueDate),
+      lt(invoice.dueDate, now),
+    ];
+
+    if (organizationId) {
+      conditions.push(eq(invoice.organizationId, organizationId));
+    }
+
+    const result = await this.db
+      .update(invoice)
+      .set({ status: 'overdue' })
+      .where(and(...conditions))
+      .returning({ id: invoice.id });
+
+    return { updated: result.length };
   }
 }

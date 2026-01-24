@@ -46,7 +46,6 @@ export const createAuditLogger = (db: Database, context: AuditContext) => {
 
       await db.insert(auditLog).values(record);
     } catch (error) {
-      // Audit logging should never block core operations
       logger.error('Failed to write audit log', {
         error: error instanceof Error ? error.message : String(error),
         entry,
@@ -56,7 +55,6 @@ export const createAuditLogger = (db: Database, context: AuditContext) => {
 
   return {
     log(entry: AuditEntry): void {
-      // Fire-and-forget - don't await
       void logAsync(entry);
     },
 

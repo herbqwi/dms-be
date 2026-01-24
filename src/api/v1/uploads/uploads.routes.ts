@@ -1,12 +1,10 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
-
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { BadRequestException } from '../../../lib/exceptions';
 import { checkPermission } from '../../../lib/rbac';
+import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { getOrganizationId } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
-import type { AppVariables } from '../../../types/hono';
 import {
   deleteFileRoute,
   getPresignedUploadUrlRoute,
@@ -16,7 +14,7 @@ import {
 import { UploadsService } from './uploads.service';
 
 export const uploadsRoutes = (_db: Database) => {
-  const app = new OpenAPIHono<{ Variables: AppVariables }>();
+  const app = createOpenAPIRouter();
   const uploadsService = new UploadsService();
 
   app.use('*', requireAuth);

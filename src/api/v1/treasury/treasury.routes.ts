@@ -1,14 +1,12 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
-
 import type { Database } from '../../../db';
+import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { getOrganizationId } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
-import type { AppVariables } from '../../../types/hono';
 import { getTreasuryBalanceRoute, getTreasurySummaryRoute } from './treasury.openapi';
 import { TreasuryService } from './treasury.service';
 
 export const treasuryRoutes = (db: Database) => {
-  const app = new OpenAPIHono<{ Variables: AppVariables }>();
+  const app = createOpenAPIRouter();
   const treasuryService = new TreasuryService(db);
 
   app.use('*', requireAuth);

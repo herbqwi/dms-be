@@ -1,14 +1,12 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
-
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
+import { createOpenAPIRouter } from '../../../lib/route-factory';
 import {
   getOrganizationId,
   getSubscriptionCache,
   withOrganizationAndPermission,
 } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
-import type { AppVariables } from '../../../types/hono';
 import {
   getPlansRoute,
   getSubscriptionRoute,
@@ -17,7 +15,7 @@ import {
 import { SubscriptionService } from './subscription.service';
 
 export const subscriptionRoutes = (db: Database) => {
-  const app = new OpenAPIHono<{ Variables: AppVariables }>();
+  const app = createOpenAPIRouter();
   const subscriptionService = new SubscriptionService(db);
 
   app.use('*', requireAuth);

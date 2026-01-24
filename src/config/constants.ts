@@ -182,7 +182,6 @@ export const BRANCH = {
   STATE_MAX_LENGTH: 100,
   POSTAL_CODE_MAX_LENGTH: 20,
   COUNTRY_MAX_LENGTH: 100,
-  DEFAULT_NAME: 'Main Branch',
   DEFAULT_CODE: 'MAIN',
 } as const;
 

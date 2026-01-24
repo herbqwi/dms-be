@@ -1,7 +1,7 @@
 import type { Context, Next } from 'hono';
 
 import { db } from '../db';
-import { UnauthorizedException } from '../lib/exceptions';
+import { ForbiddenException, UnauthorizedException } from '../lib/exceptions';
 import { createPermissionCache, getUserPermissionsCached } from '../lib/rbac';
 import { createSubscriptionCache } from '../lib/subscription-limits';
 
@@ -29,6 +29,11 @@ export const requireAuth = async (c: Context, next: Next) => {
       activeOrganizationId,
       c.get('permissionCache')
     );
+
+    if (!roleName && permissions.size === 0) {
+      throw new ForbiddenException('Not a member of this organization');
+    }
+
     c.set('permissions', permissions);
     c.set('userRole', roleName);
     c.set('isOwner', isOwner);

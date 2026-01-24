@@ -1,9 +1,7 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
-
 import type { Database } from '../../../db';
 import { UnauthorizedException } from '../../../lib/exceptions';
+import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { requireAuth } from '../../../middlewares/auth';
-import type { AppVariables } from '../../../types/hono';
 import {
   getEligibleOwnersRoute,
   getOwnedClinicsRoute,
@@ -12,7 +10,7 @@ import {
 import { AccountDeletionService } from './account-deletion.service';
 
 export const accountDeletionRoutes = (db: Database) => {
-  const app = new OpenAPIHono<{ Variables: AppVariables }>();
+  const app = createOpenAPIRouter();
   const accountDeletionService = new AccountDeletionService(db);
   app.use('*', requireAuth);
   app.openapi(getOwnedClinicsRoute, async (c) => {

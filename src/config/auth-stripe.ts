@@ -46,7 +46,7 @@ export function createStripePlugin(): BetterAuthPlugin[] {
 
   return [
     stripe({
-      stripeClient,
+      stripeClient: stripeClient!,
       stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET!,
       createCustomerOnSignUp: true,
       onCustomerCreate: async ({ stripeCustomer, user }) => {
@@ -274,14 +274,20 @@ export function createStripePlugin(): BetterAuthPlugin[] {
               amountPaid: paidInvoice.amount_paid,
             });
             if (paidSubscriptionId) {
-              subscriptionEvents.emit('payment_succeeded', {
-                subscriptionId: String(paidSubscriptionId),
-                referenceId: String(paidInvoice.customer),
-                metadata: {
-                  invoiceId: paidInvoice.id,
-                  amountPaid: paidInvoice.amount_paid,
-                },
+              const subscriptionRecord = await db.query.subscription.findFirst({
+                where: (s, { eq }) => eq(s.stripeSubscriptionId, String(paidSubscriptionId)),
+                columns: { referenceId: true },
               });
+              if (subscriptionRecord) {
+                subscriptionEvents.emit('payment_succeeded', {
+                  subscriptionId: String(paidSubscriptionId),
+                  referenceId: subscriptionRecord.referenceId,
+                  metadata: {
+                    invoiceId: paidInvoice.id,
+                    amountPaid: paidInvoice.amount_paid,
+                  },
+                });
+              }
             }
             break;
           }
@@ -295,31 +301,45 @@ export function createStripePlugin(): BetterAuthPlugin[] {
               customerId: failedInvoice.customer,
             });
             if (failedSubscriptionId) {
-              subscriptionEvents.emit('payment_failed', {
-                subscriptionId: String(failedSubscriptionId),
-                referenceId: String(failedInvoice.customer),
+              const subscriptionRecord = await db.query.subscription.findFirst({
+                where: (s, { eq }) => eq(s.stripeSubscriptionId, String(failedSubscriptionId)),
+                columns: { referenceId: true },
+              });
+              if (subscriptionRecord) {
+                subscriptionEvents.emit('payment_failed', {
+                  subscriptionId: String(failedSubscriptionId),
+                  referenceId: subscriptionRecord.referenceId,
+                  metadata: {
+                    invoiceId: failedInvoice.id,
+                  },
+                });
+              }
+            }
+            break;
+          }
+          case 'customer.subscription.trial_will_end': {
+            const trialSub = event.data.object;
+            logger.info({
+              event: 'trial_will_end_soon',
+              subscriptionId: trialSub.id,
+              customerId: trialSub.customer,
+              trialEnd: trialSub.trial_end,
+            });
+            const trialSubRecord = await db.query.subscription.findFirst({
+              where: (s, { eq }) => eq(s.stripeSubscriptionId, trialSub.id),
+              columns: { referenceId: true },
+            });
+            if (trialSubRecord) {
+              subscriptionEvents.emit('trial_ending_soon', {
+                subscriptionId: trialSub.id,
+                referenceId: trialSubRecord.referenceId,
                 metadata: {
-                  invoiceId: failedInvoice.id,
+                  trialEnd: trialSub.trial_end,
                 },
               });
             }
             break;
           }
-          case 'customer.subscription.trial_will_end':
-            logger.info({
-              event: 'trial_will_end_soon',
-              subscriptionId: event.data.object.id,
-              customerId: event.data.object.customer,
-              trialEnd: event.data.object.trial_end,
-            });
-            subscriptionEvents.emit('trial_ending_soon', {
-              subscriptionId: event.data.object.id,
-              referenceId: String(event.data.object.customer),
-              metadata: {
-                trialEnd: event.data.object.trial_end,
-              },
-            });
-            break;
         }
       },
     }),

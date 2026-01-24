@@ -1,12 +1,87 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, gt, lt, ne, or } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { appointment, dentist, patient, user } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
-import { NotFoundException } from '../../../lib/exceptions';
+import { ConflictException, NotFoundException } from '../../../lib/exceptions';
 import type { AppointmentResponse } from './appointments.schema';
 
 export { ensureOrganizationAccess };
+
+const NON_CONFLICTING_STATUSES = ['cancelled', 'no_show'] as const;
+
+export interface ConflictCheckParams {
+  dentistId: string;
+  patientId: string;
+  startTime: Date;
+  endTime: Date;
+  excludeAppointmentId?: string;
+}
+
+export const checkAppointmentConflicts = async (
+  db: Database,
+  organizationId: string,
+  params: ConflictCheckParams
+): Promise<void> => {
+  const { dentistId, patientId, startTime, endTime, excludeAppointmentId } = params;
+
+  const baseConditions = [
+    eq(appointment.organizationId, organizationId),
+    lt(appointment.startTime, endTime),
+    gt(appointment.endTime, startTime),
+  ];
+
+  if (excludeAppointmentId) {
+    baseConditions.push(ne(appointment.id, excludeAppointmentId));
+  }
+
+  const conflicts = await db
+    .select({
+      id: appointment.id,
+      dentistId: appointment.dentistId,
+      patientId: appointment.patientId,
+      status: appointment.status,
+    })
+    .from(appointment)
+    .where(
+      and(
+        ...baseConditions,
+        or(eq(appointment.dentistId, dentistId), eq(appointment.patientId, patientId))
+      )
+    );
+
+  const activeConflicts = conflicts.filter(
+    (c) => !NON_CONFLICTING_STATUSES.includes(c.status as (typeof NON_CONFLICTING_STATUSES)[number])
+  );
+
+  if (activeConflicts.length === 0) {
+    return;
+  }
+
+  const dentistConflict = activeConflicts.find((c) => c.dentistId === dentistId);
+  const patientConflict = activeConflicts.find((c) => c.patientId === patientId);
+
+  if (dentistConflict && patientConflict && dentistConflict.id === patientConflict.id) {
+    throw new ConflictException(
+      'This time slot conflicts with an existing appointment for both the dentist and patient',
+      'APPOINTMENT_CONFLICT'
+    );
+  }
+
+  if (dentistConflict) {
+    throw new ConflictException(
+      'The dentist already has an appointment during this time',
+      'DENTIST_CONFLICT'
+    );
+  }
+
+  if (patientConflict) {
+    throw new ConflictException(
+      'The patient already has an appointment during this time',
+      'PATIENT_CONFLICT'
+    );
+  }
+};
 
 export const checkAppointmentAccess = createAccessChecker(
   'Appointment',

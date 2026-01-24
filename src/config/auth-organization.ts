@@ -36,9 +36,10 @@ export function createOrganizationPlugin() {
     },
     organizationHooks: {
       beforeCreateOrganization: async ({ organization: orgInput }) => {
+        const orgName = orgInput.name || 'organization';
         const baseSlug =
           orgInput.slug ||
-          orgInput.name
+          orgName
             .toLowerCase()
             .trim()
             .replace(/[\s_]+/g, '-')
@@ -56,40 +57,36 @@ export function createOrganizationPlugin() {
       },
       afterCreateOrganization: async ({ organization: org, user }) => {
         try {
-          await db.insert(dentist).values({
-            userId: user.id,
-            organizationId: org.id,
-          });
+          await db.transaction(async (tx) => {
+            await tx.insert(dentist).values({
+              userId: user.id,
+              organizationId: org.id,
+            });
 
-          logger.info({
-            event: 'dentist_created_for_owner',
-            organizationId: org.id,
-            userId: user.id,
+            logger.info({
+              event: 'dentist_created_for_owner',
+              organizationId: org.id,
+              userId: user.id,
+            });
+
+            await tx.insert(branch).values({
+              name: org.name,
+              code: BRANCH.DEFAULT_CODE,
+              isMain: true,
+              isActive: true,
+              organizationId: org.id,
+            });
+
+            logger.info({
+              event: 'default_branch_created',
+              organizationId: org.id,
+            });
           });
         } catch (error) {
           logger.error({
-            event: 'dentist_creation_for_owner_failed',
+            event: 'organization_setup_failed',
             organizationId: org.id,
             userId: user.id,
-            error: error instanceof Error ? error.message : 'Unknown error',
-          });
-        }
-        try {
-          await db.insert(branch).values({
-            name: BRANCH.DEFAULT_NAME,
-            code: BRANCH.DEFAULT_CODE,
-            isMain: true,
-            isActive: true,
-            organizationId: org.id,
-          });
-          logger.info({
-            event: 'default_branch_created',
-            organizationId: org.id,
-          });
-        } catch (error) {
-          logger.error({
-            event: 'default_branch_creation_failed',
-            organizationId: org.id,
             error: error instanceof Error ? error.message : 'Unknown error',
           });
         }
@@ -172,15 +169,16 @@ export function createOrganizationPlugin() {
                 eq(invitation.organizationId, org.id),
                 eq(invitation.status, 'pending')
               )
-            );
+            )
+            .returning({ id: invitation.id });
 
-          if (result.rowCount && result.rowCount > 0) {
+          if (result.length > 0) {
             logger.info({
               event: 'pending_invitations_cancelled_on_member_add',
               organizationId: org.id,
               userId: user.id,
               email: user.email,
-              cancelledCount: result.rowCount,
+              cancelledCount: result.length,
             });
           }
         } catch (error) {
@@ -198,10 +196,8 @@ export function createOrganizationPlugin() {
         const userId = member.userId;
         const organizationId = org.id;
 
-        // When role changes TO "dentist", ensure dentist record exists
         if (newRole === 'dentist' && previousRole !== 'dentist') {
           try {
-            // Check if dentist record already exists
             const existingDentist = await db
               .select({ id: dentist.id })
               .from(dentist)
@@ -209,7 +205,6 @@ export function createOrganizationPlugin() {
               .limit(1);
 
             if (existingDentist.length === 0) {
-              // Create dentist record
               await db.insert(dentist).values({
                 userId,
                 organizationId,
@@ -241,7 +236,6 @@ export function createOrganizationPlugin() {
           }
         }
 
-        // When role changes FROM "dentist" to something else, remove dentist record
         if (previousRole === 'dentist' && newRole !== 'dentist') {
           try {
             await db

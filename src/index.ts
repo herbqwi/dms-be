@@ -17,10 +17,14 @@ import { RATE_LIMIT } from './config/constants';
 import { env } from './config/env';
 import { logger, requestLogger } from './config/logger';
 import { checkDatabaseHealth, closeDatabaseConnection, db } from './db';
+import { validationHook } from './lib/openapi-hook';
+import { startScheduledJobs, stopScheduledJobs } from './lib/scheduled-jobs';
 import { errorHandler, notFoundHandler } from './middlewares/error-handler';
 import type { AppVariables } from './types/hono';
 
-const app = new OpenAPIHono<{ Variables: AppVariables }>();
+const app = new OpenAPIHono<{ Variables: AppVariables }>({
+  defaultHook: validationHook,
+});
 
 app.use('*', secureHeaders());
 app.use('*', requestId());
@@ -146,6 +150,8 @@ const server = Bun.serve({
 
 logger.info(`Server running at http://${host}:${port}`);
 
+startScheduledJobs(db);
+
 const SHUTDOWN_TIMEOUT = 30000;
 
 const shutdown = async (signal: string) => {
@@ -159,6 +165,8 @@ const shutdown = async (signal: string) => {
   try {
     server.stop();
     logger.info('Server stopped accepting new connections');
+
+    stopScheduledJobs();
 
     await closeDatabaseConnection();
 

@@ -260,31 +260,24 @@ const validateSubscriptionAccess = (subscriptionInfo: SubscriptionInfo): void =>
   if (subscriptionInfo.status === 'none') {
     throw new ForbiddenException(
       'No active subscription found. Please start a free trial or subscribe to a plan.',
-      {
-        code: 'NO_SUBSCRIPTION',
-        status: subscriptionInfo.status,
-      }
+      'NO_SUBSCRIPTION',
+      { status: subscriptionInfo.status }
     );
   }
 
   if (subscriptionInfo.isTrialExpired) {
     throw new ForbiddenException(
       'Your free trial has expired. Please subscribe to continue using the service.',
-      {
-        code: 'TRIAL_EXPIRED',
-        status: subscriptionInfo.status,
-        trialEnd: subscriptionInfo.trialEnd,
-      }
+      'TRIAL_EXPIRED',
+      { status: subscriptionInfo.status, trialEnd: subscriptionInfo.trialEnd }
     );
   }
 
   if (!subscriptionInfo.hasAccess) {
     throw new ForbiddenException(
       'Your subscription is not active. Please renew your subscription to continue.',
-      {
-        code: 'SUBSCRIPTION_INACTIVE',
-        status: subscriptionInfo.status,
-      }
+      'SUBSCRIPTION_INACTIVE',
+      { status: subscriptionInfo.status }
     );
   }
 };
@@ -298,11 +291,12 @@ const validateSubscriptionLimit = (
   const currentUsage = subscriptionInfo.usage[config.usageKey];
 
   if (!isUnlimited(limit) && currentUsage >= limit) {
-    throw new ForbiddenException(
-      config.message,
-      'SUBSCRIPTION_LIMIT_REACHED',
-      { limitType, currentUsage, limit, plan: subscriptionInfo.plan }
-    );
+    throw new ForbiddenException(config.message, 'SUBSCRIPTION_LIMIT_REACHED', {
+      limitType,
+      currentUsage,
+      limit,
+      plan: subscriptionInfo.plan,
+    });
   }
 };
 

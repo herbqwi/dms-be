@@ -1,10 +1,8 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
-
 import type { Database } from '../../../db';
+import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { getOrganizationId, requireParam } from '../../../lib/route-helpers';
 import { sseManager } from '../../../lib/sse-manager';
 import { requireAuth } from '../../../middlewares/auth';
-import type { AppVariables } from '../../../types/hono';
 import {
   getNotificationsRoute,
   getUnreadCountRoute,
@@ -14,7 +12,7 @@ import {
 import { NotificationsService } from './notifications.service';
 
 export const notificationsRoutes = (db: Database) => {
-  const app = new OpenAPIHono<{ Variables: AppVariables }>();
+  const app = createOpenAPIRouter();
   const notificationsService = new NotificationsService(db);
 
   app.use('*', requireAuth);
@@ -71,30 +69,48 @@ export const notificationsRoutes = (db: Database) => {
       return c.json({ error: 'Unauthorized' }, 401);
     }
 
+    let keepaliveInterval: ReturnType<typeof setInterval> | null = null;
+    let isCleanedUp = false;
+
+    const cleanup = (controller: ReadableStreamDefaultController) => {
+      if (isCleanedUp) return;
+      isCleanedUp = true;
+      if (keepaliveInterval) {
+        clearInterval(keepaliveInterval);
+        keepaliveInterval = null;
+      }
+      sseManager.removeClient(userId, organizationId, controller);
+      try {
+        controller.close();
+      } catch {
+        void 0;
+      }
+    };
+
     const stream = new ReadableStream({
       start(controller) {
         sseManager.addClient(userId, organizationId, controller);
 
-        const keepaliveInterval = setInterval(() => {
-          sseManager.sendKeepalive(controller);
+        keepaliveInterval = setInterval(() => {
+          const success = sseManager.sendKeepalive(controller);
+          if (!success) {
+            cleanup(controller);
+          }
         }, sseManager.getKeepaliveInterval());
 
-        const connected = sseManager['formatSSEMessage']('connected', {
+        const connected = sseManager.formatMessage('connected', {
           userId,
           organizationId,
           timestamp: Date.now(),
         });
         controller.enqueue(new TextEncoder().encode(connected));
 
-        c.req.raw.signal.addEventListener('abort', () => {
+        c.req.raw.signal.addEventListener('abort', () => cleanup(controller));
+      },
+      cancel() {
+        if (keepaliveInterval) {
           clearInterval(keepaliveInterval);
-          sseManager.removeClient(userId, organizationId, controller);
-          try {
-            controller.close();
-          } catch {
-            // Already closed
-          }
-        });
+        }
       },
     });
 
@@ -103,6 +119,7 @@ export const notificationsRoutes = (db: Database) => {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
         Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
       },
     });
   });

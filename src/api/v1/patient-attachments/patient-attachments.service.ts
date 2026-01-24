@@ -124,10 +124,7 @@ export class PatientAttachmentsService {
     return this.serializeAttachment(updatedAttachment);
   }
 
-  async deleteAttachment(
-    activeOrganizationId: string | null,
-    attachmentId: string
-  ): Promise<void> {
+  async deleteAttachment(activeOrganizationId: string | null, attachmentId: string): Promise<void> {
     await checkPatientAttachmentAccess(this.db, attachmentId, activeOrganizationId);
 
     const attachment = await this.db.query.patientAttachment.findFirst({
@@ -147,13 +144,11 @@ export class PatientAttachmentsService {
         await deleteFile(attachment.thumbnailKey);
       }
     } catch {
-      // Log but don't fail if S3 delete fails
+      void 0;
     }
   }
 
-  private serializeAttachment(
-    a: typeof patientAttachment.$inferSelect
-  ): PatientAttachmentResponse {
+  private serializeAttachment(a: typeof patientAttachment.$inferSelect): PatientAttachmentResponse {
     return {
       ...a,
       url: getFileUrl(a.key),

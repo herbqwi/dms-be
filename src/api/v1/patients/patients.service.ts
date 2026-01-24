@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ilike, or, sql, sum } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, or, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { invoice, patient, treatmentPlan } from '../../../db/schema';
@@ -107,13 +107,9 @@ export class PatientsService {
         .select({
           patient: patient,
           totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
-          totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as('total_invoiced'),
-          lastTreatmentTitle: sql<string | null>`(
-            SELECT ${treatmentPlan.title} FROM ${treatmentPlan}
-            WHERE ${treatmentPlan.patientId} = ${patient.id}
-            ORDER BY ${treatmentPlan.createdAt} DESC
-            LIMIT 1
-          )`.as('last_treatment_title'),
+          totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as(
+            'total_invoiced'
+          ),
         })
         .from(patient)
         .leftJoin(
@@ -128,11 +124,34 @@ export class PatientsService {
       this.db.select({ count: count() }).from(patient).where(whereClause),
     ]);
 
+    const patientIds = patientsWithFinancials.map((row) => row.patient.id);
+    const lastTreatmentMap = new Map<string, string>();
+
+    if (patientIds.length > 0) {
+      const latestTreatments = await this.db
+        .select({
+          patientId: treatmentPlan.patientId,
+          title: treatmentPlan.title,
+          rowNum:
+            sql<number>`ROW_NUMBER() OVER (PARTITION BY ${treatmentPlan.patientId} ORDER BY ${treatmentPlan.createdAt} DESC)`.as(
+              'row_num'
+            ),
+        })
+        .from(treatmentPlan)
+        .where(inArray(treatmentPlan.patientId, patientIds));
+
+      for (const treatment of latestTreatments) {
+        if (treatment.rowNum === 1 && treatment.patientId) {
+          lastTreatmentMap.set(treatment.patientId, treatment.title);
+        }
+      }
+    }
+
     const serializedPatients = patientsWithFinancials.map((row) => ({
       ...this.serializePatient(row.patient),
       totalPaid: Number(row.totalPaid),
       totalUnpaid: Number(row.totalInvoiced) - Number(row.totalPaid),
-      lastTreatmentTitle: row.lastTreatmentTitle,
+      lastTreatmentTitle: lastTreatmentMap.get(row.patient.id) ?? null,
     }));
     const total = totalResult[0]?.count ?? 0;
 
@@ -194,7 +213,9 @@ export class PatientsService {
       .select({
         patient: patient,
         totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
-        totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as('total_invoiced'),
+        totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as(
+          'total_invoiced'
+        ),
         lastTreatmentTitle: sql<string | null>`(
           SELECT ${treatmentPlan.title} FROM ${treatmentPlan}
           WHERE ${treatmentPlan.patientId} = ${patient.id}
@@ -270,8 +291,12 @@ export class PatientsService {
       const [[financialData], [treatmentData]] = await Promise.all([
         this.db
           .select({
-            totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
-            totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as('total_invoiced'),
+            totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as(
+              'total_paid'
+            ),
+            totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as(
+              'total_invoiced'
+            ),
           })
           .from(invoice)
           .where(and(eq(invoice.patientId, patientId), sql`${invoice.status} != 'cancelled'`)),
@@ -286,7 +311,8 @@ export class PatientsService {
       return {
         ...this.serializePatient(updatedPatient),
         totalPaid: Number(financialData?.totalPaid ?? 0),
-        totalUnpaid: Number(financialData?.totalInvoiced ?? 0) - Number(financialData?.totalPaid ?? 0),
+        totalUnpaid:
+          Number(financialData?.totalInvoiced ?? 0) - Number(financialData?.totalPaid ?? 0),
         lastTreatmentTitle: treatmentData?.title ?? null,
       };
     } catch (error) {
@@ -304,6 +330,9 @@ export class PatientsService {
       ...p,
       dateOfBirth: p.dateOfBirth || null,
       age: calculateAge(p.dateOfBirth),
+      totalPaid: 0,
+      totalUnpaid: 0,
+      lastTreatmentTitle: null,
     };
   }
 }

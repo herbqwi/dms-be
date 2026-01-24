@@ -35,23 +35,27 @@ export class RolesService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
 
     try {
-      const [newRole] = await this.db
-        .insert(role)
-        .values({
-          name: input.name,
-          description: input.description || null,
-          organizationId,
-          isSystem: false,
-        })
-        .returning();
+      const newRole = await this.db.transaction(async (tx) => {
+        const [insertedRole] = await tx
+          .insert(role)
+          .values({
+            name: input.name,
+            description: input.description || null,
+            organizationId,
+            isSystem: false,
+          })
+          .returning();
 
-      if (!newRole) {
-        throw new BadRequestException('Failed to create role');
-      }
+        if (!insertedRole) {
+          throw new BadRequestException('Failed to create role');
+        }
 
-      if (input.permissionIds && input.permissionIds.length > 0) {
-        await this.assignPermissionsToRole(newRole.id, input.permissionIds);
-      }
+        if (input.permissionIds && input.permissionIds.length > 0) {
+          await this.assignPermissionsToRoleWithTx(tx, insertedRole.id, input.permissionIds);
+        }
+
+        return insertedRole;
+      });
 
       return this.getRoleWithPermissions(activeOrganizationId, newRole.id);
     } catch (error) {
@@ -194,11 +198,13 @@ export class RolesService {
     const existingRole = await checkRoleAccess(this.db, roleId, activeOrganizationId);
     ensureNotSystemRole(existingRole, 'update');
 
-    await this.db.delete(rolePermission).where(eq(rolePermission.roleId, roleId));
+    await this.db.transaction(async (tx) => {
+      await tx.delete(rolePermission).where(eq(rolePermission.roleId, roleId));
 
-    if (input.permissionIds.length > 0) {
-      await this.assignPermissionsToRole(roleId, input.permissionIds);
-    }
+      if (input.permissionIds.length > 0) {
+        await this.assignPermissionsToRoleWithTx(tx, roleId, input.permissionIds);
+      }
+    });
 
     return this.getRoleWithPermissions(activeOrganizationId, roleId);
   }
@@ -222,8 +228,12 @@ export class RolesService {
     return createPaginatedResponse(permissions, total, page, limit);
   }
 
-  private async assignPermissionsToRole(roleId: string, permissionIds: string[]): Promise<void> {
-    const existingPermissions = await this.db
+  private async assignPermissionsToRoleWithTx(
+    tx: Database | Parameters<Parameters<Database['transaction']>[0]>[0],
+    roleId: string,
+    permissionIds: string[]
+  ): Promise<void> {
+    const existingPermissions = await tx
       .select({ id: permission.id })
       .from(permission)
       .where(inArray(permission.id, permissionIds));
@@ -231,7 +241,7 @@ export class RolesService {
     const validPermissionIds = existingPermissions.map((p) => p.id);
 
     if (validPermissionIds.length > 0) {
-      await this.db.insert(rolePermission).values(
+      await tx.insert(rolePermission).values(
         validPermissionIds.map((permId) => ({
           roleId,
           permissionId: permId,

@@ -3,7 +3,11 @@ import { and, eq } from 'drizzle-orm';
 import type { Database } from '../../../db';
 import { dentist, invitation, member, organization, user } from '../../../db/schema';
 import { ForbiddenException, NotFoundException } from '../../../lib/exceptions';
-import type { DeleteMemberResponse, OrganizationWithOwner, StaffResponse } from './organizations.schema';
+import type {
+  DeleteMemberResponse,
+  OrganizationWithOwner,
+  StaffResponse,
+} from './organizations.schema';
 
 export class OrganizationsService {
   constructor(private db: Database) {}
@@ -124,28 +128,30 @@ export class OrganizationsService {
         .where(and(eq(member.id, memberId), eq(member.organizationId, organizationId)))
         .limit(1),
     ]);
-    if (requestingMember.length === 0) {
+    const requester = requestingMember[0];
+    if (!requester) {
       throw new ForbiddenException('You are not a member of this organization');
     }
-    const requesterRole = requestingMember[0].role;
-    if (requesterRole !== 'owner' && requesterRole !== 'admin') {
+    if (requester.role !== 'owner' && requester.role !== 'admin') {
       throw new ForbiddenException('Only owners and admins can remove members');
     }
-    if (targetMember.length === 0) {
+    const target = targetMember[0];
+    if (!target) {
       throw new NotFoundException('Member not found');
     }
-    const target = targetMember[0];
     if (target.role === 'owner') {
       throw new ForbiddenException('Cannot remove the organization owner');
     }
     if (target.userId === requestingUserId) {
       throw new ForbiddenException('Cannot remove yourself');
     }
-    if (requesterRole === 'admin' && target.role === 'admin') {
+    if (requester.role === 'admin' && target.role === 'admin') {
       throw new ForbiddenException('Admins cannot remove other admins');
     }
     await this.db.transaction(async (tx) => {
-      await tx.delete(dentist).where(and(eq(dentist.userId, target.userId), eq(dentist.organizationId, organizationId)));
+      await tx
+        .delete(dentist)
+        .where(and(eq(dentist.userId, target.userId), eq(dentist.organizationId, organizationId)));
       await tx.delete(member).where(eq(member.id, memberId));
     });
     return { success: true };

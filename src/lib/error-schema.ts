@@ -6,14 +6,20 @@ export const fieldErrorSchema = z.object({
   value: z.unknown().optional(),
 });
 
-export const errorDetailsSchema = z.object({
-  field: z.string().optional(),
-  fields: z.array(fieldErrorSchema).optional(),
-  issues: z.array(z.object({
-    field: z.string(),
-    message: z.string().optional(),
-  })).optional(),
-}).passthrough();
+export const errorDetailsSchema = z
+  .object({
+    field: z.string().optional(),
+    fields: z.array(fieldErrorSchema).optional(),
+    issues: z
+      .array(
+        z.object({
+          field: z.string(),
+          message: z.string().optional(),
+        })
+      )
+      .optional(),
+  })
+  .loose();
 
 export const errorResponseSchema = z.object({
   success: z.literal(false),

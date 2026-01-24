@@ -1,15 +1,13 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
-
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { triggerAppointmentAssignedNotification } from '../../../lib/notification-triggers';
+import { createOpenAPIRouter } from '../../../lib/route-factory';
 import {
   getSubscriptionCache,
   requireParam,
   withOrganizationAndPermission,
 } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
-import type { AppVariables } from '../../../types/hono';
 import {
   createAppointmentRoute,
   deleteAppointmentRoute,
@@ -20,7 +18,7 @@ import {
 import { AppointmentsService } from './appointments.service';
 
 export const appointmentsRoutes = (db: Database) => {
-  const app = new OpenAPIHono<{ Variables: AppVariables }>();
+  const app = createOpenAPIRouter();
   const appointmentsService = new AppointmentsService(db);
 
   app.use('*', requireAuth);

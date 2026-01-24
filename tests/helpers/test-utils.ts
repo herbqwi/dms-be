@@ -107,6 +107,7 @@ export const createTestApp = (db: Database, options: TestAppOptions = {}) => {
         email: 'test@example.com',
         emailVerified: true,
         image: null,
+        twoFactorEnabled: false,
         createdAt: new Date(),
         updatedAt: new Date(),
       });

@@ -275,7 +275,10 @@ export class DentistsService {
       .from(member)
       .innerJoin(user, eq(member.userId, user.id))
       .where(
-        and(eq(member.organizationId, organizationId), notInArray(member.userId, existingDentistUserIds))
+        and(
+          eq(member.organizationId, organizationId),
+          notInArray(member.userId, existingDentistUserIds)
+        )
       );
     return membersResult;
   }
@@ -296,10 +299,14 @@ export class DentistsService {
     }
     if (memberRecord.role === 'member') {
       await auth.api.updateMemberRole({
+        headers: new Headers(),
         body: { memberId, role: 'dentist', organizationId },
       });
       const newDentist = await this.db.query.dentist.findFirst({
-        where: and(eq(dentist.userId, memberRecord.userId), eq(dentist.organizationId, organizationId)),
+        where: and(
+          eq(dentist.userId, memberRecord.userId),
+          eq(dentist.organizationId, organizationId)
+        ),
       });
       if (!newDentist) {
         throw new BadRequestException('Failed to create dentist record');

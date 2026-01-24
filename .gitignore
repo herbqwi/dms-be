@@ -96,3 +96,34 @@ temp/
 
 # Generated files
 openapi-output.json
+
+# Cursor IDE
+.cursor/
+
+# BMAD Framework (development only)
+_bmad/
+
+# Backup files
+*.bak
+*.backup
+*~
+
+# OS-specific
+.AppleDouble
+.LSOverride
+Network Trash Folder
+Temporary Items
+.apdisk
+
+# Test artifacts
+test-results/
+playwright-report/
+*.snap
+
+# Misc development
+.turbo/
+.vercel/
+.netlify/
+*.tgz
+package-lock.json
+yarn.lock

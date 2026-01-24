@@ -1,6 +1,8 @@
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
+import { ZodError } from 'zod';
+
 import { ERROR_CODES } from '../config/constants';
 import { logger } from '../config/logger';
 import type { ErrorResponse } from '../lib/error-schema';
@@ -39,6 +41,7 @@ function extractZodFieldErrors(err: unknown): ErrorDetails | undefined {
   const zodError = err as { issues: Array<{ path: (string | number)[]; message: string }> };
   if (!Array.isArray(zodError.issues) || zodError.issues.length === 0) return undefined;
   const firstIssue = zodError.issues[0];
+  if (!firstIssue) return undefined;
   if (firstIssue.path.length > 0) {
     return {
       field: String(firstIssue.path[firstIssue.path.length - 1]),
@@ -96,7 +99,7 @@ export const errorHandler = (err: Error | HTTPException, c: Context) => {
     );
   }
 
-  if (err.name === 'ZodError') {
+  if (err instanceof ZodError) {
     const fieldErrors = extractZodFieldErrors(err);
     return c.json<ErrorResponse>(
       {

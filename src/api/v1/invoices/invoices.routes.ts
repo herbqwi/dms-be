@@ -1,5 +1,3 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
-
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { createAuditLogger, extractAuditContext } from '../../../lib/audit';
@@ -7,9 +5,9 @@ import {
   triggerInvoiceCreatedNotification,
   triggerPaymentReceivedNotification,
 } from '../../../lib/notification-triggers';
+import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { requireParam, withOrganizationAndPermission } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
-import type { AppVariables } from '../../../types/hono';
 import {
   addPaymentRoute,
   cancelInvoiceRoute,
@@ -30,7 +28,7 @@ const createAuditLoggerForContext = (
 };
 
 export const invoicesRoutes = (db: Database) => {
-  const app = new OpenAPIHono<{ Variables: AppVariables }>();
+  const app = createOpenAPIRouter();
   const invoicesService = new InvoicesService(db);
 
   app.use('*', requireAuth);

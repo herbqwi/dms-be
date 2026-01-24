@@ -39,8 +39,9 @@ const baseLayout = (content: string): string => `
 `;
 
 const getInitial = (name: string): string => {
-  if (!name || name.trim() === '') return '?';
-  return name.trim()[0].toUpperCase();
+  const trimmed = name?.trim();
+  if (!trimmed) return '?';
+  return trimmed[0]?.toUpperCase() ?? '?';
 };
 
 const avatar = (name: string, image?: string, color: string = COLORS.primary): string => {

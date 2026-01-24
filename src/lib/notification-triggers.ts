@@ -1,6 +1,7 @@
 import { count, eq } from 'drizzle-orm';
 
 import { NotificationsService } from '../api/v1/notifications/notifications.service';
+import { logger } from '../config/logger';
 import type { Database } from '../db';
 import { dentist, patient } from '../db/schema';
 import { sseManager } from './sse-manager';
@@ -33,23 +34,32 @@ export async function triggerInvoiceCreatedNotification(
   organizationId: string,
   data: InvoiceNotificationData
 ): Promise<void> {
-  const service = new NotificationsService(db);
+  try {
+    const service = new NotificationsService(db);
 
-  const notification = await service.createNotification({
-    userId,
-    organizationId,
-    type: 'invoice_created',
-    titleKey: 'notifications.types.invoiceCreated.title',
-    descriptionKey: 'notifications.types.invoiceCreated.description',
-    metadata: {
+    const notification = await service.createNotification({
+      userId,
+      organizationId,
+      type: 'invoice_created',
+      titleKey: 'notifications.types.invoiceCreated.title',
+      descriptionKey: 'notifications.types.invoiceCreated.description',
+      metadata: {
+        invoiceId: data.invoiceId,
+        invoiceNumber: data.invoiceNumber,
+        patientId: data.patientId,
+        patientName: `${data.patientFirstName} ${data.patientLastName}`,
+      },
+    });
+
+    sseManager.broadcast(userId, organizationId, notification);
+  } catch (error) {
+    logger.error('[Notification] Failed to trigger invoice_created notification', {
+      userId,
+      organizationId,
       invoiceId: data.invoiceId,
-      invoiceNumber: data.invoiceNumber,
-      patientId: data.patientId,
-      patientName: `${data.patientFirstName} ${data.patientLastName}`,
-    },
-  });
-
-  sseManager.broadcast(userId, organizationId, notification);
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 export async function triggerPaymentReceivedNotification(
@@ -58,23 +68,32 @@ export async function triggerPaymentReceivedNotification(
   organizationId: string,
   data: PaymentNotificationData
 ): Promise<void> {
-  const service = new NotificationsService(db);
+  try {
+    const service = new NotificationsService(db);
 
-  const notification = await service.createNotification({
-    userId,
-    organizationId,
-    type: 'payment_received',
-    titleKey: 'notifications.types.paymentReceived.title',
-    descriptionKey: 'notifications.types.paymentReceived.description',
-    metadata: {
+    const notification = await service.createNotification({
+      userId,
+      organizationId,
+      type: 'payment_received',
+      titleKey: 'notifications.types.paymentReceived.title',
+      descriptionKey: 'notifications.types.paymentReceived.description',
+      metadata: {
+        paymentId: data.paymentId,
+        amount: data.amount,
+        invoiceId: data.invoiceId,
+        invoiceNumber: data.invoiceNumber,
+      },
+    });
+
+    sseManager.broadcast(userId, organizationId, notification);
+  } catch (error) {
+    logger.error('[Notification] Failed to trigger payment_received notification', {
+      userId,
+      organizationId,
       paymentId: data.paymentId,
-      amount: data.amount,
-      invoiceId: data.invoiceId,
-      invoiceNumber: data.invoiceNumber,
-    },
-  });
-
-  sseManager.broadcast(userId, organizationId, notification);
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 export async function triggerFirstPatientNotification(
@@ -82,27 +101,35 @@ export async function triggerFirstPatientNotification(
   userId: string,
   organizationId: string
 ): Promise<void> {
-  const [result] = await db
-    .select({ count: count() })
-    .from(patient)
-    .where(eq(patient.organizationId, organizationId));
+  try {
+    const [result] = await db
+      .select({ count: count() })
+      .from(patient)
+      .where(eq(patient.organizationId, organizationId));
 
-  if (result?.count !== 1) {
-    return;
+    if (result?.count !== 1) {
+      return;
+    }
+
+    const service = new NotificationsService(db);
+
+    const notification = await service.createNotification({
+      userId,
+      organizationId,
+      type: 'first_patient',
+      titleKey: 'notifications.types.firstPatient.title',
+      descriptionKey: 'notifications.types.firstPatient.description',
+      metadata: {},
+    });
+
+    sseManager.broadcast(userId, organizationId, notification);
+  } catch (error) {
+    logger.error('[Notification] Failed to trigger first_patient notification', {
+      userId,
+      organizationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
-
-  const service = new NotificationsService(db);
-
-  const notification = await service.createNotification({
-    userId,
-    organizationId,
-    type: 'first_patient',
-    titleKey: 'notifications.types.firstPatient.title',
-    descriptionKey: 'notifications.types.firstPatient.description',
-    metadata: {},
-  });
-
-  sseManager.broadcast(userId, organizationId, notification);
 }
 
 export async function triggerAppointmentAssignedNotification(
@@ -112,33 +139,43 @@ export async function triggerAppointmentAssignedNotification(
   dentistId: string,
   data: AppointmentNotificationData
 ): Promise<void> {
-  const dentistRecord = await db.query.dentist.findFirst({
-    where: eq(dentist.id, dentistId),
-    columns: { userId: true },
-  });
+  try {
+    const dentistRecord = await db.query.dentist.findFirst({
+      where: eq(dentist.id, dentistId),
+      columns: { userId: true },
+    });
 
-  if (!dentistRecord) {
-    return;
-  }
+    if (!dentistRecord) {
+      return;
+    }
 
-  if (dentistRecord.userId === creatorUserId) {
-    return;
-  }
+    if (dentistRecord.userId === creatorUserId) {
+      return;
+    }
 
-  const service = new NotificationsService(db);
+    const service = new NotificationsService(db);
 
-  const notification = await service.createNotification({
-    userId: dentistRecord.userId,
-    organizationId,
-    type: 'appointment_assigned',
-    titleKey: 'notifications.types.appointmentAssigned.title',
-    descriptionKey: 'notifications.types.appointmentAssigned.description',
-    metadata: {
+    const notification = await service.createNotification({
+      userId: dentistRecord.userId,
+      organizationId,
+      type: 'appointment_assigned',
+      titleKey: 'notifications.types.appointmentAssigned.title',
+      descriptionKey: 'notifications.types.appointmentAssigned.description',
+      metadata: {
+        appointmentId: data.appointmentId,
+        patientName: `${data.patientFirstName} ${data.patientLastName}`,
+        assignedBy: data.assignedByUserName,
+      },
+    });
+
+    sseManager.broadcast(dentistRecord.userId, organizationId, notification);
+  } catch (error) {
+    logger.error('[Notification] Failed to trigger appointment_assigned notification', {
+      creatorUserId,
+      organizationId,
+      dentistId,
       appointmentId: data.appointmentId,
-      patientName: `${data.patientFirstName} ${data.patientLastName}`,
-      assignedBy: data.assignedByUserName,
-    },
-  });
-
-  sseManager.broadcast(dentistRecord.userId, organizationId, notification);
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }

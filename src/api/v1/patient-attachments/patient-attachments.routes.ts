@@ -1,10 +1,8 @@
-import { OpenAPIHono } from '@hono/zod-openapi';
-
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
+import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { requireParam, withOrganizationAndPermission } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
-import type { AppVariables } from '../../../types/hono';
 import {
   createPatientAttachmentRoute,
   deletePatientAttachmentRoute,
@@ -15,7 +13,7 @@ import {
 import { PatientAttachmentsService } from './patient-attachments.service';
 
 export const patientAttachmentsRoutes = (db: Database) => {
-  const app = new OpenAPIHono<{ Variables: AppVariables }>();
+  const app = createOpenAPIRouter();
   const attachmentsService = new PatientAttachmentsService(db);
 
   app.use('*', requireAuth);
@@ -33,12 +31,7 @@ export const patientAttachmentsRoutes = (db: Database) => {
     const organizationId = withOrganizationAndPermission(c, PERMISSIONS.PATIENTS_READ);
     const { page, limit, ...query } = c.req.valid('query');
 
-    const attachments = await attachmentsService.getAttachments(
-      organizationId,
-      page,
-      limit,
-      query
-    );
+    const attachments = await attachmentsService.getAttachments(organizationId, page, limit, query);
 
     return c.json(attachments, 200);
   });
