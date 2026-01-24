@@ -13,4 +13,5 @@ export type AppVariables = {
   permissions: PermissionSet;
   userRole: string;
   isOwner: boolean;
+  dentistId: string | null;
 };

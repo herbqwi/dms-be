@@ -8,18 +8,41 @@ import { SUBSCRIPTION } from './constants';
 import { env } from './env';
 import { logger } from './logger';
 
-export const isStripeEnabled = !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
+export const hasStripeSecretKey = !!env.STRIPE_SECRET_KEY;
+export const hasStripeWebhookSecret = !!env.STRIPE_WEBHOOK_SECRET;
+export const isStripeEnabled = hasStripeSecretKey && hasStripeWebhookSecret;
+export const isStripePartiallyEnabled = hasStripeSecretKey;
 
-export const stripeClient = isStripeEnabled
+export const stripeClient = hasStripeSecretKey
   ? new Stripe(env.STRIPE_SECRET_KEY!, {
       apiVersion: '2025-12-15.clover',
     })
   : null;
 
 export function createStripePlugin(): BetterAuthPlugin[] {
-  if (!isStripeEnabled || !stripeClient) {
+  if (!hasStripeSecretKey) {
+    logger.warn({
+      event: 'stripe_plugin_disabled',
+      reason: 'STRIPE_SECRET_KEY not configured',
+      message: 'Stripe subscription endpoints will not be available',
+    });
     return [];
   }
+
+  if (!hasStripeWebhookSecret) {
+    logger.warn({
+      event: 'stripe_plugin_disabled',
+      reason: 'STRIPE_WEBHOOK_SECRET not configured',
+      message:
+        'Stripe subscription endpoints will not be available. Run "stripe listen --forward-to localhost:5050/api/auth/stripe/webhook" and add the webhook secret to .env',
+    });
+    return [];
+  }
+
+  logger.info({
+    event: 'stripe_plugin_enabled',
+    message: 'Stripe subscription endpoints are available at /api/auth/subscription/*',
+  });
 
   return [
     stripe({

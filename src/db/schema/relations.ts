@@ -4,7 +4,7 @@ import { appointment } from './appointments.schema';
 import { account, session, user } from './auth.schema';
 import { branch } from './branches.schema';
 import { dentist } from './dentists.schema';
-import { invoice, payment } from './invoices.schema';
+import { invoice, payment, paymentDistribution } from './invoices.schema';
 import { notification } from './notifications.schema';
 import { invitation, member, organization } from './organization.schema';
 import { patientAttachment } from './patient-attachments.schema';
@@ -185,10 +185,26 @@ export const invoiceRelations = relations(invoice, ({ one, many }) => ({
   payments: many(payment),
 }));
 
-export const paymentRelations = relations(payment, ({ one }) => ({
+export const paymentRelations = relations(payment, ({ one, many }) => ({
   invoice: one(invoice, {
     fields: [payment.invoiceId],
     references: [invoice.id],
+  }),
+  distributions: many(paymentDistribution),
+}));
+
+export const paymentDistributionRelations = relations(paymentDistribution, ({ one }) => ({
+  payment: one(payment, {
+    fields: [paymentDistribution.paymentId],
+    references: [payment.id],
+  }),
+  dentist: one(dentist, {
+    fields: [paymentDistribution.dentistId],
+    references: [dentist.id],
+  }),
+  procedure: one(treatmentProcedure, {
+    fields: [paymentDistribution.procedureId],
+    references: [treatmentProcedure.id],
   }),
 }));
 

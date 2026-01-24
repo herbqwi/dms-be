@@ -28,11 +28,13 @@ export const rolesRoutes = (db: Database) => {
     const permissions = c.get('permissions');
     const userRole = c.get('userRole');
     const isOwner = c.get('isOwner');
+    const dentistId = c.get('dentistId');
     return c.json(
       {
         permissions: Array.from(permissions),
         role: userRole,
         isOwner,
+        dentistId,
       },
       200
     );

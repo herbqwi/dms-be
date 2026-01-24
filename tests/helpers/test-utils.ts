@@ -5,6 +5,7 @@ import { branchesRoutes } from '../../src/api/v1/branches';
 import { dashboardRoutes } from '../../src/api/v1/dashboard';
 import { dentistsRoutes } from '../../src/api/v1/dentists';
 import { invoicesRoutes } from '../../src/api/v1/invoices';
+import { organizationsRoutes } from '../../src/api/v1/organizations';
 import { patientsRoutes } from '../../src/api/v1/patients';
 import { rolesRoutes } from '../../src/api/v1/roles';
 import { subscriptionRoutes } from '../../src/api/v1/subscription';
@@ -146,6 +147,7 @@ export const createTestApp = (db: Database, options: TestAppOptions = {}) => {
   app.route('/branches', branchesRoutes(db));
   app.route('/appointments', appointmentsRoutes(db));
   app.route('/invoices', invoicesRoutes(db));
+  app.route('/organizations', organizationsRoutes(db));
   app.route('/treatment-plans', treatmentPlansRoutes(db));
   app.route('/subscription', subscriptionRoutes(db));
   app.route('/roles', rolesRoutes(db));

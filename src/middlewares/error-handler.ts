@@ -4,6 +4,7 @@ import { HTTPException } from 'hono/http-exception';
 import { ERROR_CODES } from '../config/constants';
 import { logger } from '../config/logger';
 import type { ErrorResponse } from '../lib/error-schema';
+import type { BaseHttpException, ErrorDetails } from '../lib/exceptions';
 import { getCurrentUTC } from '../lib/timestamps';
 
 const STATUS_TO_ERROR_CODE: Record<number, string> = {
@@ -24,7 +25,56 @@ const getErrorCode = (status: number): string => {
   return STATUS_TO_ERROR_CODE[status] || 'UNKNOWN_ERROR';
 };
 
+function isBaseHttpException(err: unknown): err is BaseHttpException {
+  return (
+    err !== null &&
+    typeof err === 'object' &&
+    'code' in err &&
+    typeof (err as BaseHttpException).code === 'string'
+  );
+}
+
+function extractZodFieldErrors(err: unknown): ErrorDetails | undefined {
+  if (!err || typeof err !== 'object' || !('issues' in err)) return undefined;
+  const zodError = err as { issues: Array<{ path: (string | number)[]; message: string }> };
+  if (!Array.isArray(zodError.issues) || zodError.issues.length === 0) return undefined;
+  const firstIssue = zodError.issues[0];
+  if (firstIssue.path.length > 0) {
+    return {
+      field: String(firstIssue.path[firstIssue.path.length - 1]),
+      issues: zodError.issues.map((issue) => ({
+        field: issue.path.map(String).join('.'),
+        message: issue.message,
+      })),
+    };
+  }
+  return { issues: zodError.issues.map((issue) => ({ field: issue.path.map(String).join('.') })) };
+}
+
 export const errorHandler = (err: Error | HTTPException, c: Context) => {
+  if (isBaseHttpException(err)) {
+    const status = err.status;
+    const message = err.message;
+    const code = err.code;
+    const details = err.details;
+
+    c.header('Content-Type', 'application/json');
+    return c.json<ErrorResponse>(
+      {
+        success: false,
+        error: {
+          message,
+          code,
+          status,
+          details,
+        },
+        timestamp: getCurrentUTC(),
+        path: c.req.path,
+      },
+      status
+    );
+  }
+
   if (err instanceof HTTPException) {
     const status = err.status;
     const message = err.message;
@@ -37,7 +87,7 @@ export const errorHandler = (err: Error | HTTPException, c: Context) => {
           message,
           code: getErrorCode(status),
           status,
-          details: err.cause,
+          details: err.cause as ErrorDetails | undefined,
         },
         timestamp: getCurrentUTC(),
         path: c.req.path,
@@ -47,14 +97,15 @@ export const errorHandler = (err: Error | HTTPException, c: Context) => {
   }
 
   if (err.name === 'ZodError') {
+    const fieldErrors = extractZodFieldErrors(err);
     return c.json<ErrorResponse>(
       {
         success: false,
         error: {
           message: 'Validation failed',
-          code: 'VALIDATION_ERROR',
+          code: ERROR_CODES.VALIDATION_ERROR,
           status: 400,
-          details: err,
+          details: fieldErrors,
         },
         timestamp: getCurrentUTC(),
         path: c.req.path,
@@ -71,7 +122,7 @@ export const errorHandler = (err: Error | HTTPException, c: Context) => {
       success: false,
       error: {
         message: isDevelopment ? err.message : 'Internal server error',
-        code: 'INTERNAL_SERVER_ERROR',
+        code: ERROR_CODES.INTERNAL_SERVER_ERROR,
         status: 500,
         stack: isDevelopment ? err.stack : undefined,
       },
@@ -88,7 +139,7 @@ export const notFoundHandler = (c: Context) => {
       success: false,
       error: {
         message: 'Route not found',
-        code: 'NOT_FOUND',
+        code: ERROR_CODES.NOT_FOUND,
         status: 404,
       },
       timestamp: getCurrentUTC(),

@@ -1,9 +1,10 @@
 import { index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
+import { dentist } from './dentists.schema';
 import { timestamps } from './helpers';
 import { organization } from './organization.schema';
 import { patient } from './patients.schema';
-import { treatmentPlan } from './treatment-plans.schema';
+import { treatmentPlan, treatmentProcedure } from './treatment-plans.schema';
 
 export const invoiceStatusEnum = pgEnum('invoice_status', [
   'draft',
@@ -70,9 +71,35 @@ export const payment = pgTable(
   ]
 );
 
+export const paymentDistribution = pgTable(
+  'payment_distribution',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    paymentId: uuid('payment_id')
+      .notNull()
+      .references(() => payment.id, { onDelete: 'cascade' }),
+    dentistId: uuid('dentist_id')
+      .notNull()
+      .references(() => dentist.id, { onDelete: 'cascade' }),
+    procedureId: uuid('procedure_id').references(() => treatmentProcedure.id, { onDelete: 'set null' }),
+    amount: integer('amount').notNull(),
+    commissionRate: integer('commission_rate').notNull(),
+    dentistShare: integer('dentist_share').notNull(),
+    clinicShare: integer('clinic_share').notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    index('payment_distribution_payment_idx').on(table.paymentId),
+    index('payment_distribution_dentist_idx').on(table.dentistId),
+  ]
+);
+
 export type Invoice = typeof invoice.$inferSelect;
 export type NewInvoice = typeof invoice.$inferInsert;
 export type InvoiceStatus = (typeof invoiceStatusEnum.enumValues)[number];
 
 export type Payment = typeof payment.$inferSelect;
 export type NewPayment = typeof payment.$inferInsert;
+
+export type PaymentDistribution = typeof paymentDistribution.$inferSelect;
+export type NewPaymentDistribution = typeof paymentDistribution.$inferInsert;

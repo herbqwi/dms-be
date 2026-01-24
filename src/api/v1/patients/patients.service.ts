@@ -1,8 +1,15 @@
-import { and, count, desc, eq, ilike, or, sql, sum } from 'drizzle-orm';
+import { and, count, desc, eq, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { invoice, patient, treatmentPlan } from '../../../db/schema';
+import {
+  cleanupEmptyInvoices,
+  cleanupEmptyTreatmentPlans,
+  deleteFutureUnpaidProcedures,
+  findFuturePaidProcedures,
+} from '../../../lib/deletion-helpers';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
+import { buildSearchCondition } from '../../../lib/filters';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -83,23 +90,19 @@ export class PatientsService {
     const offset = calculateOffset(page, limit);
 
     const conditions = [eq(patient.organizationId, organizationId)];
-
-    if (query.search) {
-      conditions.push(
-        or(
-          ilike(patient.firstName, `%${query.search}%`),
-          ilike(patient.lastName, `%${query.search}%`),
-          ilike(patient.email, `%${query.search}%`),
-          ilike(patient.phone, `%${query.search}%`),
-          ilike(patient.customId, `%${query.search}%`)
-        )!
-      );
+    const searchCondition = buildSearchCondition(query.search, [
+      patient.firstName,
+      patient.lastName,
+      patient.email,
+      patient.phone,
+      patient.customId,
+    ]);
+    if (searchCondition) {
+      conditions.push(searchCondition);
     }
-
     if (query.primaryDentistId) {
       conditions.push(eq(patient.primaryDentistId, query.primaryDentistId));
     }
-
     const whereClause = and(...conditions);
 
     const [patientsWithFinancials, totalResult] = await Promise.all([
@@ -149,19 +152,15 @@ export class PatientsService {
     const offset = calculateOffset(page, limit);
 
     const conditions = [eq(patient.organizationId, organizationId)];
-
-    if (query.search) {
-      conditions.push(
-        or(
-          ilike(patient.firstName, `%${query.search}%`),
-          ilike(patient.lastName, `%${query.search}%`),
-          ilike(patient.customId, `%${query.search}%`)
-        )!
-      );
+    const searchCondition = buildSearchCondition(query.search, [
+      patient.firstName,
+      patient.lastName,
+      patient.customId,
+    ]);
+    if (searchCondition) {
+      conditions.push(searchCondition);
     }
-
     const whereClause = and(...conditions);
-
     const [patients, totalResult] = await Promise.all([
       this.db
         .select({
@@ -296,7 +295,21 @@ export class PatientsService {
 
   async deletePatient(activeOrganizationId: string | null, patientId: string): Promise<void> {
     await checkPatientAccess(this.db, patientId, activeOrganizationId);
-    await this.db.delete(patient).where(eq(patient.id, patientId));
+    const paidFutureProcedures = await findFuturePaidProcedures(this.db, 'patient', patientId);
+    if (paidFutureProcedures.length > 0) {
+      throw new BadRequestException(
+        'Cannot delete patient with future paid procedures. Refund or remove them first.'
+      );
+    }
+    await this.db.transaction(async (tx) => {
+      const affectedPlanIds = await deleteFutureUnpaidProcedures(tx, 'patient', patientId);
+      const deletedPlanIds = await cleanupEmptyTreatmentPlans(tx, affectedPlanIds);
+      if (deletedPlanIds.length > 0) {
+        await cleanupEmptyInvoices(tx, { treatmentPlanIds: deletedPlanIds, patientId });
+      }
+      await cleanupEmptyInvoices(tx, { patientId });
+      await tx.delete(patient).where(eq(patient.id, patientId));
+    });
   }
 
   private serializePatient(p: typeof patient.$inferSelect): PatientResponse {

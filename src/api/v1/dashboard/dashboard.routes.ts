@@ -52,9 +52,11 @@ export const dashboardRoutes = (db: Database) => {
 
   app.openapi(getCashFlowRoute, async (c) => {
     const organizationId = getOrganizationId(c);
+    const user = c.get('user');
+    const userId = user?.id ?? '';
     const { period } = c.req.valid('query');
 
-    const cashFlow = await dashboardService.getCashFlow(organizationId, period);
+    const cashFlow = await dashboardService.getCashFlow(organizationId, userId, period);
 
     return c.json(cashFlow, 200);
   });

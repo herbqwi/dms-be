@@ -3,7 +3,7 @@ import { organization } from 'better-auth/plugins';
 
 import { db } from '../db';
 import { branch, dentist, invitation, subscription } from '../db/schema';
-import { isStripeEnabled, stripeClient } from './auth-stripe';
+import { isStripePartiallyEnabled, stripeClient } from './auth-stripe';
 import { BRANCH, ORGANIZATION, SUBSCRIPTION } from './constants';
 import { sendEmail } from './email';
 import { getOrganizationInviteTemplate } from './email-templates';
@@ -93,12 +93,12 @@ export function createOrganizationPlugin() {
             error: error instanceof Error ? error.message : 'Unknown error',
           });
         }
-        if (!isStripeEnabled || !stripeClient) {
+        if (!isStripePartiallyEnabled) {
           logger.info({
             event: 'organization_created_no_stripe',
             organizationId: org.id,
             userId: user.id,
-            message: 'Stripe not enabled, skipping trial subscription creation',
+            message: 'Stripe not configured (no secret key), skipping trial subscription creation',
           });
           return;
         }

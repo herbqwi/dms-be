@@ -43,7 +43,12 @@ app.use(
   })
 );
 
-app.use('*', etag());
+app.use('*', async (c, next) => {
+  if (c.req.path.endsWith('/stream')) {
+    return next();
+  }
+  return etag()(c, next);
+});
 
 if (env.NODE_ENV === 'development') {
   app.use('*', prettyJSON());

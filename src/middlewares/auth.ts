@@ -23,7 +23,7 @@ export const requireAuth = async (c: Context, next: Next) => {
   }
 
   if (activeOrganizationId) {
-    const { permissions, roleName, isOwner } = await getUserPermissionsCached(
+    const { permissions, roleName, isOwner, dentistId } = await getUserPermissionsCached(
       db,
       user.id,
       activeOrganizationId,
@@ -32,10 +32,12 @@ export const requireAuth = async (c: Context, next: Next) => {
     c.set('permissions', permissions);
     c.set('userRole', roleName);
     c.set('isOwner', isOwner);
+    c.set('dentistId', dentistId);
   } else {
     c.set('permissions', new Set());
     c.set('userRole', '');
     c.set('isOwner', false);
+    c.set('dentistId', null);
   }
 
   await next();

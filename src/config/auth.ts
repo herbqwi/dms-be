@@ -1,12 +1,12 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { emailOTP, openAPI } from 'better-auth/plugins';
+import { emailOTP, openAPI, twoFactor } from 'better-auth/plugins';
 
 import { db } from '../db';
 import { createOrganizationPlugin } from './auth-organization';
 import { createStripePlugin, stripeClient } from './auth-stripe';
 import { sendEmail } from './email';
-import { getOtpVerificationEmailTemplate, getVerificationEmailTemplate } from './email-templates';
+import { get2FAOtpEmailTemplate, getOtpVerificationEmailTemplate, getVerificationEmailTemplate } from './email-templates';
 import { env } from './env';
 
 export { stripeClient };
@@ -59,7 +59,7 @@ export const auth = betterAuth({
     openAPI(),
     emailOTP({
       otpLength: 5,
-      expiresIn: 300, // 5 minutes
+      expiresIn: 300,
       sendVerificationOTP: async ({ email, otp, type }) => {
         const emailTemplate = getOtpVerificationEmailTemplate(
           email.split('@')[0] || email,
@@ -67,14 +67,25 @@ export const auth = betterAuth({
           type,
           undefined
         );
-
         const subjectMap = {
           'sign-in': 'Sign In Verification Code - Naab',
           'email-verification': 'Verify Your Email - Naab',
           'forget-password': 'Reset Your Password - Naab',
         };
-
         await sendEmail(email, subjectMap[type], emailTemplate);
+      },
+    }),
+    twoFactor({
+      issuer: 'Naab',
+      otpOptions: {
+        sendOTP: async ({ user, otp }) => {
+          const emailTemplate = get2FAOtpEmailTemplate(
+            user.name || user.email,
+            otp,
+            user.image || undefined
+          );
+          await sendEmail(user.email, 'Two-Factor Authentication Code - Naab', emailTemplate);
+        },
       },
     }),
     createOrganizationPlugin(),

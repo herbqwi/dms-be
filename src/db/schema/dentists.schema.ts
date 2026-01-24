@@ -1,4 +1,4 @@
-import { index, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { user } from './auth.schema';
 import { timestamps } from './helpers';
@@ -18,11 +18,14 @@ export const dentist = pgTable(
     specialization: text('specialization'),
     phone: text('phone'),
     bio: text('bio'),
+    commissionRate: integer('commission_rate').notNull().default(100),
+    deletedAt: timestamp('deleted_at', { mode: 'date', withTimezone: true }),
     ...timestamps,
   },
   (table) => [
     index('dentist_organization_idx').on(table.organizationId),
     index('dentist_user_idx').on(table.userId),
+    index('dentist_deleted_at_idx').on(table.deletedAt),
   ]
 );
 

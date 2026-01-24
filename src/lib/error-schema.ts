@@ -1,18 +1,34 @@
 import { z } from '@hono/zod-openapi';
 
+export const fieldErrorSchema = z.object({
+  field: z.string(),
+  message: z.string().optional(),
+  value: z.unknown().optional(),
+});
+
+export const errorDetailsSchema = z.object({
+  field: z.string().optional(),
+  fields: z.array(fieldErrorSchema).optional(),
+  issues: z.array(z.object({
+    field: z.string(),
+    message: z.string().optional(),
+  })).optional(),
+}).passthrough();
+
 export const errorResponseSchema = z.object({
   success: z.literal(false),
   error: z.object({
     message: z.string(),
     code: z.string(),
     status: z.number(),
-    details: z.unknown().optional(),
+    details: errorDetailsSchema.optional(),
     stack: z.string().optional(),
   }),
   timestamp: z.string(),
   path: z.string(),
 });
 
+export type ErrorDetails = z.infer<typeof errorDetailsSchema>;
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;
 
 export const badRequestErrorSchema = errorResponseSchema;

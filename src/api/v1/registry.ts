@@ -12,6 +12,7 @@ import { patientsRoutes } from './patients';
 import { rolesRoutes } from './roles';
 import { subscriptionRoutes } from './subscription';
 import { treatmentPlansRoutes } from './treatment-plans';
+import { treasuryRoutes } from './treasury';
 import type { FeatureModule, PublicFeatureModule } from './types';
 import { uploadsRoutes } from './uploads';
 
@@ -98,6 +99,12 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'patient-attachments',
     path: '/patient-attachments',
     routes: patientAttachmentsRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'treasury',
+    path: '/treasury',
+    routes: treasuryRoutes,
     requiresAuth: true,
   },
 ];

@@ -24,6 +24,7 @@ export const createDentistSchema = z.object({
     .nullable(),
   phone: phoneSchema,
   bio: sanitizedString(undefined, DENTIST.BIO_MAX_LENGTH).optional().nullable(),
+  commissionRate: z.number().int().min(0).max(100).optional(),
 });
 
 export const updateDentistSchema = z.object({
@@ -35,6 +36,7 @@ export const updateDentistSchema = z.object({
     .nullable(),
   phone: phoneSchema,
   bio: sanitizedString(undefined, DENTIST.BIO_MAX_LENGTH).optional().nullable(),
+  commissionRate: z.number().int().min(0).max(100).optional(),
 });
 
 export const dentistResponseSchema = z.object({
@@ -44,6 +46,7 @@ export const dentistResponseSchema = z.object({
   specialization: z.string().nullish(),
   phone: z.string().nullish(),
   bio: z.string().nullish(),
+  commissionRate: z.number().int(),
   organizationId: z.string(),
   user: z.object({
     id: z.string(),

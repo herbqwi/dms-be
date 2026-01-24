@@ -298,13 +298,11 @@ const validateSubscriptionLimit = (
   const currentUsage = subscriptionInfo.usage[config.usageKey];
 
   if (!isUnlimited(limit) && currentUsage >= limit) {
-    throw new ForbiddenException(config.message, {
-      code: 'SUBSCRIPTION_LIMIT_REACHED',
-      limitType,
-      currentUsage,
-      limit,
-      plan: subscriptionInfo.plan,
-    });
+    throw new ForbiddenException(
+      config.message,
+      'SUBSCRIPTION_LIMIT_REACHED',
+      { limitType, currentUsage, limit, plan: subscriptionInfo.plan }
+    );
   }
 };
 

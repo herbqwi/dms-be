@@ -1,9 +1,10 @@
-import { and, between, count, desc, eq, getTableColumns, ilike, notInArray, or } from 'drizzle-orm';
+import { and, between, count, desc, eq, getTableColumns, notInArray } from 'drizzle-orm';
 
 import type { auth as authType } from '../../../config/auth';
 import type { Database } from '../../../db';
 import { appointment, dentist, member, patient, treatmentPlan, user } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
+import { buildSearchCondition } from '../../../lib/filters';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -34,21 +35,19 @@ export class DentistsService {
     query: DentistQueryFilters
   ): ReturnType<typeof and> {
     const conditions = [eq(dentist.organizationId, organizationId)];
-
     if (query.specialization) {
-      conditions.push(ilike(dentist.specialization, `%${query.specialization}%`));
+      const specializationCondition = buildSearchCondition(query.specialization, [
+        dentist.specialization,
+      ]);
+      if (specializationCondition) {
+        conditions.push(specializationCondition);
+      }
     }
-
-    const baseWhereClause = and(...conditions);
-
-    if (query.search) {
-      return and(
-        baseWhereClause,
-        or(ilike(user.name, `%${query.search}%`), ilike(user.email, `%${query.search}%`))
-      );
+    const searchCondition = buildSearchCondition(query.search, [user.name, user.email]);
+    if (searchCondition) {
+      conditions.push(searchCondition);
     }
-
-    return baseWhereClause;
+    return and(...conditions);
   }
 
   async createDentist(
@@ -68,6 +67,7 @@ export class DentistsService {
           specialization: input.specialization || null,
           phone: input.phone || null,
           bio: input.bio || null,
+          commissionRate: input.commissionRate ?? 100,
           organizationId,
         })
         .returning();
@@ -134,12 +134,12 @@ export class DentistsService {
   ): Promise<PaginatedResponse<DentistSummary>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
-
-    const baseCondition = eq(dentist.organizationId, organizationId);
-    const searchCondition = query.search
-      ? and(baseCondition, ilike(user.name, `%${query.search}%`))
-      : baseCondition;
-
+    const conditions = [eq(dentist.organizationId, organizationId)];
+    const searchCondition = buildSearchCondition(query.search, [user.name]);
+    if (searchCondition) {
+      conditions.push(searchCondition);
+    }
+    const whereClause = and(...conditions);
     const [dentistsWithUsers, totalResult] = await Promise.all([
       this.db
         .select({
@@ -154,7 +154,7 @@ export class DentistsService {
         })
         .from(dentist)
         .innerJoin(user, eq(dentist.userId, user.id))
-        .where(searchCondition)
+        .where(whereClause)
         .orderBy(desc(dentist.createdAt))
         .limit(limit)
         .offset(offset),
@@ -162,11 +162,9 @@ export class DentistsService {
         .select({ count: count() })
         .from(dentist)
         .innerJoin(user, eq(dentist.userId, user.id))
-        .where(searchCondition),
+        .where(whereClause),
     ]);
-
     const total = totalResult[0]?.count ?? 0;
-
     return createPaginatedResponse(dentistsWithUsers, total, page, limit);
   }
 
@@ -241,9 +239,14 @@ export class DentistsService {
       'bio',
     ];
 
+    const updateFields = pickDefinedFields(input, nullableFields);
+    if (input.commissionRate !== undefined) {
+      updateFields.commissionRate = input.commissionRate;
+    }
+
     await this.db
       .update(dentist)
-      .set(pickDefinedFields(input, nullableFields))
+      .set(updateFields)
       .where(eq(dentist.id, dentistId));
 
     return fetchDentistWithUser(this.db, dentistId);

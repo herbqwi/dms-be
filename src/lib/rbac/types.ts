@@ -8,6 +8,7 @@ export interface UserPermissionContext {
   roleName: string;
   permissions: PermissionSet;
   isOwner: boolean;
+  dentistId: string | null;
 }
 
 export interface PermissionCheckResult {

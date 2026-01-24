@@ -2,7 +2,7 @@ import { and, eq, isNull, or } from 'drizzle-orm';
 
 import { RBAC, SYSTEM_ROLES } from '../../config/constants';
 import type { Database } from '../../db';
-import { member, role } from '../../db/schema';
+import { dentist, member, role } from '../../db/schema';
 import type {
   PermissionCache,
   PermissionCheckResult,
@@ -20,10 +20,18 @@ export const getUserPermissions = async (
   userId: string,
   organizationId: string
 ): Promise<UserPermissionContext> => {
-  const memberRecord = await db.query.member.findFirst({
-    where: and(eq(member.userId, userId), eq(member.organizationId, organizationId)),
-    columns: { role: true },
-  });
+  const [memberRecord, dentistRecord] = await Promise.all([
+    db.query.member.findFirst({
+      where: and(eq(member.userId, userId), eq(member.organizationId, organizationId)),
+      columns: { role: true },
+    }),
+    db.query.dentist.findFirst({
+      where: and(eq(dentist.userId, userId), eq(dentist.organizationId, organizationId)),
+      columns: { id: true },
+    }),
+  ]);
+
+  const dentistId = dentistRecord?.id ?? null;
 
   if (!memberRecord) {
     return {
@@ -32,6 +40,7 @@ export const getUserPermissions = async (
       roleName: '',
       permissions: new Set(),
       isOwner: false,
+      dentistId,
     };
   }
 
@@ -45,6 +54,7 @@ export const getUserPermissions = async (
       roleName,
       permissions: new Set([RBAC.OWNER_WILDCARD]),
       isOwner: true,
+      dentistId,
     };
   }
 
@@ -68,6 +78,7 @@ export const getUserPermissions = async (
       roleName,
       permissions: new Set(),
       isOwner: false,
+      dentistId,
     };
   }
 
@@ -75,7 +86,7 @@ export const getUserPermissions = async (
     roleRecord.rolePermissions.map((rp) => rp.permission.name)
   );
 
-  return { userId, organizationId, roleName, permissions, isOwner };
+  return { userId, organizationId, roleName, permissions, isOwner, dentistId };
 };
 
 export const getUserPermissionsCached = async (
@@ -89,7 +100,11 @@ export const getUserPermissionsCached = async (
 
   if (cached) {
     const isOwner = cached.has(RBAC.OWNER_WILDCARD);
-    return { userId, organizationId, roleName: '', permissions: cached, isOwner };
+    const dentistRecord = await db.query.dentist.findFirst({
+      where: and(eq(dentist.userId, userId), eq(dentist.organizationId, organizationId)),
+      columns: { id: true },
+    });
+    return { userId, organizationId, roleName: '', permissions: cached, isOwner, dentistId: dentistRecord?.id ?? null };
   }
 
   const result = await getUserPermissions(db, userId, organizationId);
