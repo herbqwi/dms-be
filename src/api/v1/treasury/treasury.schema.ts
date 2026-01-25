@@ -21,7 +21,7 @@ export const recentTransactionSchema = z.object({
   totalAmount: z.number().int(),
   clinicShare: z.number().int(),
   dentistShare: z.number().int(),
-  receivedAt: z.union([z.string(), z.date()]),
+  receivedAt: z.string(),
 });
 
 export const treasuryBalanceResponseSchema = z.object({

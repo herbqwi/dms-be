@@ -150,7 +150,7 @@ export class TreasuryService {
     return results.map((r) => ({
       dentistId: r.dentistId,
       dentistName: r.dentistName || 'Unknown',
-      commissionRate: r.commissionRate,
+      commissionRate: Number(r.commissionRate),
       totalEarnings: Number(r.totalEarnings),
       procedureCount: Number(r.procedureCount),
     }));
@@ -199,10 +199,10 @@ export class TreasuryService {
       invoiceId: r.invoiceId,
       invoiceNumber: r.invoiceNumber,
       patientName: `${r.patientFirstName} ${r.patientLastName}`.trim(),
-      totalAmount: r.totalAmount,
+      totalAmount: Number(r.totalAmount),
       clinicShare: Number(r.clinicShare),
       dentistShare: Number(r.dentistShare),
-      receivedAt: r.receivedAt,
+      receivedAt: r.receivedAt.toISOString(),
     }));
   }
 }
