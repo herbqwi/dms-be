@@ -12,7 +12,6 @@ import { pickDefinedFields } from '../../../lib/schema-helpers';
 import { checkSubscriptionLimit, type SubscriptionCache } from '../../../lib/subscription-limits';
 import {
   checkAppointmentAccess,
-  checkAppointmentConflicts,
   ensureOrganizationAccess,
   fetchAppointmentWithRelations,
 } from './appointments.helpers';
@@ -41,13 +40,6 @@ export class AppointmentsService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkSubscriptionLimit(this.db, organizationId, 'appointments', cache);
 
-    await checkAppointmentConflicts(this.db, organizationId, {
-      dentistId: input.dentistId,
-      patientId: input.patientId,
-      startTime: input.startTime,
-      endTime: input.endTime,
-    });
-
     const newAppointment = await this.db.transaction(async (tx) => {
       const [insertedAppointment] = await tx
         .insert(appointment)
@@ -56,6 +48,7 @@ export class AppointmentsService {
           dentistId: input.dentistId,
           branchId: input.branchId || null,
           treatmentPlanId: input.treatmentPlanId || null,
+          procedureId: input.procedureId || null,
           title: input.title || null,
           startTime: input.startTime,
           endTime: input.endTime,
@@ -214,16 +207,11 @@ export class AppointmentsService {
     appointmentId: string,
     input: UpdateAppointmentInput
   ): Promise<AppointmentResponse> {
-    const appointmentEntity = await checkAppointmentAccess(
-      this.db,
-      appointmentId,
-      activeOrganizationId
-    );
-    const organizationId = appointmentEntity.organizationId;
+    await checkAppointmentAccess(this.db, appointmentId, activeOrganizationId);
 
     const existingAppointment = await this.db.query.appointment.findFirst({
       where: (appt, { eq: eqOp }) => eqOp(appt.id, appointmentId),
-      columns: { startTime: true, endTime: true, dentistId: true, patientId: true },
+      columns: { startTime: true, endTime: true },
     });
 
     if (!existingAppointment) {
@@ -232,28 +220,15 @@ export class AppointmentsService {
 
     const newStartTime = input.startTime ?? existingAppointment.startTime;
     const newEndTime = input.endTime ?? existingAppointment.endTime;
-    const newDentistId = input.dentistId ?? existingAppointment.dentistId;
 
     if (newEndTime <= newStartTime) {
       throw new BadRequestException('End time must be after start time');
     }
 
-    const hasTimeOrDentistChange =
-      input.startTime !== undefined || input.endTime !== undefined || input.dentistId !== undefined;
-
-    if (hasTimeOrDentistChange) {
-      await checkAppointmentConflicts(this.db, organizationId, {
-        dentistId: newDentistId,
-        patientId: existingAppointment.patientId,
-        startTime: newStartTime,
-        endTime: newEndTime,
-        excludeAppointmentId: appointmentId,
-      });
-    }
-
     const nullableFields: (keyof UpdateAppointmentInput)[] = [
       'branchId',
       'treatmentPlanId',
+      'procedureId',
       'title',
       'notes',
       'cancellationReason',

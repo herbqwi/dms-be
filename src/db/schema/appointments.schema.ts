@@ -5,7 +5,7 @@ import { dentist } from './dentists.schema';
 import { timestamps } from './helpers';
 import { organization } from './organization.schema';
 import { patient } from './patients.schema';
-import { treatmentPlan } from './treatment-plans.schema';
+import { treatmentPlan, treatmentProcedure } from './treatment-plans.schema';
 
 export const appointmentStatusEnum = pgEnum('appointment_status', [
   'scheduled',
@@ -33,6 +33,9 @@ export const appointment = pgTable(
     treatmentPlanId: uuid('treatment_plan_id').references(() => treatmentPlan.id, {
       onDelete: 'set null',
     }),
+    procedureId: uuid('procedure_id').references(() => treatmentProcedure.id, {
+      onDelete: 'set null',
+    }),
     title: text('title'),
     startTime: timestamp('start_time', { withTimezone: true }).notNull(),
     endTime: timestamp('end_time', { withTimezone: true }).notNull(),
@@ -46,6 +49,7 @@ export const appointment = pgTable(
     index('appointment_patient_idx').on(table.patientId),
     index('appointment_dentist_idx').on(table.dentistId),
     index('appointment_branch_idx').on(table.branchId),
+    index('appointment_procedure_idx').on(table.procedureId),
     index('appointment_start_time_idx').on(table.startTime),
     index('appointment_status_idx').on(table.status),
   ]

@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Database } from '../../../db';
 import { dentist, invitation, member, organization, user } from '../../../db/schema';
 import { ForbiddenException, NotFoundException } from '../../../lib/exceptions';
+import { getSubscriptionInfo } from '../../../lib/subscription-limits';
 import type {
   DeleteMemberResponse,
   OrganizationWithOwner,
@@ -37,14 +38,23 @@ export class OrganizationsService {
       .leftJoin(ownerSubquery, eq(ownerSubquery.organizationId, organization.id))
       .where(eq(member.userId, userId));
 
-    return results.map((row) => ({
-      id: row.id,
-      name: row.name,
-      slug: row.slug,
-      logo: row.logo,
-      ownerName: row.ownerName,
-      createdAt: row.createdAt.toISOString(),
-    }));
+    const organizationsWithSubscription = await Promise.all(
+      results.map(async (row) => {
+        const subscriptionInfo = await getSubscriptionInfo(this.db, row.id);
+        return {
+          id: row.id,
+          name: row.name,
+          slug: row.slug,
+          logo: row.logo,
+          ownerName: row.ownerName,
+          createdAt: row.createdAt.toISOString(),
+          hasAccess: subscriptionInfo.hasAccess,
+          isTrialExpired: subscriptionInfo.isTrialExpired,
+        };
+      })
+    );
+
+    return organizationsWithSubscription;
   }
 
   async getOrganizationStaff(organizationId: string): Promise<StaffResponse> {

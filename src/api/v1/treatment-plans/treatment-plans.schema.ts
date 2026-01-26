@@ -47,6 +47,7 @@ export const updateProcedureSchema = createProcedureSchema.partial();
 export const createTreatmentPlanSchema = z.object({
   patientId: z.uuid(),
   dentistId: z.uuid(),
+  branchId: z.uuid().optional().nullable(),
   title: sanitizedString(TREATMENT_PLAN.TITLE_MIN_LENGTH, TREATMENT_PLAN.TITLE_MAX_LENGTH),
   description: sanitizedString(undefined, TREATMENT_PLAN.DESCRIPTION_MAX_LENGTH)
     .optional()
@@ -62,6 +63,7 @@ export const createTreatmentPlanSchema = z.object({
 
 export const updateTreatmentPlanSchema = z.object({
   dentistId: z.uuid().optional(),
+  branchId: z.uuid().optional().nullable(),
   title: sanitizedString(
     TREATMENT_PLAN.TITLE_MIN_LENGTH,
     TREATMENT_PLAN.TITLE_MAX_LENGTH
@@ -74,6 +76,13 @@ export const updateTreatmentPlanSchema = z.object({
     .nullable(),
   status: treatmentPlanStatusSchema.optional(),
   notes: sanitizedString(undefined, TREATMENT_PLAN.NOTES_MAX_LENGTH).optional().nullable(),
+});
+
+export const procedureAppointmentSchema = z.object({
+  id: z.uuid(),
+  startTime: z.union([z.string(), z.date()]),
+  endTime: z.union([z.string(), z.date()]),
+  status: z.enum(['scheduled', 'confirmed', 'in_progress', 'completed', 'cancelled', 'no_show']),
 });
 
 export const procedureResponseSchema = z.object({
@@ -89,6 +98,7 @@ export const procedureResponseSchema = z.object({
   cost: z.number().int(),
   notes: z.string().nullish(),
   scheduledAt: z.union([z.string(), z.date()]).nullish(),
+  appointment: procedureAppointmentSchema.nullish(),
   ...timestampsSchema,
 });
 
@@ -96,6 +106,7 @@ export const treatmentPlanResponseSchema = z.object({
   id: z.uuid(),
   patientId: z.uuid(),
   dentistId: z.uuid(),
+  branchId: z.uuid().nullish(),
   organizationId: z.string(),
   title: z.string(),
   description: z.string().nullish(),

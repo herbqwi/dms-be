@@ -1,7 +1,16 @@
-import { and, count, desc, eq, inArray, isNotNull, lt, max, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, lt, max, sum, type SQL } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, invoice, patient, payment, treatmentPlan } from '../../../db/schema';
+import {
+  appointment,
+  dentist,
+  invoice,
+  patient,
+  payment,
+  paymentDistribution,
+  treatmentPlan,
+  treatmentProcedure,
+} from '../../../db/schema';
 import { BadRequestException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -324,7 +333,7 @@ export class InvoicesService {
 
     const existingInvoice = await this.db.query.invoice.findFirst({
       where: (invoices, { eq }) => eq(invoices.id, invoiceId),
-      columns: { status: true, totalAmount: true, paidAmount: true },
+      columns: { status: true, totalAmount: true, paidAmount: true, treatmentPlanId: true },
     });
 
     if (!existingInvoice) {
@@ -384,6 +393,16 @@ export class InvoicesService {
         })
         .where(eq(invoice.id, invoiceId));
 
+      if (existingInvoice.treatmentPlanId) {
+        await this.createPaymentDistributions(
+          tx,
+          insertedPayment.id,
+          invoiceId,
+          existingInvoice.treatmentPlanId,
+          input.amount
+        );
+      }
+
       return insertedPayment;
     });
 
@@ -391,6 +410,121 @@ export class InvoicesService {
       ...newPayment,
       paymentMethod: newPayment.paymentMethod || 'other',
     };
+  }
+
+  private async createPaymentDistributions(
+    tx: Parameters<Parameters<Database['transaction']>[0]>[0],
+    paymentId: string,
+    invoiceId: string,
+    treatmentPlanId: string,
+    paymentAmount: number
+  ): Promise<void> {
+    const procedures = await tx
+      .select({
+        id: treatmentProcedure.id,
+        dentistId: treatmentProcedure.dentistId,
+        cost: treatmentProcedure.cost,
+        scheduledAt: treatmentProcedure.scheduledAt,
+        stepOrder: treatmentProcedure.stepOrder,
+      })
+      .from(treatmentProcedure)
+      .where(eq(treatmentProcedure.treatmentPlanId, treatmentPlanId))
+      .orderBy(
+        asc(treatmentProcedure.scheduledAt),
+        asc(treatmentProcedure.stepOrder)
+      );
+
+    if (procedures.length === 0) {
+      return;
+    }
+
+    const existingPaymentIds = await tx
+      .select({ id: payment.id })
+      .from(payment)
+      .where(eq(payment.invoiceId, invoiceId));
+
+    const paymentIds = existingPaymentIds
+      .map((p) => p.id)
+      .filter((id) => id !== paymentId);
+
+    let procedurePaidAmounts: Map<string, number> = new Map();
+
+    if (paymentIds.length > 0) {
+      const existingDistributions = await tx
+        .select({
+          procedureId: paymentDistribution.procedureId,
+          totalPaid: sum(paymentDistribution.amount),
+        })
+        .from(paymentDistribution)
+        .where(inArray(paymentDistribution.paymentId, paymentIds))
+        .groupBy(paymentDistribution.procedureId);
+
+      for (const dist of existingDistributions) {
+        if (dist.procedureId) {
+          procedurePaidAmounts.set(dist.procedureId, Number(dist.totalPaid) || 0);
+        }
+      }
+    }
+
+    const dentistIds = [...new Set(procedures.map((p) => p.dentistId).filter(Boolean))] as string[];
+    const dentistCommissions: Map<string, number> = new Map();
+
+    if (dentistIds.length > 0) {
+      const dentists = await tx
+        .select({
+          id: dentist.id,
+          commissionRate: dentist.commissionRate,
+        })
+        .from(dentist)
+        .where(inArray(dentist.id, dentistIds));
+
+      for (const d of dentists) {
+        dentistCommissions.set(d.id, d.commissionRate);
+      }
+    }
+
+    let remainingPayment = paymentAmount;
+    const distributions: {
+      paymentId: string;
+      dentistId: string;
+      procedureId: string;
+      amount: number;
+      commissionRate: number;
+      dentistShare: number;
+      clinicShare: number;
+    }[] = [];
+
+    for (const procedure of procedures) {
+      if (remainingPayment <= 0) break;
+      if (!procedure.dentistId) continue;
+
+      const procedureCost = procedure.cost;
+      const alreadyPaid = procedurePaidAmounts.get(procedure.id) || 0;
+      const remainingProcedureCost = procedureCost - alreadyPaid;
+
+      if (remainingProcedureCost <= 0) continue;
+
+      const amountForProcedure = Math.min(remainingPayment, remainingProcedureCost);
+      remainingPayment -= amountForProcedure;
+
+      const commissionRate = dentistCommissions.get(procedure.dentistId) ?? 0;
+      const dentistShare = Math.round((amountForProcedure * commissionRate) / 100);
+      const clinicShare = amountForProcedure - dentistShare;
+
+      distributions.push({
+        paymentId,
+        dentistId: procedure.dentistId,
+        procedureId: procedure.id,
+        amount: amountForProcedure,
+        commissionRate,
+        dentistShare,
+        clinicShare,
+      });
+    }
+
+    if (distributions.length > 0) {
+      await tx.insert(paymentDistribution).values(distributions);
+    }
   }
 
   async deletePayment(

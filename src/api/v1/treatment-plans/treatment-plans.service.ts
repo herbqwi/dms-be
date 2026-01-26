@@ -1,7 +1,9 @@
+import { addMinutes } from 'date-fns';
 import { and, count, desc, eq, inArray, type SQL, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
+  appointment,
   dentist,
   invoice,
   patient,
@@ -39,6 +41,87 @@ import type {
   UpdateTreatmentPlanInput,
 } from './treatment-plans.schema';
 
+// Default appointment duration in minutes
+const DEFAULT_APPOINTMENT_DURATION_MINUTES = 30;
+
+type DbOrTx = Database | Parameters<Parameters<Database['transaction']>[0]>[0];
+
+// Helper to create an appointment linked to a procedure
+async function createAppointmentForProcedure(
+  db: DbOrTx,
+  organizationId: string,
+  treatmentPlanId: string,
+  procedureId: string,
+  patientId: string,
+  dentistId: string,
+  branchId: string | null,
+  scheduledAt: Date,
+  title: string | null,
+  notes: string | null
+): Promise<void> {
+  const startTime = scheduledAt;
+  const endTime = addMinutes(startTime, DEFAULT_APPOINTMENT_DURATION_MINUTES);
+
+  await db.insert(appointment).values({
+    organizationId,
+    patientId,
+    dentistId,
+    branchId,
+    treatmentPlanId,
+    procedureId,
+    title,
+    startTime,
+    endTime,
+    status: 'scheduled',
+    notes,
+  });
+}
+
+// Helper to update an existing appointment linked to a procedure
+async function updateAppointmentForProcedure(
+  db: DbOrTx,
+  procedureId: string,
+  dentistId: string | null,
+  scheduledAt: Date | null,
+  title: string | null,
+  notes: string | null
+): Promise<void> {
+  // Find existing appointment for this procedure
+  const [existingAppointment] = await db
+    .select({ id: appointment.id })
+    .from(appointment)
+    .where(eq(appointment.procedureId, procedureId))
+    .limit(1);
+
+  if (scheduledAt) {
+    const startTime = scheduledAt;
+    const endTime = addMinutes(startTime, DEFAULT_APPOINTMENT_DURATION_MINUTES);
+
+    if (existingAppointment) {
+      // Update existing appointment
+      await db
+        .update(appointment)
+        .set({
+          startTime,
+          endTime,
+          title,
+          notes,
+          ...(dentistId && { dentistId }),
+        })
+        .where(eq(appointment.id, existingAppointment.id));
+    }
+    // If no existing appointment, it will be created in the main flow
+  } else if (existingAppointment) {
+    // scheduledAt is being removed, delete the appointment
+    await db.delete(appointment).where(eq(appointment.id, existingAppointment.id));
+  }
+}
+
+// Helper to delete appointment linked to a procedure
+async function deleteAppointmentForProcedure(db: DbOrTx, procedureId: string): Promise<void> {
+  await db.delete(appointment).where(eq(appointment.procedureId, procedureId));
+}
+
 export class TreatmentPlansService {
   constructor(private db: Database) {}
 
@@ -61,6 +144,7 @@ export class TreatmentPlansService {
         .values({
           patientId: input.patientId,
           dentistId: input.dentistId,
+          branchId: input.branchId || null,
           title: input.title,
           description: input.description || null,
           toothNumber: input.toothNumber || null,
@@ -76,21 +160,45 @@ export class TreatmentPlansService {
       }
 
       if (input.procedures && input.procedures.length > 0) {
-        await tx.insert(treatmentProcedure).values(
-          input.procedures.map((proc, index) => ({
-            treatmentPlanId: plan.id,
-            dentistId: proc.dentistId || null,
-            name: proc.name,
-            description: proc.description || null,
-            toothNumber: proc.toothNumber || null,
-            teethData: proc.teethData ?? null,
-            status: proc.status || 'pending',
-            stepOrder: proc.stepOrder || index + 1,
-            cost: proc.cost || 0,
-            notes: proc.notes || null,
-            scheduledAt: proc.scheduledAt ?? null,
-          }))
-        );
+        // Insert procedures and get their IDs back
+        const insertedProcedures = await tx
+          .insert(treatmentProcedure)
+          .values(
+            input.procedures.map((proc, index) => ({
+              treatmentPlanId: plan.id,
+              dentistId: proc.dentistId || null,
+              name: proc.name,
+              description: proc.description || null,
+              toothNumber: proc.toothNumber || null,
+              teethData: proc.teethData ?? null,
+              status: proc.status || 'pending',
+              stepOrder: proc.stepOrder || index + 1,
+              cost: proc.cost || 0,
+              notes: proc.notes || null,
+              scheduledAt: proc.scheduledAt ?? null,
+            }))
+          )
+          .returning();
+
+        // Create appointments for procedures that have scheduledAt
+        for (let i = 0; i < insertedProcedures.length; i++) {
+          const proc = insertedProcedures[i];
+          const inputProc = input.procedures[i];
+          if (proc && inputProc?.scheduledAt) {
+            await createAppointmentForProcedure(
+              tx,
+              organizationId,
+              plan.id,
+              proc.id,
+              input.patientId,
+              inputProc.dentistId || input.dentistId,
+              input.branchId || null,
+              inputProc.scheduledAt,
+              inputProc.name || null,
+              inputProc.notes || null
+            );
+          }
+        }
       }
 
       return plan;
@@ -254,6 +362,7 @@ export class TreatmentPlansService {
       'description',
       'toothNumber',
       'notes',
+      'branchId',
     ];
 
     const updateFields = pickDefinedFields(input, nullableFields);
@@ -288,9 +397,25 @@ export class TreatmentPlansService {
     treatmentPlanId: string,
     input: CreateProcedureInput
   ): Promise<ProcedureResponse> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
 
     return this.db.transaction(async (tx) => {
+      // Get treatment plan details for appointment creation
+      const [planDetails] = await tx
+        .select({
+          patientId: treatmentPlan.patientId,
+          dentistId: treatmentPlan.dentistId,
+          branchId: treatmentPlan.branchId,
+        })
+        .from(treatmentPlan)
+        .where(eq(treatmentPlan.id, treatmentPlanId))
+        .limit(1);
+
+      if (!planDetails) {
+        throw new BadRequestException('Treatment plan not found');
+      }
+
       const [maxOrderResult] = await tx
         .select({
           maxOrder: sql<number>`COALESCE(MAX(${treatmentProcedure.stepOrder}), 0)::integer`,
@@ -321,6 +446,22 @@ export class TreatmentPlansService {
         throw new BadRequestException('Failed to create procedure');
       }
 
+      // Create appointment if scheduledAt is provided
+      if (input.scheduledAt) {
+        await createAppointmentForProcedure(
+          tx,
+          organizationId,
+          treatmentPlanId,
+          newProcedure.id,
+          planDetails.patientId,
+          input.dentistId || planDetails.dentistId,
+          planDetails.branchId,
+          input.scheduledAt,
+          input.name || null,
+          input.notes || null
+        );
+      }
+
       const newEstimatedCost = await recalculateAndUpdateEstimatedCost(tx, treatmentPlanId);
       await syncLinkedInvoicesTotalAmount(tx, treatmentPlanId, newEstimatedCost);
 
@@ -334,6 +475,7 @@ export class TreatmentPlansService {
     procedureId: string,
     input: UpdateProcedureInput
   ): Promise<ProcedureResponse> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
     await checkProcedureAccess(this.db, procedureId, treatmentPlanId);
 
@@ -343,38 +485,90 @@ export class TreatmentPlansService {
       'notes',
       'dentistId',
       'teethData',
+      'scheduledAt',
     ];
 
-    if (input.cost !== undefined) {
-      return this.db.transaction(async (tx) => {
-        const [updatedProcedure] = await tx
-          .update(treatmentProcedure)
-          .set(pickDefinedFields(input, nullableFields))
-          .where(eq(treatmentProcedure.id, procedureId))
-          .returning();
+    // Always use transaction to handle appointment sync
+    return this.db.transaction(async (tx) => {
+      // Get treatment plan details for appointment creation
+      const [planDetails] = await tx
+        .select({
+          patientId: treatmentPlan.patientId,
+          dentistId: treatmentPlan.dentistId,
+          branchId: treatmentPlan.branchId,
+        })
+        .from(treatmentPlan)
+        .where(eq(treatmentPlan.id, treatmentPlanId))
+        .limit(1);
 
-        if (!updatedProcedure) {
-          throw new BadRequestException('Failed to update procedure');
+      if (!planDetails) {
+        throw new BadRequestException('Treatment plan not found');
+      }
+
+      const [updatedProcedure] = await tx
+        .update(treatmentProcedure)
+        .set(pickDefinedFields(input, nullableFields))
+        .where(eq(treatmentProcedure.id, procedureId))
+        .returning();
+
+      if (!updatedProcedure) {
+        throw new BadRequestException('Failed to update procedure');
+      }
+
+      // Handle appointment sync if scheduledAt is in the input
+      if ('scheduledAt' in input) {
+        // Check if there's an existing appointment for this procedure
+        const [existingAppointment] = await tx
+          .select({ id: appointment.id })
+          .from(appointment)
+          .where(eq(appointment.procedureId, procedureId))
+          .limit(1);
+
+        if (input.scheduledAt) {
+          const startTime = input.scheduledAt;
+          const endTime = addMinutes(startTime, DEFAULT_APPOINTMENT_DURATION_MINUTES);
+
+          if (existingAppointment) {
+            // Update existing appointment
+            await tx
+              .update(appointment)
+              .set({
+                startTime,
+                endTime,
+                title: input.name || null,
+                notes: input.notes || null,
+                ...(input.dentistId && { dentistId: input.dentistId }),
+              })
+              .where(eq(appointment.id, existingAppointment.id));
+          } else {
+            // Create new appointment
+            await createAppointmentForProcedure(
+              tx,
+              organizationId,
+              treatmentPlanId,
+              procedureId,
+              planDetails.patientId,
+              input.dentistId || planDetails.dentistId,
+              planDetails.branchId,
+              input.scheduledAt,
+              input.name || null,
+              input.notes || null
+            );
+          }
+        } else if (existingAppointment) {
+          // scheduledAt is being cleared, delete the appointment
+          await tx.delete(appointment).where(eq(appointment.id, existingAppointment.id));
         }
+      }
 
+      // Update estimated cost if cost changed
+      if (input.cost !== undefined) {
         const newEstimatedCost = await recalculateAndUpdateEstimatedCost(tx, treatmentPlanId);
         await syncLinkedInvoicesTotalAmount(tx, treatmentPlanId, newEstimatedCost);
+      }
 
-        return updatedProcedure;
-      });
-    }
-
-    const [updatedProcedure] = await this.db
-      .update(treatmentProcedure)
-      .set(pickDefinedFields(input, nullableFields))
-      .where(eq(treatmentProcedure.id, procedureId))
-      .returning();
-
-    if (!updatedProcedure) {
-      throw new BadRequestException('Failed to update procedure');
-    }
-
-    return updatedProcedure;
+      return updatedProcedure;
+    });
   }
 
   async deleteProcedure(
@@ -386,6 +580,10 @@ export class TreatmentPlansService {
     await checkProcedureAccess(this.db, procedureId, treatmentPlanId);
 
     await this.db.transaction(async (tx) => {
+      // Delete any linked appointments first (foreign key constraint)
+      await deleteAppointmentForProcedure(tx, procedureId);
+
+      // Delete the procedure
       await tx.delete(treatmentProcedure).where(eq(treatmentProcedure.id, procedureId));
 
       const newEstimatedCost = await recalculateAndUpdateEstimatedCost(tx, treatmentPlanId);

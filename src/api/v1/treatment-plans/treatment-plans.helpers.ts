@@ -2,6 +2,7 @@ import { and, eq, inArray, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
+  appointment,
   dentist,
   invoice,
   patient,
@@ -94,6 +95,43 @@ export const fetchTreatmentPlanWithRelations = async (
     throw new NotFoundException('Treatment plan not found');
   }
 
+  // Fetch appointments linked to procedures
+  const procedureIds = procedures.map((p) => p.id);
+  const appointmentsMap = new Map<
+    string,
+    { id: string; startTime: Date; endTime: Date; status: string }
+  >();
+
+  if (procedureIds.length > 0) {
+    const linkedAppointments = await db
+      .select({
+        id: appointment.id,
+        procedureId: appointment.procedureId,
+        startTime: appointment.startTime,
+        endTime: appointment.endTime,
+        status: appointment.status,
+      })
+      .from(appointment)
+      .where(inArray(appointment.procedureId, procedureIds));
+
+    for (const appt of linkedAppointments) {
+      if (appt.procedureId) {
+        appointmentsMap.set(appt.procedureId, {
+          id: appt.id,
+          startTime: appt.startTime,
+          endTime: appt.endTime,
+          status: appt.status,
+        });
+      }
+    }
+  }
+
+  // Enrich procedures with appointment data
+  const proceduresWithAppointments = procedures.map((proc) => ({
+    ...proc,
+    appointment: appointmentsMap.get(proc.id) ?? null,
+  }));
+
   return {
     ...row.treatmentPlan,
     totalPaid: Number(row.totalPaid),
@@ -102,7 +140,7 @@ export const fetchTreatmentPlanWithRelations = async (
       id: row.dentist.id,
       user: row.user,
     },
-    procedures,
+    procedures: proceduresWithAppointments,
     invoice: linkedInvoice ?? null,
   };
 };

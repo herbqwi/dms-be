@@ -139,6 +139,10 @@ export const appointmentRelations = relations(appointment, ({ one }) => ({
     fields: [appointment.treatmentPlanId],
     references: [treatmentPlan.id],
   }),
+  procedure: one(treatmentProcedure, {
+    fields: [appointment.procedureId],
+    references: [treatmentProcedure.id],
+  }),
 }));
 
 export const treatmentPlanRelations = relations(treatmentPlan, ({ one, many }) => ({
@@ -159,7 +163,7 @@ export const treatmentPlanRelations = relations(treatmentPlan, ({ one, many }) =
   appointments: many(appointment),
 }));
 
-export const treatmentProcedureRelations = relations(treatmentProcedure, ({ one }) => ({
+export const treatmentProcedureRelations = relations(treatmentProcedure, ({ one, many }) => ({
   treatmentPlan: one(treatmentPlan, {
     fields: [treatmentProcedure.treatmentPlanId],
     references: [treatmentPlan.id],
@@ -168,6 +172,7 @@ export const treatmentProcedureRelations = relations(treatmentProcedure, ({ one 
     fields: [treatmentProcedure.dentistId],
     references: [dentist.id],
   }),
+  appointments: many(appointment),
 }));
 
 export const invoiceRelations = relations(invoice, ({ one, many }) => ({

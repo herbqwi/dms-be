@@ -7,6 +7,8 @@ export const organizationWithOwnerSchema = z.object({
   logo: z.string().nullable(),
   ownerName: z.string().nullable(),
   createdAt: z.string(),
+  hasAccess: z.boolean().openapi({ description: 'Whether the organization has active subscription access' }),
+  isTrialExpired: z.boolean().openapi({ description: 'Whether the organization trial has expired' }),
 });
 
 export const organizationListResponseSchema = z.array(organizationWithOwnerSchema);
