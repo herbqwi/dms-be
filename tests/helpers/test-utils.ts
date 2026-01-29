@@ -9,6 +9,7 @@ import { organizationsRoutes } from '../../src/api/v1/organizations';
 import { patientsRoutes } from '../../src/api/v1/patients';
 import { rolesRoutes } from '../../src/api/v1/roles';
 import { subscriptionRoutes } from '../../src/api/v1/subscription';
+import { treasuryRoutes } from '../../src/api/v1/treasury';
 import { treatmentPlansRoutes } from '../../src/api/v1/treatment-plans';
 import type { Database } from '../../src/db';
 import { createPermissionCache, getUserPermissionsCached } from '../../src/lib/rbac';
@@ -153,6 +154,7 @@ export const createTestApp = (db: Database, options: TestAppOptions = {}) => {
   app.route('/subscription', subscriptionRoutes(db));
   app.route('/roles', rolesRoutes(db));
   app.route('/dashboard', dashboardRoutes(db));
+  app.route('/treasury', treasuryRoutes(db));
 
   app.onError(errorHandler);
   app.notFound(notFoundHandler);
