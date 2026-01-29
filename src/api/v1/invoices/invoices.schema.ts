@@ -105,9 +105,17 @@ export const cancelInvoiceResponseSchema = invoiceResponseSchema.extend({
   refundedAmount: z.number().int(),
 });
 
+const validIncludes = ['payments', 'appointments'] as const;
+
 export const invoiceIncludeSchema = z
-  .string()
-  .regex(/^(payments|appointments)(,(payments|appointments))*$/)
+  .union([z.string(), z.array(z.string())])
+  .transform((val) => {
+    if (Array.isArray(val)) {
+      return val.filter((v) => validIncludes.includes(v as (typeof validIncludes)[number])).join(',');
+    }
+    return val;
+  })
+  .pipe(z.string().regex(/^(payments|appointments)(,(payments|appointments))*$/))
   .optional();
 
 export const invoiceQuerySchema = z.object({

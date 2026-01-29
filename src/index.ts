@@ -148,6 +148,8 @@ const server = Bun.serve({
   fetch: app.fetch,
 });
 
+(globalThis as unknown as { __bunServer: typeof server }).__bunServer = server;
+
 logger.info(`Server running at http://${host}:${port}`);
 
 startScheduledJobs(db);

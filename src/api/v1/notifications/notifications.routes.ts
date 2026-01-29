@@ -1,3 +1,5 @@
+import { streamSSE } from 'hono/streaming';
+
 import type { Database } from '../../../db';
 import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { getOrganizationId, requireParam } from '../../../lib/route-helpers';
@@ -69,58 +71,40 @@ export const notificationsRoutes = (db: Database) => {
       return c.json({ error: 'Unauthorized' }, 401);
     }
 
-    let keepaliveInterval: ReturnType<typeof setInterval> | null = null;
-    let isCleanedUp = false;
+    const bunServer = (globalThis as unknown as { __bunServer?: ReturnType<typeof Bun.serve> }).__bunServer;
+    if (bunServer) {
+      bunServer.timeout(c.req.raw, 0);
+    }
 
-    const cleanup = (controller: ReadableStreamDefaultController) => {
-      if (isCleanedUp) return;
-      isCleanedUp = true;
-      if (keepaliveInterval) {
-        clearInterval(keepaliveInterval);
-        keepaliveInterval = null;
-      }
-      sseManager.removeClient(userId, organizationId, controller);
-      try {
-        controller.close();
-      } catch {
-        void 0;
-      }
-    };
+    return streamSSE(c, async (stream) => {
+      const clientId = sseManager.addClient(userId, organizationId, stream);
+      let keepaliveInterval: ReturnType<typeof setInterval> | null = null;
 
-    const stream = new ReadableStream({
-      start(controller) {
-        sseManager.addClient(userId, organizationId, controller);
-
-        keepaliveInterval = setInterval(() => {
-          const success = sseManager.sendKeepalive(controller);
-          if (!success) {
-            cleanup(controller);
-          }
-        }, sseManager.getKeepaliveInterval());
-
-        const connected = sseManager.formatMessage('connected', {
-          userId,
-          organizationId,
-          timestamp: Date.now(),
-        });
-        controller.enqueue(new TextEncoder().encode(connected));
-
-        c.req.raw.signal.addEventListener('abort', () => cleanup(controller));
-      },
-      cancel() {
+      stream.onAbort(() => {
         if (keepaliveInterval) {
           clearInterval(keepaliveInterval);
+          keepaliveInterval = null;
         }
-      },
-    });
+        sseManager.removeClient(userId, organizationId, clientId);
+      });
 
-    return new Response(stream, {
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        Connection: 'keep-alive',
-        'X-Accel-Buffering': 'no',
-      },
+      await stream.writeSSE({
+        event: 'connected',
+        data: JSON.stringify({ userId, organizationId, timestamp: Date.now() }),
+      });
+
+      keepaliveInterval = setInterval(async () => {
+        const success = await sseManager.sendKeepalive(stream);
+        if (!success && keepaliveInterval) {
+          clearInterval(keepaliveInterval);
+          keepaliveInterval = null;
+          sseManager.removeClient(userId, organizationId, clientId);
+        }
+      }, sseManager.getKeepaliveInterval());
+
+      await new Promise<void>((resolve) => {
+        stream.onAbort(() => resolve());
+      });
     });
   });
 

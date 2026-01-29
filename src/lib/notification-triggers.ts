@@ -51,7 +51,7 @@ export async function triggerInvoiceCreatedNotification(
       },
     });
 
-    sseManager.broadcast(userId, organizationId, notification);
+    await sseManager.broadcast(userId, organizationId, notification);
   } catch (error) {
     logger.error('[Notification] Failed to trigger invoice_created notification', {
       userId,
@@ -85,7 +85,7 @@ export async function triggerPaymentReceivedNotification(
       },
     });
 
-    sseManager.broadcast(userId, organizationId, notification);
+    await sseManager.broadcast(userId, organizationId, notification);
   } catch (error) {
     logger.error('[Notification] Failed to trigger payment_received notification', {
       userId,
@@ -122,7 +122,7 @@ export async function triggerFirstPatientNotification(
       metadata: {},
     });
 
-    sseManager.broadcast(userId, organizationId, notification);
+    await sseManager.broadcast(userId, organizationId, notification);
   } catch (error) {
     logger.error('[Notification] Failed to trigger first_patient notification', {
       userId,
@@ -168,7 +168,7 @@ export async function triggerAppointmentAssignedNotification(
       },
     });
 
-    sseManager.broadcast(dentistRecord.userId, organizationId, notification);
+    await sseManager.broadcast(dentistRecord.userId, organizationId, notification);
   } catch (error) {
     logger.error('[Notification] Failed to trigger appointment_assigned notification', {
       creatorUserId,

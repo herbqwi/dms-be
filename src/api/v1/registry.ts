@@ -15,6 +15,7 @@ import { treasuryRoutes } from './treasury';
 import { treatmentPlansRoutes } from './treatment-plans';
 import type { FeatureModule, PublicFeatureModule } from './types';
 import { uploadsRoutes } from './uploads';
+import { userPreferencesRoutes } from './user-preferences';
 
 export const protectedFeatures: FeatureModule[] = [
   {
@@ -105,6 +106,12 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'treasury',
     path: '/treasury',
     routes: treasuryRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'user-preferences',
+    path: '/user-preferences',
+    routes: userPreferencesRoutes,
     requiresAuth: true,
   },
 ];

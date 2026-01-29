@@ -12,13 +12,15 @@ import { patientAttachment } from './patient-attachments.schema';
 import { patient } from './patients.schema';
 import { permission, role, rolePermission } from './rbac.schema';
 import { treatmentPlan, treatmentProcedure } from './treatment-plans.schema';
+import { userPreferences } from './user-preferences.schema';
 
-export const userRelations = relations(user, ({ many }) => ({
+export const userRelations = relations(user, ({ one, many }) => ({
   sessions: many(session),
   accounts: many(account),
   members: many(member),
   dentistProfiles: many(dentist),
   notifications: many(notification),
+  preferences: one(userPreferences),
 }));
 
 export const sessionRelations = relations(session, ({ one }) => ({
@@ -256,5 +258,12 @@ export const auditLogRelations = relations(auditLog, ({ one }) => ({
   organization: one(organization, {
     fields: [auditLog.organizationId],
     references: [organization.id],
+  }),
+}));
+
+export const userPreferencesRelations = relations(userPreferences, ({ one }) => ({
+  user: one(user, {
+    fields: [userPreferences.userId],
+    references: [user.id],
   }),
 }));
