@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, lt, max, sum, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, lt, max, type SQL,sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
@@ -447,7 +447,7 @@ export class InvoicesService {
       .map((p) => p.id)
       .filter((id) => id !== paymentId);
 
-    let procedurePaidAmounts: Map<string, number> = new Map();
+    const procedurePaidAmounts: Map<string, number> = new Map();
 
     if (paymentIds.length > 0) {
       const existingDistributions = await tx

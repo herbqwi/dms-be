@@ -77,46 +77,6 @@ async function createAppointmentForProcedure(
   });
 }
 
-// Helper to update an existing appointment linked to a procedure
-async function updateAppointmentForProcedure(
-  db: DbOrTx,
-  procedureId: string,
-  dentistId: string | null,
-  scheduledAt: Date | null,
-  title: string | null,
-  notes: string | null
-): Promise<void> {
-  // Find existing appointment for this procedure
-  const [existingAppointment] = await db
-    .select({ id: appointment.id })
-    .from(appointment)
-    .where(eq(appointment.procedureId, procedureId))
-    .limit(1);
-
-  if (scheduledAt) {
-    const startTime = scheduledAt;
-    const endTime = addMinutes(startTime, DEFAULT_APPOINTMENT_DURATION_MINUTES);
-
-    if (existingAppointment) {
-      // Update existing appointment
-      await db
-        .update(appointment)
-        .set({
-          startTime,
-          endTime,
-          title,
-          notes,
-          ...(dentistId && { dentistId }),
-        })
-        .where(eq(appointment.id, existingAppointment.id));
-    }
-    // If no existing appointment, it will be created in the main flow
-  } else if (existingAppointment) {
-    // scheduledAt is being removed, delete the appointment
-    await db.delete(appointment).where(eq(appointment.id, existingAppointment.id));
-  }
-}
-
 // Helper to delete appointment linked to a procedure
 async function deleteAppointmentForProcedure(db: DbOrTx, procedureId: string): Promise<void> {
   await db.delete(appointment).where(eq(appointment.procedureId, procedureId));

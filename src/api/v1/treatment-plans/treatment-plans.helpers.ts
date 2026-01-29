@@ -12,6 +12,7 @@ import {
 } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
+import type { AppointmentStatus } from '../appointments/appointments.schema';
 import type { TreatmentPlanResponse } from './treatment-plans.schema';
 
 export { ensureOrganizationAccess };
@@ -95,11 +96,10 @@ export const fetchTreatmentPlanWithRelations = async (
     throw new NotFoundException('Treatment plan not found');
   }
 
-  // Fetch appointments linked to procedures
   const procedureIds = procedures.map((p) => p.id);
   const appointmentsMap = new Map<
     string,
-    { id: string; startTime: Date; endTime: Date; status: string }
+    { id: string; startTime: Date; endTime: Date; status: AppointmentStatus }
   >();
 
   if (procedureIds.length > 0) {
