@@ -1,7 +1,7 @@
 import { and, count, desc, eq, ilike, inArray, or, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { invoice, patient, treatmentPlan } from '../../../db/schema';
+import { invoice, patient, treatmentPlan, treatmentProcedure } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -21,6 +21,8 @@ import type {
   PatientQueryFilters,
   PatientResponse,
   PatientSummary,
+  ToothHistoryItem,
+  ToothHistoryQuery,
   UpdatePatientInput,
 } from './patients.schema';
 
@@ -323,6 +325,70 @@ export class PatientsService {
   async deletePatient(activeOrganizationId: string | null, patientId: string): Promise<void> {
     await checkPatientAccess(this.db, patientId, activeOrganizationId);
     await this.db.delete(patient).where(eq(patient.id, patientId));
+  }
+
+  async getToothHistory(
+    activeOrganizationId: string | null,
+    patientId: string,
+    query: ToothHistoryQuery
+  ): Promise<{ data: ToothHistoryItem[] }> {
+    await checkPatientAccess(this.db, patientId, activeOrganizationId);
+
+    // Get all procedures for this patient's treatment plans that have teeth data
+    const procedures = await this.db
+      .select({
+        procedureId: treatmentProcedure.id,
+        procedureName: treatmentProcedure.name,
+        teethData: treatmentProcedure.teethData,
+        scheduledAt: treatmentProcedure.scheduledAt,
+        status: treatmentProcedure.status,
+        createdAt: treatmentProcedure.createdAt,
+        treatmentPlanId: treatmentPlan.id,
+        treatmentPlanTitle: treatmentPlan.title,
+      })
+      .from(treatmentProcedure)
+      .innerJoin(treatmentPlan, eq(treatmentProcedure.treatmentPlanId, treatmentPlan.id))
+      .where(
+        and(
+          eq(treatmentPlan.patientId, patientId),
+          sql`${treatmentProcedure.teethData} IS NOT NULL AND ${treatmentProcedure.teethData} != '{}'::jsonb`
+        )
+      )
+      .orderBy(desc(treatmentProcedure.createdAt));
+
+    // Flatten the teeth data from all procedures
+    const toothHistory: ToothHistoryItem[] = [];
+
+    for (const proc of procedures) {
+      if (!proc.teethData) continue;
+
+      const teethData = proc.teethData as Record<
+        string,
+        { toothNumber: number; status: 'healthy' | 'warning' | 'danger'; comment?: string | null }
+      >;
+
+      for (const [, toothInfo] of Object.entries(teethData)) {
+        // Filter by tooth number if specified
+        if (query.toothNumber && toothInfo.toothNumber !== query.toothNumber) {
+          continue;
+        }
+
+        toothHistory.push({
+          toothNumber: toothInfo.toothNumber,
+          status: toothInfo.status,
+          comment: toothInfo.comment ?? null,
+          procedureName: proc.procedureName,
+          procedureId: proc.procedureId,
+          treatmentPlanId: proc.treatmentPlanId,
+          treatmentPlanTitle: proc.treatmentPlanTitle,
+          scheduledAt: proc.scheduledAt?.toISOString() ?? null,
+          completedAt: proc.status === 'completed' ? proc.createdAt.toISOString() : null,
+          createdAt: proc.createdAt.toISOString(),
+        });
+      }
+    }
+
+    return { data: toothHistory };
   }
 
   private serializePatient(p: typeof patient.$inferSelect): PatientResponse {

@@ -5,6 +5,21 @@ import { ForbiddenException, UnauthorizedException } from '../lib/exceptions';
 import { createPermissionCache, getUserPermissionsCached } from '../lib/rbac';
 import { createSubscriptionCache } from '../lib/subscription-limits';
 
+export const requireSuperAdmin = async (c: Context, next: Next) => {
+  const user = c.get('user');
+  const session = c.get('session');
+
+  if (!user || !session) {
+    throw new UnauthorizedException();
+  }
+
+  if (!user.isSuperAdmin) {
+    throw new ForbiddenException('Super admin access required');
+  }
+
+  await next();
+};
+
 export const requireAuth = async (c: Context, next: Next) => {
   const user = c.get('user');
   const session = c.get('session');

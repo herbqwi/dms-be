@@ -204,6 +204,27 @@
       "when": 1737041700000,
       "tag": "0028_add_user_preferences_table",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1737041800000,
+      "tag": "0029_add_member_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1738252800000,
+      "tag": "0030_add_stock_management",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1769791055868,
+      "tag": "0031_outstanding_captain_cross",
+      "breakpoints": true
     }
   ]
 }

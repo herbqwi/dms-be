@@ -15,6 +15,8 @@ import {
   patientQuerySchema,
   patientResponseSchema,
   patientSummaryListResponseSchema,
+  toothHistoryQuerySchema,
+  toothHistoryResponseSchema,
   updatePatientSchema,
 } from './patients.schema';
 
@@ -223,6 +225,46 @@ export const deletePatientRoute = createRoute({
   responses: {
     204: {
       description: 'Patient deleted successfully',
+    },
+    400: {
+      description: 'No active organization selected',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    403: {
+      description: 'Access denied',
+      content: { 'application/json': { schema: forbiddenErrorSchema } },
+    },
+    404: {
+      description: 'Patient not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getToothHistoryRoute = createRoute({
+  method: 'get',
+  path: '/{patientId}/tooth-history',
+  tags,
+  summary: 'Get tooth history',
+  description:
+    'Retrieves the treatment history for all teeth of a patient, aggregated from all treatment plans',
+  request: {
+    params: createUuidParamSchema('patientId'),
+    query: toothHistoryQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'Tooth history records',
+      content: {
+        'application/json': {
+          schema: toothHistoryResponseSchema,
+        },
+      },
     },
     400: {
       description: 'No active organization selected',

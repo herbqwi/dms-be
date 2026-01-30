@@ -1,4 +1,4 @@
-import { and, between, count, desc, eq, getTableColumns, ilike, notInArray, or } from 'drizzle-orm';
+import { and, between, count, desc, eq, getTableColumns, ilike, lt, notInArray, or } from 'drizzle-orm';
 
 import type { auth as authType } from '../../../config/auth';
 import type { Database } from '../../../db';
@@ -37,6 +37,12 @@ export class DentistsService {
 
     if (query.specialization) {
       conditions.push(ilike(dentist.specialization, `%${query.specialization}%`));
+    }
+
+    if (query.hasCommission === 'true') {
+      conditions.push(lt(dentist.commissionRate, 100));
+    } else if (query.hasCommission === 'false') {
+      conditions.push(eq(dentist.commissionRate, 100));
     }
 
     const baseWhereClause = and(...conditions);

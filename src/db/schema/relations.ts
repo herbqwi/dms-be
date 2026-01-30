@@ -10,7 +10,8 @@ import { notification } from './notifications.schema';
 import { invitation, member, organization } from './organization.schema';
 import { patientAttachment } from './patient-attachments.schema';
 import { patient } from './patients.schema';
-import { permission, role, rolePermission } from './rbac.schema';
+import { memberPermission, permission, role, rolePermission } from './rbac.schema';
+import { branchStock, procedureStockItem, stockItem } from './stock.schema';
 import { treatmentPlan, treatmentProcedure } from './treatment-plans.schema';
 import { userPreferences } from './user-preferences.schema';
 
@@ -48,9 +49,10 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   invoices: many(invoice),
   roles: many(role),
   notifications: many(notification),
+  stockItems: many(stockItem),
 }));
 
-export const memberRelations = relations(member, ({ one }) => ({
+export const memberRelations = relations(member, ({ one, many }) => ({
   user: one(user, {
     fields: [member.userId],
     references: [user.id],
@@ -59,6 +61,7 @@ export const memberRelations = relations(member, ({ one }) => ({
     fields: [member.organizationId],
     references: [organization.id],
   }),
+  memberPermissions: many(memberPermission),
 }));
 
 export const invitationRelations = relations(invitation, ({ one }) => ({
@@ -78,6 +81,8 @@ export const branchRelations = relations(branch, ({ one, many }) => ({
     references: [organization.id],
   }),
   appointments: many(appointment),
+  branchStocks: many(branchStock),
+  procedureStockItems: many(procedureStockItem),
 }));
 
 export const patientRelations = relations(patient, ({ one, many }) => ({
@@ -175,6 +180,7 @@ export const treatmentProcedureRelations = relations(treatmentProcedure, ({ one,
     references: [dentist.id],
   }),
   appointments: many(appointment),
+  procedureStockItems: many(procedureStockItem),
 }));
 
 export const invoiceRelations = relations(invoice, ({ one, many }) => ({
@@ -226,6 +232,7 @@ export const roleRelations = relations(role, ({ one, many }) => ({
 
 export const permissionRelations = relations(permission, ({ many }) => ({
   rolePermissions: many(rolePermission),
+  memberPermissions: many(memberPermission),
 }));
 
 export const rolePermissionRelations = relations(rolePermission, ({ one }) => ({
@@ -235,6 +242,17 @@ export const rolePermissionRelations = relations(rolePermission, ({ one }) => ({
   }),
   permission: one(permission, {
     fields: [rolePermission.permissionId],
+    references: [permission.id],
+  }),
+}));
+
+export const memberPermissionRelations = relations(memberPermission, ({ one }) => ({
+  member: one(member, {
+    fields: [memberPermission.memberId],
+    references: [member.id],
+  }),
+  permission: one(permission, {
+    fields: [memberPermission.permissionId],
     references: [permission.id],
   }),
 }));
@@ -265,5 +283,41 @@ export const userPreferencesRelations = relations(userPreferences, ({ one }) => 
   user: one(user, {
     fields: [userPreferences.userId],
     references: [user.id],
+  }),
+}));
+
+// Stock relations
+export const stockItemRelations = relations(stockItem, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [stockItem.organizationId],
+    references: [organization.id],
+  }),
+  branchStocks: many(branchStock),
+  procedureStockItems: many(procedureStockItem),
+}));
+
+export const branchStockRelations = relations(branchStock, ({ one }) => ({
+  stockItem: one(stockItem, {
+    fields: [branchStock.stockItemId],
+    references: [stockItem.id],
+  }),
+  branch: one(branch, {
+    fields: [branchStock.branchId],
+    references: [branch.id],
+  }),
+}));
+
+export const procedureStockItemRelations = relations(procedureStockItem, ({ one }) => ({
+  procedure: one(treatmentProcedure, {
+    fields: [procedureStockItem.procedureId],
+    references: [treatmentProcedure.id],
+  }),
+  stockItem: one(stockItem, {
+    fields: [procedureStockItem.stockItemId],
+    references: [stockItem.id],
+  }),
+  branch: one(branch, {
+    fields: [procedureStockItem.branchId],
+    references: [branch.id],
   }),
 }));

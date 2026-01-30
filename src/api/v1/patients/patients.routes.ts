@@ -14,6 +14,7 @@ import {
   getPatientRoute,
   getPatientsRoute,
   getPatientsSummaryRoute,
+  getToothHistoryRoute,
   updatePatientRoute,
 } from './patients.openapi';
 import { PatientsService } from './patients.service';
@@ -86,6 +87,17 @@ export const patientsRoutes = (db: Database) => {
     await patientsService.deletePatient(organizationId, patientId);
 
     return c.body(null, 204);
+  });
+
+  app.openapi(getToothHistoryRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.PATIENTS_READ);
+    const params = c.req.valid('param');
+    const patientId = requireParam(params, 'patientId');
+    const query = c.req.valid('query');
+
+    const toothHistory = await patientsService.getToothHistory(organizationId, patientId, query);
+
+    return c.json(toothHistory, 200);
   });
 
   return app;

@@ -10,7 +10,9 @@ import { organizationsRoutes } from './organizations';
 import { patientAttachmentsRoutes } from './patient-attachments';
 import { patientsRoutes } from './patients';
 import { rolesRoutes } from './roles';
+import { stockRoutes } from './stock';
 import { subscriptionRoutes } from './subscription';
+import { superAdminRoutes } from './super-admin';
 import { treasuryRoutes } from './treasury';
 import { treatmentPlansRoutes } from './treatment-plans';
 import type { FeatureModule, PublicFeatureModule } from './types';
@@ -112,6 +114,18 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'user-preferences',
     path: '/user-preferences',
     routes: userPreferencesRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'stock',
+    path: '/stock',
+    routes: stockRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'super-admin',
+    path: '/super-admin',
+    routes: superAdminRoutes,
     requiresAuth: true,
   },
 ];

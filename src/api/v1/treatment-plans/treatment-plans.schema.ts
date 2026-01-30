@@ -155,6 +155,35 @@ export const treatmentPlanQuerySchema = z.object({
   include: treatmentPlanIncludeSchema.optional(),
 });
 
+// Procedure stock item schemas
+export const assignProcedureStockSchema = z.object({
+  items: z.array(
+    z.object({
+      stockItemId: z.string().uuid(),
+      branchId: z.string().uuid(),
+      quantity: z.number().int().min(1),
+    })
+  ).min(1),
+});
+
+export const procedureStockItemResponseSchema = z.object({
+  stockItem: z.object({
+    id: z.string().uuid(),
+    name: z.string(),
+    category: z.string().nullish(),
+    imageUrl: z.string().nullish(),
+    sku: z.string().nullish(),
+    assetValue: z.number().int(),
+  }),
+  branchId: z.string().uuid(),
+  branchName: z.string(),
+  quantity: z.number().int(),
+});
+
+export const procedureStockItemsResponseSchema = z.object({
+  data: z.array(procedureStockItemResponseSchema),
+});
+
 export type TreatmentPlanQueryFilters = z.infer<typeof treatmentPlanQuerySchema>;
 export type TreatmentPlanStatus = z.infer<typeof treatmentPlanStatusSchema>;
 export type ProcedureStatus = z.infer<typeof procedureStatusSchema>;
@@ -164,3 +193,5 @@ export type CreateTreatmentPlanInput = z.infer<typeof createTreatmentPlanSchema>
 export type UpdateTreatmentPlanInput = z.infer<typeof updateTreatmentPlanSchema>;
 export type ProcedureResponse = z.infer<typeof procedureResponseSchema>;
 export type TreatmentPlanResponse = z.infer<typeof treatmentPlanResponseSchema>;
+export type AssignProcedureStockInput = z.infer<typeof assignProcedureStockSchema>;
+export type ProcedureStockItemResponse = z.infer<typeof procedureStockItemResponseSchema>;

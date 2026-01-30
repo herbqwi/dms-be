@@ -22,6 +22,24 @@ export const isEmailConfigured = (): boolean => {
   return !!(env.AWS_SES_ACCESS_KEY_ID && env.AWS_SES_SECRET_ACCESS_KEY && env.AWS_SES_FROM_EMAIL);
 };
 
+const formatFromEmail = (fromEmail: string): string => {
+  const emailWithNameRegex = /^"?([^"<]+)"?\s*<([^>]+)>$/;
+  const match = fromEmail.match(emailWithNameRegex);
+
+  if (match) {
+    const displayName = match[1]?.trim();
+    const email = match[2]?.trim();
+    if (displayName && email) {
+      return `"${displayName}" <${email}>`;
+    }
+    if (email) {
+      return email;
+    }
+  }
+
+  return fromEmail;
+};
+
 const extractInviteUrl = (html: string): string | null => {
   const urlMatch = html.match(/href="([^"]*accept-invitation[^"]*)"/);
   return urlMatch?.[1] ?? null;
@@ -53,8 +71,10 @@ export const sendEmail = async (to: string, subject: string, html: string): Prom
   }
 
   try {
+    const formattedFrom = formatFromEmail(env.AWS_SES_FROM_EMAIL);
+
     const command = new SendEmailCommand({
-      FromEmailAddress: env.AWS_SES_FROM_EMAIL,
+      FromEmailAddress: formattedFrom,
       Destination: {
         ToAddresses: [to],
       },

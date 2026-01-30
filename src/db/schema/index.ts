@@ -10,5 +10,6 @@ export * from './patient-attachments.schema';
 export * from './patients.schema';
 export * from './rbac.schema';
 export * from './relations';
+export * from './stock.schema';
 export * from './treatment-plans.schema';
 export * from './user-preferences.schema';

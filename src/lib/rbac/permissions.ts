@@ -23,7 +23,12 @@ export const getUserPermissions = async (
   const [memberRecord, dentistRecord] = await Promise.all([
     db.query.member.findFirst({
       where: and(eq(member.userId, userId), eq(member.organizationId, organizationId)),
-      columns: { role: true },
+      columns: { id: true, role: true },
+      with: {
+        memberPermissions: {
+          with: { permission: true },
+        },
+      },
     }),
     db.query.dentist.findFirst({
       where: and(eq(dentist.userId, userId), eq(dentist.organizationId, organizationId)),
@@ -56,6 +61,15 @@ export const getUserPermissions = async (
       isOwner: true,
       dentistId,
     };
+  }
+
+  const hasCustomPermissions = memberRecord.memberPermissions.length > 0;
+
+  if (hasCustomPermissions) {
+    const permissions: PermissionSet = new Set(
+      memberRecord.memberPermissions.map((mp) => mp.permission.name)
+    );
+    return { userId, organizationId, roleName, permissions, isOwner: false, dentistId };
   }
 
   const roleRecord = await db.query.role.findFirst({

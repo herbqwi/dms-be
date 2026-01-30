@@ -10,10 +10,14 @@ import { requireAuth } from '../../../middlewares/auth';
 import {
   createRoleRoute,
   deleteRoleRoute,
+  getGroupedPermissionsRoute,
+  getMemberPermissionsRoute,
   getMyPermissionsRoute,
   getPermissionsRoute,
   getRoleRoute,
   getRolesRoute,
+  resetMemberPermissionsRoute,
+  setMemberPermissionsRoute,
   setRolePermissionsRoute,
   updateRoleRoute,
 } from './roles.openapi';
@@ -44,6 +48,40 @@ export const rolesRoutes = (db: Database) => {
     const { page, limit } = c.req.valid('query');
     const permissions = await rolesService.getAllPermissions(page, limit);
     return c.json(permissions, 200);
+  });
+
+  app.openapi(getGroupedPermissionsRoute, async (c) => {
+    const grouped = await rolesService.getGroupedPermissions();
+    return c.json(grouped, 200);
+  });
+
+  app.openapi(getMemberPermissionsRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.ROLES_READ);
+    const params = c.req.valid('param');
+    const memberId = requireParam(params, 'memberId');
+    const memberPermissions = await rolesService.getMemberPermissions(organizationId, memberId);
+    return c.json(memberPermissions, 200);
+  });
+
+  app.openapi(setMemberPermissionsRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.ROLES_UPDATE);
+    const params = c.req.valid('param');
+    const memberId = requireParam(params, 'memberId');
+    const input = c.req.valid('json');
+    const memberPermissions = await rolesService.setMemberPermissions(
+      organizationId,
+      memberId,
+      input
+    );
+    return c.json(memberPermissions, 200);
+  });
+
+  app.openapi(resetMemberPermissionsRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.ROLES_UPDATE);
+    const params = c.req.valid('param');
+    const memberId = requireParam(params, 'memberId');
+    const memberPermissions = await rolesService.resetMemberPermissions(organizationId, memberId);
+    return c.json(memberPermissions, 200);
   });
 
   app.openapi(createRoleRoute, async (c) => {

@@ -46,7 +46,15 @@ const getInitial = (name: string): string => {
 
 const avatar = (name: string, image?: string, color: string = COLORS.primary): string => {
   if (image) {
-    return `<img src="${image}" alt="${name}" style="width: 48px; height: 48px; border-radius: 50%; display: block; margin: 0 auto;" />`;
+    return `
+      <table role="presentation" style="border-collapse: collapse; margin: 0 auto;">
+        <tr>
+          <td style="width: 48px; height: 48px; text-align: center; vertical-align: middle;">
+            <img src="${image}" alt="${name}" width="48" height="48" border="0" style="width: 48px; height: 48px; border-radius: 50%; display: block; object-fit: cover;" />
+          </td>
+        </tr>
+      </table>
+    `;
   }
   return `
     <table role="presentation" style="border-collapse: collapse; margin: 0 auto;">
@@ -93,20 +101,11 @@ export const getVerificationEmailTemplate = (
     </tr>
     <tr>
       <td style="padding: 0 32px 32px;">
-        <div style="background-color: ${COLORS.backgroundSurface}; border-radius: 8px; padding: 16px;">
-          <p style="margin: 0 0 4px; font-size: 12px; color: ${COLORS.textTertiary};">
-            Or copy this link:
-          </p>
-          <p style="margin: 0; font-size: 12px; color: ${COLORS.primary}; word-break: break-all;">
-            ${verificationUrl}
-          </p>
-        </div>
-      </td>
-    </tr>
-    <tr>
-      <td style="padding: 0 32px 32px;">
         <p style="margin: 0; font-size: 12px; color: ${COLORS.textTertiary}; text-align: center;">
-          This link expires in 24 hours. If you didn't create an account, ignore this email.
+          This link expires in 24 hours. If the button doesn't work, <a href="${verificationUrl}" style="color: ${COLORS.primary}; text-decoration: underline;">click here</a>.
+        </p>
+        <p style="margin: 8px 0 0; font-size: 12px; color: ${COLORS.textTertiary}; text-align: center;">
+          If you didn't create an account, ignore this email.
         </p>
       </td>
     </tr>
@@ -200,19 +199,10 @@ export const getOrganizationInviteTemplate = (
     </tr>
     <tr>
       <td style="padding: 0 32px 32px;">
-        <div style="background-color: ${COLORS.backgroundSurface}; border-radius: 8px; padding: 16px;">
-          <p style="margin: 0 0 4px; font-size: 12px; color: ${COLORS.textTertiary};">
-            Or copy this link:
-          </p>
-          <p style="margin: 0; font-size: 12px; color: ${COLORS.primary}; word-break: break-all;">
-            ${inviteUrl}
-          </p>
-        </div>
-      </td>
-    </tr>
-    <tr>
-      <td style="padding: 0 32px 32px;">
         <p style="margin: 0; font-size: 12px; color: ${COLORS.textTertiary}; text-align: center;">
+          If the button doesn't work, <a href="${inviteUrl}" style="color: ${COLORS.primary}; text-decoration: underline;">click here</a>.
+        </p>
+        <p style="margin: 8px 0 0; font-size: 12px; color: ${COLORS.textTertiary}; text-align: center;">
           If you weren't expecting this invitation, you can ignore this email.
         </p>
       </td>
@@ -298,20 +288,11 @@ export const getOwnershipTransferTemplate = (
     </tr>
     <tr>
       <td style="padding: 0 32px 32px;">
-        <div style="background-color: ${COLORS.purpleBg}; border-radius: 8px; padding: 16px;">
-          <p style="margin: 0 0 4px; font-size: 12px; color: ${COLORS.textTertiary};">
-            Or copy this link:
-          </p>
-          <p style="margin: 0; font-size: 12px; color: ${COLORS.purple}; word-break: break-all;">
-            ${inviteUrl}
-          </p>
-        </div>
-      </td>
-    </tr>
-    <tr>
-      <td style="padding: 0 32px 32px;">
         <p style="margin: 0; font-size: 12px; color: ${COLORS.textTertiary}; text-align: center;">
-          This link expires in 48 hours. If you don't want to become the owner, ignore this email.
+          This link expires in 48 hours. If the button doesn't work, <a href="${inviteUrl}" style="color: ${COLORS.purple}; text-decoration: underline;">click here</a>.
+        </p>
+        <p style="margin: 8px 0 0; font-size: 12px; color: ${COLORS.textTertiary}; text-align: center;">
+          If you don't want to become the owner, ignore this email.
         </p>
       </td>
     </tr>

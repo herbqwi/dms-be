@@ -12,11 +12,14 @@ import { createUuidParamSchema } from '../../../lib/schema-helpers';
 import {
   assignPermissionsSchema,
   createRoleSchema,
+  groupedPermissionsResponseSchema,
+  memberPermissionsResponseSchema,
   myPermissionsResponseSchema,
   permissionListResponseSchema,
   roleListResponseSchema,
   roleQuerySchema,
   roleWithPermissionsSchema,
+  setMemberPermissionsSchema,
   updateRoleSchema,
 } from './roles.schema';
 
@@ -308,6 +311,143 @@ export const getMyPermissionsRoute = createRoute({
     401: {
       description: 'Unauthorized',
       content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getGroupedPermissionsRoute = createRoute({
+  method: 'get',
+  path: '/permissions/grouped',
+  tags,
+  summary: 'Get permissions grouped by resource',
+  description: 'Retrieves all permissions organized by resource category',
+  responses: {
+    200: {
+      description: 'Grouped permissions',
+      content: {
+        'application/json': {
+          schema: groupedPermissionsResponseSchema,
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getMemberPermissionsRoute = createRoute({
+  method: 'get',
+  path: '/members/{memberId}/permissions',
+  tags,
+  summary: 'Get member permissions',
+  description: 'Retrieves a member\'s effective permissions and custom override status',
+  request: {
+    params: createUuidParamSchema('memberId'),
+  },
+  responses: {
+    200: {
+      description: 'Member permissions',
+      content: {
+        'application/json': {
+          schema: memberPermissionsResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'No active organization selected',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    404: {
+      description: 'Member not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const setMemberPermissionsRoute = createRoute({
+  method: 'put',
+  path: '/members/{memberId}/permissions',
+  tags,
+  summary: 'Set member permissions',
+  description: 'Sets custom permissions for a member (overrides role permissions)',
+  request: {
+    params: createUuidParamSchema('memberId'),
+    body: {
+      content: {
+        'application/json': {
+          schema: setMemberPermissionsSchema,
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Member permissions updated',
+      content: {
+        'application/json': {
+          schema: memberPermissionsResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'Bad request',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    403: {
+      description: 'Cannot modify owner permissions',
+      content: { 'application/json': { schema: forbiddenErrorSchema } },
+    },
+    404: {
+      description: 'Member not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const resetMemberPermissionsRoute = createRoute({
+  method: 'delete',
+  path: '/members/{memberId}/permissions',
+  tags,
+  summary: 'Reset member permissions',
+  description: 'Removes custom permissions and reverts to role defaults',
+  request: {
+    params: createUuidParamSchema('memberId'),
+  },
+  responses: {
+    200: {
+      description: 'Permissions reset to role defaults',
+      content: {
+        'application/json': {
+          schema: memberPermissionsResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'No active organization selected',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    404: {
+      description: 'Member not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
     },
   },
   security: [{ cookieAuth: [] }],

@@ -3,13 +3,17 @@ import type { Database } from '../../../db';
 import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { requireParam, withOrganizationAndPermission } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
+import { StockService } from '../stock/stock.service';
 import {
   addProcedureRoute,
+  assignProcedureStockItemsRoute,
   createTreatmentPlanRoute,
   deleteProcedureRoute,
   deleteTreatmentPlanRoute,
+  getProcedureStockItemsRoute,
   getTreatmentPlanRoute,
   getTreatmentPlansRoute,
+  removeProcedureStockItemRoute,
   updateProcedureRoute,
   updateTreatmentPlanRoute,
 } from './treatment-plans.openapi';
@@ -18,6 +22,7 @@ import { TreatmentPlansService } from './treatment-plans.service';
 export const treatmentPlansRoutes = (db: Database) => {
   const app = createOpenAPIRouter();
   const treatmentPlansService = new TreatmentPlansService(db);
+  const stockService = new StockService(db);
 
   app.use('*', requireAuth);
 
@@ -121,6 +126,42 @@ export const treatmentPlansRoutes = (db: Database) => {
     const procedureId = requireParam(params, 'procedureId');
 
     await treatmentPlansService.deleteProcedure(organizationId, treatmentPlanId, procedureId);
+
+    return c.body(null, 204);
+  });
+
+  // Procedure stock item routes
+  app.openapi(getProcedureStockItemsRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.TREATMENT_PLANS_READ);
+    const params = c.req.valid('param');
+    const procedureId = requireParam(params, 'procedureId');
+
+    const stockItems = await stockService.getProcedureStockItems(organizationId!, procedureId);
+
+    return c.json({ data: stockItems }, 200);
+  });
+
+  app.openapi(assignProcedureStockItemsRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.TREATMENT_PLANS_UPDATE);
+    const params = c.req.valid('param');
+    const procedureId = requireParam(params, 'procedureId');
+    const input = c.req.valid('json');
+
+    await stockService.assignStockToProcedure(organizationId!, procedureId, input.items);
+
+    // Return updated stock items
+    const stockItems = await stockService.getProcedureStockItems(organizationId!, procedureId);
+
+    return c.json({ data: stockItems }, 200);
+  });
+
+  app.openapi(removeProcedureStockItemRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.TREATMENT_PLANS_UPDATE);
+    const params = c.req.valid('param');
+    const procedureId = requireParam(params, 'procedureId');
+    const stockItemId = requireParam(params, 'stockItemId');
+
+    await stockService.removeStockFromProcedure(organizationId!, procedureId, stockItemId);
 
     return c.body(null, 204);
   });

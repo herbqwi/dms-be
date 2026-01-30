@@ -44,6 +44,7 @@ export const dentistResponseSchema = z.object({
   specialization: z.string().nullish(),
   phone: z.string().nullish(),
   bio: z.string().nullish(),
+  commissionRate: z.number().int().min(0).max(100),
   organizationId: z.string(),
   user: z.object({
     id: z.string(),
@@ -87,6 +88,7 @@ export const dentistSummaryListResponseSchema = createPaginatedResponseSchema(de
 export const dentistQuerySchema = z.object({
   search: z.string().optional(),
   specialization: z.string().optional(),
+  hasCommission: z.enum(['true', 'false']).optional(),
 });
 
 export const scheduleQuerySchema = z.object({

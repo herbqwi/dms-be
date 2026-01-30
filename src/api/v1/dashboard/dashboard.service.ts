@@ -74,7 +74,7 @@ export class DashboardService {
         const [invoiceStats] = await this.db
           .select({
             count: count(),
-            total: sql<number>`COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0)::integer`.as(
+            total: sql<number>`GREATEST(COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0), 0)::integer`.as(
               'total'
             ),
           })
@@ -184,7 +184,7 @@ export class DashboardService {
           eq(appointment.organizationId, organizationId),
           eq(appointment.dentistId, dentistId),
           gte(appointment.startTime, startDate),
-          lt(appointment.startTime, subDays(endDate, -1))
+          lt(appointment.startTime, addDays(endDate, 1))
         )
       );
 
@@ -396,7 +396,7 @@ export class DashboardService {
     const [unpaidStats] = await this.db
       .select({
         totalUnpaid:
-          sql<number>`COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0)::integer`.as(
+          sql<number>`GREATEST(COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0), 0)::integer`.as(
             'totalUnpaid'
           ),
       })

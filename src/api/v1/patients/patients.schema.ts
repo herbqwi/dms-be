@@ -77,8 +77,33 @@ export const patientQuerySchema = z.object({
   primaryDentistId: z.uuid().optional(),
 });
 
+// Tooth History schemas
+export const toothHistoryQuerySchema = z.object({
+  toothNumber: z.coerce.number().int().min(11).max(48).optional(),
+});
+
+export const toothHistoryItemSchema = z.object({
+  toothNumber: z.number().int(),
+  status: z.enum(['healthy', 'warning', 'danger']),
+  comment: z.string().nullish(),
+  procedureName: z.string(),
+  procedureId: z.uuid(),
+  treatmentPlanId: z.uuid(),
+  treatmentPlanTitle: z.string(),
+  scheduledAt: z.string().nullish(),
+  completedAt: z.string().nullish(),
+  createdAt: z.string(),
+});
+
+export const toothHistoryResponseSchema = z.object({
+  data: z.array(toothHistoryItemSchema),
+});
+
 export type PatientQueryFilters = z.infer<typeof patientQuerySchema>;
 export type CreatePatientInput = z.infer<typeof createPatientSchema>;
 export type UpdatePatientInput = z.infer<typeof updatePatientSchema>;
 export type PatientResponse = z.infer<typeof patientResponseSchema>;
 export type PatientSummary = z.infer<typeof patientSummarySchema>;
+export type ToothHistoryQuery = z.infer<typeof toothHistoryQuerySchema>;
+export type ToothHistoryItem = z.infer<typeof toothHistoryItemSchema>;
+export type ToothHistoryResponse = z.infer<typeof toothHistoryResponseSchema>;

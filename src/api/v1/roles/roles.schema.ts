@@ -69,6 +69,27 @@ export const myPermissionsResponseSchema = z.object({
   isOwner: z.boolean(),
 });
 
+export const permissionGroupSchema = z.object({
+  resource: z.string(),
+  permissions: z.array(permissionResponseSchema),
+});
+
+export const groupedPermissionsResponseSchema = z.object({
+  groups: z.array(permissionGroupSchema),
+});
+
+export const memberPermissionsResponseSchema = z.object({
+  memberId: z.string(),
+  role: z.string(),
+  hasCustomPermissions: z.boolean(),
+  permissions: z.array(z.string()),
+  rolePermissions: z.array(z.string()),
+});
+
+export const setMemberPermissionsSchema = z.object({
+  permissionIds: z.array(z.uuid()),
+});
+
 export type PermissionResponse = z.infer<typeof permissionResponseSchema>;
 export type RoleResponse = z.infer<typeof roleResponseSchema>;
 export type RoleWithPermissions = z.infer<typeof roleWithPermissionsSchema>;
@@ -77,3 +98,7 @@ export type UpdateRoleInput = z.infer<typeof updateRoleSchema>;
 export type AssignPermissionsInput = z.infer<typeof assignPermissionsSchema>;
 export type RoleQueryFilters = z.infer<typeof roleQuerySchema>;
 export type MyPermissionsResponse = z.infer<typeof myPermissionsResponseSchema>;
+export type PermissionGroup = z.infer<typeof permissionGroupSchema>;
+export type GroupedPermissionsResponse = z.infer<typeof groupedPermissionsResponseSchema>;
+export type MemberPermissionsResponse = z.infer<typeof memberPermissionsResponseSchema>;
+export type SetMemberPermissionsInput = z.infer<typeof setMemberPermissionsSchema>;

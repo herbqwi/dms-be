@@ -9,9 +9,11 @@ import {
 import { paginationQuerySchema } from '../../../lib/pagination';
 import { createUuidParamSchema } from '../../../lib/schema-helpers';
 import {
+  assignProcedureStockSchema,
   createProcedureSchema,
   createTreatmentPlanSchema,
   procedureResponseSchema,
+  procedureStockItemsResponseSchema,
   treatmentPlanListResponseSchema,
   treatmentPlanQuerySchema,
   treatmentPlanResponseSchema,
@@ -316,6 +318,118 @@ export const deleteProcedureRoute = createRoute({
     },
     404: {
       description: 'Procedure not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+// Procedure stock item routes
+export const getProcedureStockItemsRoute = createRoute({
+  method: 'get',
+  path: '/{treatmentPlanId}/procedures/{procedureId}/stock-items',
+  tags,
+  summary: 'Get procedure stock items',
+  description: 'Retrieves stock items assigned to a procedure',
+  request: {
+    params: createUuidParamSchema('treatmentPlanId').extend(
+      createUuidParamSchema('procedureId').shape
+    ),
+  },
+  responses: {
+    200: {
+      description: 'List of stock items assigned to procedure',
+      content: {
+        'application/json': {
+          schema: procedureStockItemsResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'No active organization selected',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    404: {
+      description: 'Procedure not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const assignProcedureStockItemsRoute = createRoute({
+  method: 'post',
+  path: '/{treatmentPlanId}/procedures/{procedureId}/stock-items',
+  tags,
+  summary: 'Assign stock items to procedure',
+  description: 'Assigns stock items to a procedure and immediately deducts from inventory',
+  request: {
+    params: createUuidParamSchema('treatmentPlanId').extend(
+      createUuidParamSchema('procedureId').shape
+    ),
+    body: {
+      content: {
+        'application/json': {
+          schema: assignProcedureStockSchema,
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Stock items assigned successfully',
+      content: {
+        'application/json': {
+          schema: procedureStockItemsResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'Bad request - insufficient stock or validation error',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    404: {
+      description: 'Procedure or stock item not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const removeProcedureStockItemRoute = createRoute({
+  method: 'delete',
+  path: '/{treatmentPlanId}/procedures/{procedureId}/stock-items/{stockItemId}',
+  tags,
+  summary: 'Remove stock item from procedure',
+  description: 'Removes a stock item from a procedure and restores quantity to inventory',
+  request: {
+    params: createUuidParamSchema('treatmentPlanId')
+      .extend(createUuidParamSchema('procedureId').shape)
+      .extend(createUuidParamSchema('stockItemId').shape),
+  },
+  responses: {
+    204: {
+      description: 'Stock item removed successfully',
+    },
+    400: {
+      description: 'No active organization selected',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    404: {
+      description: 'Stock item assignment not found',
       content: { 'application/json': { schema: notFoundErrorSchema } },
     },
   },

@@ -1,7 +1,7 @@
 import { boolean, index, pgTable, text, unique } from 'drizzle-orm/pg-core';
 
 import { timestamps } from './helpers';
-import { organization } from './organization.schema';
+import { member, organization } from './organization.schema';
 
 export const permission = pgTable('permission', {
   id: text('id')
@@ -54,9 +54,31 @@ export const rolePermission = pgTable(
   ]
 );
 
+export const memberPermission = pgTable(
+  'member_permission',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => member.id, { onDelete: 'cascade' }),
+    permissionId: text('permission_id')
+      .notNull()
+      .references(() => permission.id, { onDelete: 'cascade' }),
+    ...timestamps,
+  },
+  (table) => [
+    unique('member_permission_unique').on(table.memberId, table.permissionId),
+    index('member_permission_member_idx').on(table.memberId),
+  ]
+);
+
 export type Permission = typeof permission.$inferSelect;
 export type NewPermission = typeof permission.$inferInsert;
 export type Role = typeof role.$inferSelect;
 export type NewRole = typeof role.$inferInsert;
 export type RolePermission = typeof rolePermission.$inferSelect;
 export type NewRolePermission = typeof rolePermission.$inferInsert;
+export type MemberPermission = typeof memberPermission.$inferSelect;
+export type NewMemberPermission = typeof memberPermission.$inferInsert;

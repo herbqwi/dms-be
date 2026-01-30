@@ -1,8 +1,12 @@
 import { and, count, eq, ilike, inArray, isNull, or } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { permission, role, rolePermission } from '../../../db/schema';
-import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
+import { member, memberPermission, permission, role, rolePermission } from '../../../db/schema';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '../../../lib/exceptions';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -18,10 +22,13 @@ import {
 import type {
   AssignPermissionsInput,
   CreateRoleInput,
+  GroupedPermissionsResponse,
+  MemberPermissionsResponse,
   PermissionResponse,
   RoleQueryFilters,
   RoleResponse,
   RoleWithPermissions,
+  SetMemberPermissionsInput,
   UpdateRoleInput,
 } from './roles.schema';
 
@@ -226,6 +233,145 @@ export class RolesService {
 
     const total = totalResult[0]?.count ?? 0;
     return createPaginatedResponse(permissions, total, page, limit);
+  }
+
+  async getGroupedPermissions(): Promise<GroupedPermissionsResponse> {
+    const allPermissions = await this.db.query.permission.findMany({
+      orderBy: (p, { asc }) => [asc(p.resource), asc(p.action)],
+    });
+
+    const groupsMap = new Map<string, PermissionResponse[]>();
+
+    for (const perm of allPermissions) {
+      const existing = groupsMap.get(perm.resource) || [];
+      existing.push(perm);
+      groupsMap.set(perm.resource, existing);
+    }
+
+    const groups = Array.from(groupsMap.entries()).map(([resource, permissions]) => ({
+      resource,
+      permissions,
+    }));
+
+    return { groups };
+  }
+
+  async getMemberPermissions(
+    activeOrganizationId: string | null,
+    memberId: string
+  ): Promise<MemberPermissionsResponse> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+
+    const memberRecord = await this.db.query.member.findFirst({
+      where: and(eq(member.id, memberId), eq(member.organizationId, organizationId)),
+      with: {
+        memberPermissions: {
+          with: { permission: true },
+        },
+      },
+    });
+
+    if (!memberRecord) {
+      throw new NotFoundException('Member not found');
+    }
+
+    const hasCustomPermissions = memberRecord.memberPermissions.length > 0;
+
+    let effectivePermissions: string[];
+    let rolePermissions: string[] = [];
+
+    const roleRecord = await this.db.query.role.findFirst({
+      where: or(
+        and(eq(role.name, memberRecord.role), eq(role.organizationId, organizationId)),
+        and(eq(role.name, memberRecord.role), isNull(role.organizationId))
+      ),
+      with: {
+        rolePermissions: {
+          with: { permission: true },
+        },
+      },
+    });
+
+    if (roleRecord) {
+      rolePermissions = roleRecord.rolePermissions.map((rp) => rp.permission.name);
+    }
+
+    if (hasCustomPermissions) {
+      effectivePermissions = memberRecord.memberPermissions.map((mp) => mp.permission.name);
+    } else {
+      effectivePermissions = rolePermissions;
+    }
+
+    return {
+      memberId,
+      role: memberRecord.role,
+      hasCustomPermissions,
+      permissions: effectivePermissions,
+      rolePermissions,
+    };
+  }
+
+  async setMemberPermissions(
+    activeOrganizationId: string | null,
+    memberId: string,
+    input: SetMemberPermissionsInput
+  ): Promise<MemberPermissionsResponse> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+
+    const memberRecord = await this.db.query.member.findFirst({
+      where: and(eq(member.id, memberId), eq(member.organizationId, organizationId)),
+    });
+
+    if (!memberRecord) {
+      throw new NotFoundException('Member not found');
+    }
+
+    if (memberRecord.role === 'owner') {
+      throw new ForbiddenException('Cannot modify owner permissions');
+    }
+
+    await this.db.transaction(async (tx) => {
+      await tx.delete(memberPermission).where(eq(memberPermission.memberId, memberId));
+
+      if (input.permissionIds.length > 0) {
+        const validPermissions = await tx
+          .select({ id: permission.id })
+          .from(permission)
+          .where(inArray(permission.id, input.permissionIds));
+
+        const validPermissionIds = validPermissions.map((p) => p.id);
+
+        if (validPermissionIds.length > 0) {
+          await tx.insert(memberPermission).values(
+            validPermissionIds.map((permId) => ({
+              memberId,
+              permissionId: permId,
+            }))
+          );
+        }
+      }
+    });
+
+    return this.getMemberPermissions(activeOrganizationId, memberId);
+  }
+
+  async resetMemberPermissions(
+    activeOrganizationId: string | null,
+    memberId: string
+  ): Promise<MemberPermissionsResponse> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+
+    const memberRecord = await this.db.query.member.findFirst({
+      where: and(eq(member.id, memberId), eq(member.organizationId, organizationId)),
+    });
+
+    if (!memberRecord) {
+      throw new NotFoundException('Member not found');
+    }
+
+    await this.db.delete(memberPermission).where(eq(memberPermission.memberId, memberId));
+
+    return this.getMemberPermissions(activeOrganizationId, memberId);
   }
 
   private async assignPermissionsToRoleWithTx(
