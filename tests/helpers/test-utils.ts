@@ -109,6 +109,7 @@ export const createTestApp = (db: Database, options: TestAppOptions = {}) => {
         emailVerified: true,
         image: null,
         twoFactorEnabled: false,
+        invitationCode: 'TEST01',
         createdAt: new Date(),
         updatedAt: new Date(),
       });

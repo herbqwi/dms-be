@@ -36,6 +36,16 @@ const applyPendingMigrations = async () => {
     console.info('Adding teeth_data column to treatment_procedure table...');
     await client`ALTER TABLE "treatment_procedure" ADD COLUMN IF NOT EXISTS "teeth_data" jsonb`;
 
+    console.info('Adding invitation_code column to user table...');
+    await client`ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "invitation_code" text UNIQUE`;
+
+    console.info('Generating invitation codes for existing users...');
+    await client`
+      UPDATE "user" 
+      SET "invitation_code" = upper(substring(md5(random()::text || id::text) from 1 for 6))
+      WHERE "invitation_code" IS NULL
+    `;
+
     console.info('All pending migrations applied successfully!');
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);

@@ -253,6 +253,13 @@
       "when": 1738598400000,
       "tag": "0035_fix_procedure_stock_item_cascade",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1738684800000,
+      "tag": "0036_add_invitation_code",
+      "breakpoints": true
     }
   ]
 }

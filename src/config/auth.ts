@@ -21,6 +21,15 @@ export { stripeClient };
 
 const isGoogleOAuthEnabled = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 
+export function generateInvitationCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return code;
+}
+
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
     provider: 'pg',
@@ -28,6 +37,14 @@ export const auth = betterAuth({
   user: {
     deleteUser: {
       enabled: true,
+    },
+    additionalFields: {
+      invitationCode: {
+        type: 'string',
+        unique: true,
+        input: false,
+        defaultValue: generateInvitationCode,
+      },
     },
   },
   emailAndPassword: {

@@ -9,6 +9,7 @@ export const user = pgTable('user', {
   stripeCustomerId: text('stripe_customer_id'),
   twoFactorEnabled: boolean('two_factor_enabled').default(false),
   isSuperAdmin: boolean('is_super_admin').notNull().default(false),
+  invitationCode: text('invitation_code').unique(),
   createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { mode: 'date' }).notNull().defaultNow(),
 });
