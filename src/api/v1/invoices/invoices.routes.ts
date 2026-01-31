@@ -12,6 +12,7 @@ import {
   addPaymentRoute,
   cancelInvoiceRoute,
   createInvoiceRoute,
+  deleteInvoiceRoute,
   deletePaymentRoute,
   getInvoiceRoute,
   getInvoicesRoute,
@@ -121,6 +122,18 @@ export const invoicesRoutes = (db: Database) => {
     });
 
     return c.json(inv, 200);
+  });
+
+  app.openapi(deleteInvoiceRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.INVOICES_DELETE);
+    const params = c.req.valid('param');
+    const invoiceId = requireParam(params, 'invoiceId');
+
+    await invoicesService.deleteInvoice(organizationId, invoiceId);
+
+    createAuditLoggerForContext(db, c).logDelete('invoice', invoiceId, {});
+
+    return c.body(null, 204);
   });
 
   app.openapi(addPaymentRoute, async (c) => {

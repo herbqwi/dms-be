@@ -3,7 +3,9 @@ import { z } from '@hono/zod-openapi';
 import { PATIENT } from '../../../config/constants';
 import {
   createPaginatedResponseSchema,
+  createSortBySchema,
   sanitizedString,
+  sortOrderSchema,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
 
@@ -72,9 +74,14 @@ export const patientSummarySchema = z.object({
 export const patientListResponseSchema = createPaginatedResponseSchema(patientResponseSchema);
 export const patientSummaryListResponseSchema = createPaginatedResponseSchema(patientSummarySchema);
 
+export const patientSortByValues = ['createdAt', 'firstName', 'lastName', 'phone', 'totalPaid', 'totalUnpaid'] as const;
+export type PatientSortBy = (typeof patientSortByValues)[number];
+
 export const patientQuerySchema = z.object({
   search: z.string().optional(),
   primaryDentistId: z.uuid().optional(),
+  sortBy: createSortBySchema(patientSortByValues),
+  sortOrder: sortOrderSchema,
 });
 
 // Tooth History schemas
@@ -99,6 +106,21 @@ export const toothHistoryResponseSchema = z.object({
   data: z.array(toothHistoryItemSchema),
 });
 
+export const patientDentistSchema = z.object({
+  id: z.uuid(),
+  userId: z.string(),
+  specialization: z.string().nullish(),
+  user: z
+    .object({
+      id: z.string(),
+      name: z.string(),
+      image: z.string().nullish(),
+    })
+    .nullish(),
+});
+
+export const patientDentistsResponseSchema = z.array(patientDentistSchema);
+
 export type PatientQueryFilters = z.infer<typeof patientQuerySchema>;
 export type CreatePatientInput = z.infer<typeof createPatientSchema>;
 export type UpdatePatientInput = z.infer<typeof updatePatientSchema>;
@@ -107,3 +129,4 @@ export type PatientSummary = z.infer<typeof patientSummarySchema>;
 export type ToothHistoryQuery = z.infer<typeof toothHistoryQuerySchema>;
 export type ToothHistoryItem = z.infer<typeof toothHistoryItemSchema>;
 export type ToothHistoryResponse = z.infer<typeof toothHistoryResponseSchema>;
+export type PatientDentist = z.infer<typeof patientDentistSchema>;

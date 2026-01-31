@@ -11,6 +11,7 @@ import { requireAuth } from '../../../middlewares/auth';
 import {
   createPatientRoute,
   deletePatientRoute,
+  getPatientDentistsRoute,
   getPatientRoute,
   getPatientsRoute,
   getPatientsSummaryRoute,
@@ -98,6 +99,16 @@ export const patientsRoutes = (db: Database) => {
     const toothHistory = await patientsService.getToothHistory(organizationId, patientId, query);
 
     return c.json(toothHistory, 200);
+  });
+
+  app.openapi(getPatientDentistsRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.PATIENTS_READ);
+    const params = c.req.valid('param');
+    const patientId = requireParam(params, 'patientId');
+
+    const dentists = await patientsService.getPatientDentists(organizationId, patientId);
+
+    return c.json(dentists, 200);
   });
 
   return app;

@@ -282,6 +282,39 @@ export const addPaymentRoute = createRoute({
   security: [{ cookieAuth: [] }],
 });
 
+export const deleteInvoiceRoute = createRoute({
+  method: 'delete',
+  path: '/{invoiceId}',
+  tags,
+  summary: 'Delete invoice',
+  description: 'Deletes an invoice. Only invoices with no payments can be deleted.',
+  request: {
+    params: createUuidParamSchema('invoiceId'),
+  },
+  responses: {
+    204: {
+      description: 'Invoice deleted successfully',
+    },
+    400: {
+      description: 'Invoice has payments and cannot be deleted',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    403: {
+      description: 'Access denied',
+      content: { 'application/json': { schema: forbiddenErrorSchema } },
+    },
+    404: {
+      description: 'Invoice not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
 export const deletePaymentRoute = createRoute({
   method: 'delete',
   path: '/{invoiceId}/payments/{paymentId}',

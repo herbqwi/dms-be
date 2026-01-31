@@ -1,4 +1,4 @@
-import { and, between, count, desc, eq, getTableColumns, ilike, lt, notInArray, or } from 'drizzle-orm';
+import { and, asc, between, count, desc, eq, getTableColumns, ilike, lt, notInArray, or } from 'drizzle-orm';
 
 import type { auth as authType } from '../../../config/auth';
 import type { Database } from '../../../db';
@@ -99,6 +99,18 @@ export class DentistsService {
 
     const whereClause = this.buildDentistWhereClause(organizationId, query);
 
+    const sortDir = query.sortOrder === 'asc' ? asc : desc;
+    const sortBy = query.sortBy ?? 'createdAt';
+
+    const sortFieldMap = {
+      createdAt: dentist.createdAt,
+      name: user.name,
+      phone: dentist.phone,
+      commissionRate: dentist.commissionRate,
+    } as const;
+
+    const orderByField = sortFieldMap[sortBy];
+
     const [dentistsResult, dentistCountResult] = await Promise.all([
       this.db
         .select({
@@ -113,7 +125,7 @@ export class DentistsService {
         .from(dentist)
         .innerJoin(user, eq(dentist.userId, user.id))
         .where(whereClause)
-        .orderBy(desc(dentist.createdAt))
+        .orderBy(sortDir(orderByField))
         .limit(limit)
         .offset(offset),
       this.db

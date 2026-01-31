@@ -1,11 +1,6 @@
-import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { createOpenAPIRouter } from '../../../lib/route-factory';
-import {
-  getOrganizationId,
-  getSubscriptionCache,
-  withOrganizationAndPermission,
-} from '../../../lib/route-helpers';
+import { getOrganizationId, getSubscriptionCache } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
 import {
   getPlansRoute,
@@ -21,7 +16,7 @@ export const subscriptionRoutes = (db: Database) => {
   app.use('*', requireAuth);
 
   app.openapi(getSubscriptionRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.SUBSCRIPTION_READ);
+    const organizationId = getOrganizationId(c);
     const subscriptionCache = getSubscriptionCache(c);
 
     const subscription = await subscriptionService.getSubscription(
@@ -42,7 +37,7 @@ export const subscriptionRoutes = (db: Database) => {
   });
 
   app.openapi(getPlansRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.SUBSCRIPTION_READ);
+    const organizationId = getOrganizationId(c);
     const subscriptionCache = getSubscriptionCache(c);
 
     const plans = await subscriptionService.getPlans(organizationId, subscriptionCache);

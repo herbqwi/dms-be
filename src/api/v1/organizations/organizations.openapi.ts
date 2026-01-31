@@ -10,6 +10,7 @@ import {
   deleteMemberParamsSchema,
   deleteMemberResponseSchema,
   organizationListResponseSchema,
+  staffQuerySchema,
   staffResponseSchema,
 } from './organizations.schema';
 
@@ -49,6 +50,9 @@ export const getOrganizationStaffRoute = createRoute({
   tags,
   summary: 'Get organization staff (members and invitations)',
   description: 'Retrieves all members and pending invitations for the active organization',
+  request: {
+    query: staffQuerySchema,
+  },
   responses: {
     200: {
       description: 'Staff data including members and pending invitations',

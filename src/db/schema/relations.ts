@@ -5,6 +5,7 @@ import { auditLog } from './audit.schema';
 import { account, session, user } from './auth.schema';
 import { branch } from './branches.schema';
 import { dentist } from './dentists.schema';
+import { expense, expenseItem } from './expenses.schema';
 import { invoice, payment, paymentDistribution } from './invoices.schema';
 import { notification } from './notifications.schema';
 import { invitation, member, organization } from './organization.schema';
@@ -50,6 +51,7 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   roles: many(role),
   notifications: many(notification),
   stockItems: many(stockItem),
+  expenses: many(expense),
 }));
 
 export const memberRelations = relations(member, ({ one, many }) => ({
@@ -83,6 +85,7 @@ export const branchRelations = relations(branch, ({ one, many }) => ({
   appointments: many(appointment),
   branchStocks: many(branchStock),
   procedureStockItems: many(procedureStockItem),
+  expenses: many(expense),
 }));
 
 export const patientRelations = relations(patient, ({ one, many }) => ({
@@ -294,6 +297,7 @@ export const stockItemRelations = relations(stockItem, ({ one, many }) => ({
   }),
   branchStocks: many(branchStock),
   procedureStockItems: many(procedureStockItem),
+  expenseItems: many(expenseItem),
 }));
 
 export const branchStockRelations = relations(branchStock, ({ one }) => ({
@@ -319,5 +323,28 @@ export const procedureStockItemRelations = relations(procedureStockItem, ({ one 
   branch: one(branch, {
     fields: [procedureStockItem.branchId],
     references: [branch.id],
+  }),
+}));
+
+export const expenseRelations = relations(expense, ({ one, many }) => ({
+  organization: one(organization, {
+    fields: [expense.organizationId],
+    references: [organization.id],
+  }),
+  branch: one(branch, {
+    fields: [expense.branchId],
+    references: [branch.id],
+  }),
+  items: many(expenseItem),
+}));
+
+export const expenseItemRelations = relations(expenseItem, ({ one }) => ({
+  expense: one(expense, {
+    fields: [expenseItem.expenseId],
+    references: [expense.id],
+  }),
+  stockItem: one(stockItem, {
+    fields: [expenseItem.stockItemId],
+    references: [stockItem.id],
   }),
 }));

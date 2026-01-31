@@ -9,6 +9,7 @@ import {
 } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
 import {
+  checkConflictRoute,
   createAppointmentRoute,
   deleteAppointmentRoute,
   getAppointmentRoute,
@@ -95,6 +96,15 @@ export const appointmentsRoutes = (db: Database) => {
     await appointmentsService.deleteAppointment(organizationId, appointmentId);
 
     return c.body(null, 204);
+  });
+
+  app.openapi(checkConflictRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.APPOINTMENTS_READ);
+    const input = c.req.valid('json');
+
+    await appointmentsService.checkConflicts(organizationId, input);
+
+    return c.json({ hasConflict: false }, 200);
   });
 
   return app;

@@ -125,8 +125,27 @@ export const appointmentQuerySchema = z.object({
   excludeFinished: z.coerce.boolean().optional(),
 });
 
+export const checkConflictSchema = z
+  .object({
+    patientId: z.uuid(),
+    dentistId: z.uuid().optional(),
+    startTime: z.coerce.date(),
+    endTime: z.coerce.date(),
+    excludeAppointmentId: z.uuid().optional(),
+  })
+  .refine((data) => data.endTime > data.startTime, {
+    message: 'End time must be after start time',
+    path: ['endTime'],
+  });
+
+export const checkConflictResponseSchema = z.object({
+  hasConflict: z.boolean(),
+});
+
 export type AppointmentQueryFilters = z.infer<typeof appointmentQuerySchema>;
 export type AppointmentStatus = z.infer<typeof appointmentStatusSchema>;
 export type CreateAppointmentInput = z.infer<typeof createAppointmentSchema>;
 export type UpdateAppointmentInput = z.infer<typeof updateAppointmentSchema>;
 export type AppointmentResponse = z.infer<typeof appointmentResponseSchema>;
+export type CheckConflictInput = z.infer<typeof checkConflictSchema>;
+export type CheckConflictResponse = z.infer<typeof checkConflictResponseSchema>;

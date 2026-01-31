@@ -47,6 +47,11 @@ export const createUuidParamSchema = (paramName: string) =>
     [paramName]: z.uuid(),
   });
 
+export const createTextIdParamSchema = (paramName: string) =>
+  z.object({
+    [paramName]: z.string().min(1),
+  });
+
 export const pickDefinedFields = <T extends Record<string, unknown>>(
   input: T,
   nullableFields: (keyof T)[] = []
@@ -70,3 +75,39 @@ export const pickDefinedFields = <T extends Record<string, unknown>>(
 export type NullableFieldsOf<T> = {
   [K in keyof T]: null extends T[K] ? K : never;
 }[keyof T];
+
+export const sortOrderValues = ['asc', 'desc'] as const;
+export type SortOrder = (typeof sortOrderValues)[number];
+
+export const sortOrderSchema = z.enum(sortOrderValues).optional().openapi({
+  param: { name: 'sortOrder', in: 'query' },
+  example: 'desc',
+  description: 'Sort order (asc or desc, defaults to desc)',
+});
+
+export const createSortBySchema = <T extends readonly [string, ...string[]]>(
+  sortFields: T,
+  paramName = 'sortBy'
+) => {
+  return z
+    .enum(sortFields)
+    .optional()
+    .openapi({
+      param: { name: paramName, in: 'query' },
+      example: sortFields[0],
+      description: `Field to sort by: ${sortFields.join(', ')}`,
+    });
+};
+
+export const createSortOrderSchema = (paramName = 'sortOrder') => {
+  return z.enum(sortOrderValues).optional().openapi({
+    param: { name: paramName, in: 'query' },
+    example: 'desc',
+    description: 'Sort order (asc or desc, defaults to desc)',
+  });
+};
+
+export type SortingQuery<T extends string = string> = {
+  sortBy?: T;
+  sortOrder?: SortOrder;
+};

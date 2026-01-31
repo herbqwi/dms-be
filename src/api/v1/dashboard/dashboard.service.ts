@@ -12,7 +12,7 @@ import {
 import { and, count, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, invoice, patient, payment, treatmentPlan } from '../../../db/schema';
+import { appointment, dentist, expense, invoice, patient, payment, treatmentPlan } from '../../../db/schema';
 import type {
   CashFlowPeriod,
   CashFlowResponse,
@@ -277,41 +277,62 @@ export class DashboardService {
     const startDate = periods[0]?.start;
     const endDate = periods[periods.length - 1]?.end;
     if (!startDate || !endDate) {
-      return { data: [], total: 0 };
+      return { data: [], total: 0, totalExpense: 0 };
     }
 
-    const payments = await this.db
-      .select({
-        amount: payment.amount,
-        receivedAt: payment.receivedAt,
-      })
-      .from(payment)
-      .innerJoin(invoice, eq(payment.invoiceId, invoice.id))
-      .where(
-        and(
-          eq(invoice.organizationId, organizationId),
-          sql`${invoice.status} != 'cancelled'`,
-          gte(payment.receivedAt, startDate),
-          lt(payment.receivedAt, addDays(endDate, 1))
-        )
-      );
+    const [payments, expenses] = await Promise.all([
+      this.db
+        .select({
+          amount: payment.amount,
+          receivedAt: payment.receivedAt,
+        })
+        .from(payment)
+        .innerJoin(invoice, eq(payment.invoiceId, invoice.id))
+        .where(
+          and(
+            eq(invoice.organizationId, organizationId),
+            sql`${invoice.status} != 'cancelled'`,
+            gte(payment.receivedAt, startDate),
+            lt(payment.receivedAt, addDays(endDate, 1))
+          )
+        ),
+      this.db
+        .select({
+          amount: expense.totalAmount,
+          createdAt: expense.createdAt,
+        })
+        .from(expense)
+        .where(
+          and(
+            eq(expense.organizationId, organizationId),
+            gte(expense.createdAt, startDate),
+            lt(expense.createdAt, addDays(endDate, 1))
+          )
+        ),
+    ]);
 
     const data: CashFlowResponse['data'] = periods.map((p) => {
       const periodPayments = payments.filter(
         (pay) => pay.receivedAt >= p.start && pay.receivedAt <= p.end
       );
+      const periodExpenses = expenses.filter(
+        (exp) => exp.createdAt >= p.start && exp.createdAt <= p.end
+      );
       const amount = periodPayments.reduce((sum, pay) => sum + pay.amount, 0);
+      const expenseAmount = periodExpenses.reduce((sum, exp) => sum + exp.amount, 0);
       return {
         periodStart: format(p.start, 'yyyy-MM-dd'),
         periodEnd: format(p.end, 'yyyy-MM-dd'),
         label: p.label,
         amount,
+        expense: expenseAmount,
       };
     });
 
     const total = data.reduce((sum, d) => sum + d.amount, 0);
+    const totalExpense = data.reduce((sum, d) => sum + d.expense, 0);
 
-    return { data, total };
+    return { data, total, totalExpense };
   }
 
   async getSalesStats(organizationId: string, userId: string): Promise<SalesStatsResponse> {

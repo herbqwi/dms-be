@@ -8,10 +8,10 @@ export const userPreferences = pgTable('user_preferences', {
     .notNull()
     .unique()
     .references(() => user.id, { onDelete: 'cascade' }),
-  language: text('language').notNull().default('en'),
+  language: text('language').notNull().default('ar'),
   fontSize: text('font_size').notNull().default('medium'),
   primaryColor: text('primary_color').notNull().default('#3b82f6'),
-  theme: text('theme').notNull().default('system'),
+  theme: text('theme').notNull().default('light'),
   starredColors: json('starred_colors').$type<string[]>().notNull().default([]),
   createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { mode: 'date' }).notNull().defaultNow(),

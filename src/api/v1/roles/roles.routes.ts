@@ -1,5 +1,9 @@
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
+import {
+  triggerPermissionChangedNotification,
+  triggerPermissionChangedNotificationByUserId,
+} from '../../../lib/notification-triggers';
 import { createOpenAPIRouter } from '../../../lib/route-factory';
 import {
   getOrganizationId,
@@ -73,6 +77,7 @@ export const rolesRoutes = (db: Database) => {
       memberId,
       input
     );
+    triggerPermissionChangedNotification(db, memberId, organizationId);
     return c.json(memberPermissions, 200);
   });
 
@@ -81,6 +86,7 @@ export const rolesRoutes = (db: Database) => {
     const params = c.req.valid('param');
     const memberId = requireParam(params, 'memberId');
     const memberPermissions = await rolesService.resetMemberPermissions(organizationId, memberId);
+    triggerPermissionChangedNotification(db, memberId, organizationId);
     return c.json(memberPermissions, 200);
   });
 
@@ -129,7 +135,15 @@ export const rolesRoutes = (db: Database) => {
     const params = c.req.valid('param');
     const roleId = requireParam(params, 'roleId');
     const input = c.req.valid('json');
+    const roleBeforeUpdate = await rolesService.getRole(organizationId, roleId);
     const role = await rolesService.setRolePermissions(organizationId, roleId, input);
+    const affectedMembers = await rolesService.getMembersAffectedByRoleChange(
+      organizationId,
+      roleBeforeUpdate.name
+    );
+    for (const affectedMember of affectedMembers) {
+      triggerPermissionChangedNotificationByUserId(db, affectedMember.userId, organizationId);
+    }
     return c.json(role, 200);
   });
 

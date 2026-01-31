@@ -3,7 +3,9 @@ import { z } from '@hono/zod-openapi';
 import { INVOICE } from '../../../config/constants';
 import {
   createPaginatedResponseSchema,
+  createSortBySchema,
   sanitizedString,
+  sortOrderSchema,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
 
@@ -118,11 +120,16 @@ export const invoiceIncludeSchema = z
   .pipe(z.string().regex(/^(payments|appointments)(,(payments|appointments))*$/))
   .optional();
 
+export const invoiceSortByValues = ['createdAt', 'invoiceNumber', 'totalAmount', 'balance', 'status'] as const;
+export type InvoiceSortBy = (typeof invoiceSortByValues)[number];
+
 export const invoiceQuerySchema = z.object({
   patientId: z.uuid().optional(),
   treatmentPlanId: z.uuid().optional(),
   status: invoiceStatusSchema.optional(),
   include: invoiceIncludeSchema,
+  sortBy: createSortBySchema(invoiceSortByValues),
+  sortOrder: sortOrderSchema,
 });
 
 export type InvoiceQueryFilters = z.infer<typeof invoiceQuerySchema>;

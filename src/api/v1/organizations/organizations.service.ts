@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ilike, or } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { dentist, invitation, member, organization, user } from '../../../db/schema';
@@ -57,39 +57,55 @@ export class OrganizationsService {
     return organizationsWithSubscription;
   }
 
-  async getOrganizationStaff(organizationId: string): Promise<StaffResponse> {
-    const [membersData, invitationsData] = await Promise.all([
-      this.db
-        .select({
-          id: member.id,
-          userId: member.userId,
-          role: member.role,
-          createdAt: member.createdAt,
-          user: {
-            id: user.id,
-            name: user.name,
-            email: user.email,
-            image: user.image,
-          },
-        })
-        .from(member)
-        .innerJoin(user, eq(user.id, member.userId))
-        .where(eq(member.organizationId, organizationId)),
-      this.db
-        .select({
-          id: invitation.id,
-          email: invitation.email,
-          role: invitation.role,
-          status: invitation.status,
-          expiresAt: invitation.expiresAt,
-          organizationId: invitation.organizationId,
-          inviterId: invitation.inviterId,
-        })
-        .from(invitation)
-        .where(
-          and(eq(invitation.organizationId, organizationId), eq(invitation.status, 'pending'))
-        ),
-    ]);
+  async getOrganizationStaff(organizationId: string, search?: string): Promise<StaffResponse> {
+    const searchPattern = search ? `%${search}%` : null;
+
+    const membersQuery = this.db
+      .select({
+        id: member.id,
+        userId: member.userId,
+        role: member.role,
+        createdAt: member.createdAt,
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          image: user.image,
+        },
+      })
+      .from(member)
+      .innerJoin(user, eq(user.id, member.userId))
+      .where(
+        searchPattern
+          ? and(
+              eq(member.organizationId, organizationId),
+              or(ilike(user.name, searchPattern), ilike(user.email, searchPattern))
+            )
+          : eq(member.organizationId, organizationId)
+      );
+
+    const invitationsQuery = this.db
+      .select({
+        id: invitation.id,
+        email: invitation.email,
+        role: invitation.role,
+        status: invitation.status,
+        expiresAt: invitation.expiresAt,
+        organizationId: invitation.organizationId,
+        inviterId: invitation.inviterId,
+      })
+      .from(invitation)
+      .where(
+        searchPattern
+          ? and(
+              eq(invitation.organizationId, organizationId),
+              eq(invitation.status, 'pending'),
+              ilike(invitation.email, searchPattern)
+            )
+          : and(eq(invitation.organizationId, organizationId), eq(invitation.status, 'pending'))
+      );
+
+    const [membersData, invitationsData] = await Promise.all([membersQuery, invitationsQuery]);
 
     return {
       members: membersData.map((m) => ({

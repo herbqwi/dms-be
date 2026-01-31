@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 
 import { db } from '../db';
 import { branch, dentist, invitation, subscription } from '../db/schema';
+import { triggerPermissionChangedNotificationByUserId } from '../lib/notification-triggers';
 import { isStripeEnabled, stripeClient } from './auth-stripe';
 import { BRANCH, ORGANIZATION, SUBSCRIPTION } from './constants';
 import { sendEmail } from './email';
@@ -51,6 +52,7 @@ export function createOrganizationPlugin() {
         return {
           data: {
             ...orgInput,
+            name: orgName,
             slug: uniqueSlug,
           },
         };
@@ -260,6 +262,8 @@ export function createOrganizationPlugin() {
             });
           }
         }
+
+        triggerPermissionChangedNotificationByUserId(db, userId, organizationId);
       },
     },
   });

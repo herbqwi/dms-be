@@ -1,0 +1,234 @@
+import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
+
+import type { Database } from '../../../db';
+import { branch, expense, expenseItem, stockItem } from '../../../db/schema';
+import { NotFoundException } from '../../../lib/exceptions';
+import {
+  calculateOffset,
+  createPaginatedResponse,
+  type PaginatedResponse,
+} from '../../../lib/pagination';
+import { checkExpenseAccess, ensureOrganizationAccess } from './expenses.helpers';
+import type {
+  CreateExpenseInput,
+  ExpenseQuery,
+  ExpenseResponse,
+} from './expenses.schema';
+
+export class ExpensesService {
+  constructor(private db: Database) {}
+
+  async getExpenses(
+    activeOrganizationId: string | null,
+    page: number,
+    limit: number,
+    query: ExpenseQuery
+  ): Promise<PaginatedResponse<ExpenseResponse>> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    const offset = calculateOffset(page, limit);
+
+    const conditions = [eq(expense.organizationId, organizationId)];
+
+    if (query.category) {
+      conditions.push(eq(expense.category, query.category));
+    }
+
+    if (query.branchId) {
+      conditions.push(eq(expense.branchId, query.branchId));
+    }
+
+    if (query.startDate) {
+      conditions.push(gte(expense.createdAt, new Date(query.startDate)));
+    }
+
+    if (query.endDate) {
+      const endDate = new Date(query.endDate);
+      endDate.setDate(endDate.getDate() + 1);
+      conditions.push(lt(expense.createdAt, endDate));
+    }
+
+    const whereClause = and(...conditions);
+
+    const [expenses, countResult] = await Promise.all([
+      this.db
+        .select({
+          expense: expense,
+          branchName: branch.name,
+        })
+        .from(expense)
+        .leftJoin(branch, eq(expense.branchId, branch.id))
+        .where(whereClause)
+        .orderBy(desc(expense.createdAt))
+        .limit(limit)
+        .offset(offset),
+      this.db
+        .select({ count: sql<number>`count(*)::integer` })
+        .from(expense)
+        .where(whereClause),
+    ]);
+
+    const serializedExpenses = expenses.map((row) => this.serializeExpense(row.expense, row.branchName));
+
+    return createPaginatedResponse(serializedExpenses, countResult[0]?.count ?? 0, page, limit);
+  }
+
+  async getExpense(
+    activeOrganizationId: string | null,
+    expenseId: string
+  ): Promise<ExpenseResponse> {
+    await checkExpenseAccess(this.db, expenseId, activeOrganizationId);
+
+    const expenseData = await this.db.query.expense.findFirst({
+      where: eq(expense.id, expenseId),
+      with: {
+        branch: {
+          columns: { name: true },
+        },
+        items: {
+          with: {
+            stockItem: {
+              columns: { name: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!expenseData) {
+      throw new NotFoundException('Expense not found');
+    }
+
+    const items = expenseData.items.map((item) => ({
+      id: item.id,
+      expenseId: item.expenseId,
+      stockItemId: item.stockItemId,
+      stockItemName: item.stockItem?.name,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      totalPrice: item.totalPrice,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+    }));
+
+    return {
+      ...this.serializeExpense(expenseData, expenseData.branch?.name),
+      items,
+    };
+  }
+
+  async createExpense(
+    activeOrganizationId: string | null,
+    input: CreateExpenseInput
+  ): Promise<ExpenseResponse> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+
+    return await this.db.transaction(async (tx) => {
+      const [newExpense] = await tx
+        .insert(expense)
+        .values({
+          organizationId,
+          branchId: input.branchId || null,
+          category: input.category,
+          totalAmount: input.totalAmount,
+          notes: input.notes || null,
+        })
+        .returning();
+
+      if (!newExpense) {
+        throw new Error('Failed to create expense');
+      }
+
+      const items = [];
+      if (input.items && input.items.length > 0) {
+        for (const item of input.items) {
+          const totalPrice = item.quantity * item.unitPrice;
+          const [newItem] = await tx
+            .insert(expenseItem)
+            .values({
+              expenseId: newExpense.id,
+              stockItemId: item.stockItemId,
+              quantity: item.quantity,
+              unitPrice: item.unitPrice,
+              totalPrice,
+            })
+            .returning();
+
+          if (newItem) {
+            const stockData = await tx.query.stockItem.findFirst({
+              where: eq(stockItem.id, item.stockItemId),
+              columns: { name: true },
+            });
+            items.push({
+              id: newItem.id,
+              expenseId: newItem.expenseId,
+              stockItemId: newItem.stockItemId,
+              stockItemName: stockData?.name,
+              quantity: newItem.quantity,
+              unitPrice: newItem.unitPrice,
+              totalPrice: newItem.totalPrice,
+              createdAt: newItem.createdAt,
+              updatedAt: newItem.updatedAt,
+            });
+          }
+        }
+      }
+
+      let branchName: string | undefined;
+      if (input.branchId) {
+        const branchData = await tx.query.branch.findFirst({
+          where: eq(branch.id, input.branchId),
+          columns: { name: true },
+        });
+        branchName = branchData?.name;
+      }
+
+      return {
+        ...this.serializeExpense(newExpense, branchName),
+        items,
+      };
+    });
+  }
+
+  async deleteExpense(activeOrganizationId: string | null, expenseId: string): Promise<void> {
+    await checkExpenseAccess(this.db, expenseId, activeOrganizationId);
+    await this.db.delete(expense).where(eq(expense.id, expenseId));
+  }
+
+  async getTotalExpenses(
+    organizationId: string,
+    startDate: Date,
+    endDate: Date
+  ): Promise<number> {
+    const [result] = await this.db
+      .select({
+        total: sql<number>`COALESCE(SUM(${expense.totalAmount}), 0)::integer`.as('total'),
+      })
+      .from(expense)
+      .where(
+        and(
+          eq(expense.organizationId, organizationId),
+          gte(expense.createdAt, startDate),
+          lt(expense.createdAt, endDate)
+        )
+      );
+
+    return Number(result?.total ?? 0);
+  }
+
+  private serializeExpense(
+    exp: typeof expense.$inferSelect,
+    branchName?: string | null
+  ): ExpenseResponse {
+    return {
+      id: exp.id,
+      organizationId: exp.organizationId,
+      branchId: exp.branchId,
+      branchName: branchName ?? undefined,
+      category: exp.category,
+      totalAmount: exp.totalAmount,
+      notes: exp.notes,
+      createdAt: exp.createdAt,
+      updatedAt: exp.updatedAt,
+    };
+  }
+}

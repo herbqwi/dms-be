@@ -3,7 +3,9 @@ import { z } from '@hono/zod-openapi';
 import { TREATMENT_PLAN } from '../../../config/constants';
 import {
   createPaginatedResponseSchema,
+  createSortBySchema,
   sanitizedString,
+  sortOrderSchema,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
 import { invoiceStatusSchema } from '../invoices/invoices.schema';
@@ -148,11 +150,16 @@ export const treatmentPlanListResponseSchema = createPaginatedResponseSchema(
 
 export const treatmentPlanIncludeSchema = z.enum(['procedures']);
 
+export const treatmentPlanSortByValues = ['createdAt', 'title', 'status', 'estimatedCost', 'balance'] as const;
+export type TreatmentPlanSortBy = (typeof treatmentPlanSortByValues)[number];
+
 export const treatmentPlanQuerySchema = z.object({
   patientId: z.uuid().optional(),
   dentistId: z.uuid().optional(),
   status: treatmentPlanStatusSchema.optional(),
   include: treatmentPlanIncludeSchema.optional(),
+  sortBy: createSortBySchema(treatmentPlanSortByValues),
+  sortOrder: sortOrderSchema,
 });
 
 // Procedure stock item schemas

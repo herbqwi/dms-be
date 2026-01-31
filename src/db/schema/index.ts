@@ -3,6 +3,7 @@ export * from './audit.schema';
 export * from './auth.schema';
 export * from './branches.schema';
 export * from './dentists.schema';
+export * from './expenses.schema';
 export * from './invoices.schema';
 export * from './notifications.schema';
 export * from './organization.schema';

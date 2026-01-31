@@ -1,8 +1,8 @@
-import { and, count, desc, eq, gt, gte, inArray, lt, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gt, gte, inArray, lt, ne, notInArray, type SQL } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { appointment, dentist, invoice, patient, user } from '../../../db/schema';
-import { BadRequestException } from '../../../lib/exceptions';
+import { BadRequestException, ConflictException } from '../../../lib/exceptions';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -18,6 +18,7 @@ import {
 import type {
   AppointmentQueryFilters,
   AppointmentResponse,
+  CheckConflictInput,
   CreateAppointmentInput,
   UpdateAppointmentInput,
 } from './appointments.schema';
@@ -29,8 +30,138 @@ function getStartOfNextDay(date: Date): Date {
   return nextDay;
 }
 
+const NON_CONFLICTING_STATUSES = ['cancelled', 'completed', 'no_show'] as const;
+
 export class AppointmentsService {
   constructor(private db: Database) {}
+
+  private async checkTimeConflict(
+    organizationId: string,
+    dentistId: string,
+    startTime: Date,
+    endTime: Date,
+    excludeAppointmentId?: string
+  ): Promise<void> {
+    const conditions: SQL[] = [
+      eq(appointment.organizationId, organizationId),
+      eq(appointment.dentistId, dentistId),
+      lt(appointment.startTime, endTime),
+      gt(appointment.endTime, startTime),
+      notInArray(appointment.status, [...NON_CONFLICTING_STATUSES]),
+    ];
+
+    if (excludeAppointmentId) {
+      conditions.push(ne(appointment.id, excludeAppointmentId));
+    }
+
+    const conflictingAppointments = await this.db
+      .select({ id: appointment.id, startTime: appointment.startTime, endTime: appointment.endTime })
+      .from(appointment)
+      .where(and(...conditions))
+      .limit(1);
+
+    if (conflictingAppointments.length > 0) {
+      throw new ConflictException(
+        'This time slot conflicts with an existing appointment for this dentist',
+        'TIME_SLOT_CONFLICT'
+      );
+    }
+  }
+
+  private async hasDentistConflict(
+    organizationId: string,
+    dentistId: string,
+    startTime: Date,
+    endTime: Date,
+    excludeAppointmentId?: string
+  ): Promise<boolean> {
+    const conditions: SQL[] = [
+      eq(appointment.organizationId, organizationId),
+      eq(appointment.dentistId, dentistId),
+      lt(appointment.startTime, endTime),
+      gt(appointment.endTime, startTime),
+      notInArray(appointment.status, [...NON_CONFLICTING_STATUSES]),
+    ];
+
+    if (excludeAppointmentId) {
+      conditions.push(ne(appointment.id, excludeAppointmentId));
+    }
+
+    const conflictingAppointments = await this.db
+      .select({ id: appointment.id })
+      .from(appointment)
+      .where(and(...conditions))
+      .limit(1);
+
+    return conflictingAppointments.length > 0;
+  }
+
+  private async hasPatientConflict(
+    organizationId: string,
+    patientId: string,
+    startTime: Date,
+    endTime: Date,
+    excludeAppointmentId?: string
+  ): Promise<boolean> {
+    const conditions: SQL[] = [
+      eq(appointment.organizationId, organizationId),
+      eq(appointment.patientId, patientId),
+      lt(appointment.startTime, endTime),
+      gt(appointment.endTime, startTime),
+      notInArray(appointment.status, [...NON_CONFLICTING_STATUSES]),
+    ];
+
+    if (excludeAppointmentId) {
+      conditions.push(ne(appointment.id, excludeAppointmentId));
+    }
+
+    const conflictingAppointments = await this.db
+      .select({ id: appointment.id })
+      .from(appointment)
+      .where(and(...conditions))
+      .limit(1);
+
+    return conflictingAppointments.length > 0;
+  }
+
+  async checkConflicts(
+    activeOrganizationId: string | null,
+    input: CheckConflictInput
+  ): Promise<void> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+
+    const hasPatient = await this.hasPatientConflict(
+      organizationId,
+      input.patientId,
+      input.startTime,
+      input.endTime,
+      input.excludeAppointmentId
+    );
+
+    if (hasPatient) {
+      throw new ConflictException(
+        'This patient already has an appointment at this time',
+        'PATIENT_TIME_CONFLICT'
+      );
+    }
+
+    if (input.dentistId) {
+      const hasDentist = await this.hasDentistConflict(
+        organizationId,
+        input.dentistId,
+        input.startTime,
+        input.endTime,
+        input.excludeAppointmentId
+      );
+
+      if (hasDentist) {
+        throw new ConflictException(
+          'This dentist already has an appointment at this time',
+          'DENTIST_TIME_CONFLICT'
+        );
+      }
+    }
+  }
 
   async createAppointment(
     activeOrganizationId: string | null,
@@ -39,6 +170,13 @@ export class AppointmentsService {
   ): Promise<AppointmentResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkSubscriptionLimit(this.db, organizationId, 'appointments', cache);
+
+    await this.checkTimeConflict(
+      organizationId,
+      input.dentistId,
+      input.startTime,
+      input.endTime
+    );
 
     const newAppointment = await this.db.transaction(async (tx) => {
       const [insertedAppointment] = await tx
@@ -207,11 +345,12 @@ export class AppointmentsService {
     appointmentId: string,
     input: UpdateAppointmentInput
   ): Promise<AppointmentResponse> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkAppointmentAccess(this.db, appointmentId, activeOrganizationId);
 
     const existingAppointment = await this.db.query.appointment.findFirst({
       where: (appt, { eq: eqOp }) => eqOp(appt.id, appointmentId),
-      columns: { startTime: true, endTime: true },
+      columns: { startTime: true, endTime: true, dentistId: true },
     });
 
     if (!existingAppointment) {
@@ -220,9 +359,25 @@ export class AppointmentsService {
 
     const newStartTime = input.startTime ?? existingAppointment.startTime;
     const newEndTime = input.endTime ?? existingAppointment.endTime;
+    const newDentistId = input.dentistId ?? existingAppointment.dentistId;
 
     if (newEndTime <= newStartTime) {
       throw new BadRequestException('End time must be after start time');
+    }
+
+    const timeOrDentistChanged =
+      input.startTime !== undefined ||
+      input.endTime !== undefined ||
+      input.dentistId !== undefined;
+
+    if (timeOrDentistChanged) {
+      await this.checkTimeConflict(
+        organizationId,
+        newDentistId,
+        newStartTime,
+        newEndTime,
+        appointmentId
+      );
     }
 
     const nullableFields: (keyof UpdateAppointmentInput)[] = [

@@ -3,7 +3,9 @@ import { z } from '@hono/zod-openapi';
 import { DENTIST } from '../../../config/constants';
 import {
   createPaginatedResponseSchema,
+  createSortBySchema,
   sanitizedString,
+  sortOrderSchema,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
 
@@ -35,6 +37,7 @@ export const updateDentistSchema = z.object({
     .nullable(),
   phone: phoneSchema,
   bio: sanitizedString(undefined, DENTIST.BIO_MAX_LENGTH).optional().nullable(),
+  commissionRate: z.number().int().min(0).max(100).optional(),
 });
 
 export const dentistResponseSchema = z.object({
@@ -85,10 +88,15 @@ export const dentistScheduleResponseSchema = z.object({
 export const dentistListResponseSchema = createPaginatedResponseSchema(dentistResponseSchema);
 export const dentistSummaryListResponseSchema = createPaginatedResponseSchema(dentistSummarySchema);
 
+export const dentistSortByValues = ['createdAt', 'name', 'phone', 'commissionRate'] as const;
+export type DentistSortBy = (typeof dentistSortByValues)[number];
+
 export const dentistQuerySchema = z.object({
   search: z.string().optional(),
   specialization: z.string().optional(),
   hasCommission: z.enum(['true', 'false']).optional(),
+  sortBy: createSortBySchema(dentistSortByValues),
+  sortOrder: sortOrderSchema,
 });
 
 export const scheduleQuerySchema = z.object({

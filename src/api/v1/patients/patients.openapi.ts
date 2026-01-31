@@ -11,6 +11,7 @@ import { paginationQuerySchema } from '../../../lib/pagination';
 import { createUuidParamSchema } from '../../../lib/schema-helpers';
 import {
   createPatientSchema,
+  patientDentistsResponseSchema,
   patientListResponseSchema,
   patientQuerySchema,
   patientResponseSchema,
@@ -263,6 +264,44 @@ export const getToothHistoryRoute = createRoute({
       content: {
         'application/json': {
           schema: toothHistoryResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'No active organization selected',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    403: {
+      description: 'Access denied',
+      content: { 'application/json': { schema: forbiddenErrorSchema } },
+    },
+    404: {
+      description: 'Patient not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getPatientDentistsRoute = createRoute({
+  method: 'get',
+  path: '/{patientId}/dentists',
+  tags,
+  summary: 'Get patient dentists',
+  description: 'Returns all dentists who have appointments with this patient',
+  request: {
+    params: createUuidParamSchema('patientId'),
+  },
+  responses: {
+    200: {
+      description: 'List of dentists',
+      content: {
+        'application/json': {
+          schema: patientDentistsResponseSchema,
         },
       },
     },

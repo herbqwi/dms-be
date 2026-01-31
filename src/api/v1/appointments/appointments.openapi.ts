@@ -2,6 +2,7 @@ import { createRoute } from '@hono/zod-openapi';
 
 import {
   badRequestErrorSchema,
+  conflictErrorSchema,
   forbiddenErrorSchema,
   notFoundErrorSchema,
   unauthorizedErrorSchema,
@@ -12,6 +13,8 @@ import {
   appointmentListResponseSchema,
   appointmentQuerySchema,
   appointmentResponseSchema,
+  checkConflictResponseSchema,
+  checkConflictSchema,
   createAppointmentSchema,
   updateAppointmentSchema,
 } from './appointments.schema';
@@ -198,6 +201,48 @@ export const deleteAppointmentRoute = createRoute({
     404: {
       description: 'Appointment not found',
       content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const checkConflictRoute = createRoute({
+  method: 'post',
+  path: '/check-conflict',
+  tags,
+  summary: 'Check appointment time conflicts',
+  description:
+    'Checks if a proposed appointment time conflicts with existing appointments for the patient or dentist',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: checkConflictSchema,
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'No conflicts found',
+      content: {
+        'application/json': {
+          schema: checkConflictResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'Bad request - validation error or no active organization',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    409: {
+      description: 'Time conflict detected - patient or dentist has overlapping appointment',
+      content: { 'application/json': { schema: conflictErrorSchema } },
     },
   },
   security: [{ cookieAuth: [] }],

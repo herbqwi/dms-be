@@ -1,4 +1,4 @@
-import { and, count, eq, ilike, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, or } from 'drizzle-orm';
 
 import { ERROR_MESSAGES } from '../../../config/constants';
 import type { Database } from '../../../db';
@@ -91,13 +91,27 @@ export class BranchesService {
 
     const whereClause = and(...conditions);
 
+    const sortDir = query.sortOrder === 'asc' ? asc : desc;
+    const sortBy = query.sortBy ?? 'createdAt';
+
+    const sortFieldMap = {
+      createdAt: branch.createdAt,
+      name: branch.name,
+      phone: branch.phone,
+      address: branch.address,
+      isActive: branch.isActive,
+    } as const;
+
+    const orderByField = sortFieldMap[sortBy];
+
     const [branches, totalResult] = await Promise.all([
-      this.db.query.branch.findMany({
-        where: whereClause,
-        limit,
-        offset,
-        orderBy: (branches, { desc }) => [desc(branches.createdAt)],
-      }),
+      this.db
+        .select()
+        .from(branch)
+        .where(whereClause)
+        .orderBy(sortDir(orderByField))
+        .limit(limit)
+        .offset(offset),
       this.db.select({ count: count() }).from(branch).where(whereClause),
     ]);
 

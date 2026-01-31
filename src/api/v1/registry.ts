@@ -3,6 +3,7 @@ import { appointmentsRoutes } from './appointments';
 import { branchesRoutes } from './branches';
 import { dashboardRoutes } from './dashboard';
 import { dentistsRoutes } from './dentists';
+import { expensesRoutes } from './expenses';
 import { healthRoutes } from './health';
 import { invoicesRoutes } from './invoices';
 import { notificationsRoutes } from './notifications';
@@ -120,6 +121,12 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'stock',
     path: '/stock',
     routes: stockRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'expenses',
+    path: '/expenses',
+    routes: expensesRoutes,
     requiresAuth: true,
   },
   {

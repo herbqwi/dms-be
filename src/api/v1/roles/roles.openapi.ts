@@ -8,7 +8,7 @@ import {
   unauthorizedErrorSchema,
 } from '../../../lib/error-schema';
 import { paginationQuerySchema } from '../../../lib/pagination';
-import { createUuidParamSchema } from '../../../lib/schema-helpers';
+import { createTextIdParamSchema, createUuidParamSchema } from '../../../lib/schema-helpers';
 import {
   assignPermissionsSchema,
   createRoleSchema,
@@ -346,7 +346,7 @@ export const getMemberPermissionsRoute = createRoute({
   summary: 'Get member permissions',
   description: 'Retrieves a member\'s effective permissions and custom override status',
   request: {
-    params: createUuidParamSchema('memberId'),
+    params: createTextIdParamSchema('memberId'),
   },
   responses: {
     200: {
@@ -380,7 +380,7 @@ export const setMemberPermissionsRoute = createRoute({
   summary: 'Set member permissions',
   description: 'Sets custom permissions for a member (overrides role permissions)',
   request: {
-    params: createUuidParamSchema('memberId'),
+    params: createTextIdParamSchema('memberId'),
     body: {
       content: {
         'application/json': {
@@ -426,7 +426,7 @@ export const resetMemberPermissionsRoute = createRoute({
   summary: 'Reset member permissions',
   description: 'Removes custom permissions and reverts to role defaults',
   request: {
-    params: createUuidParamSchema('memberId'),
+    params: createTextIdParamSchema('memberId'),
   },
   responses: {
     200: {

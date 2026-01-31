@@ -225,6 +225,34 @@
       "when": 1769791055868,
       "tag": "0031_outstanding_captain_cross",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1738339200000,
+      "tag": "0032_add_low_stock_threshold",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1738425600000,
+      "tag": "0033_remove_subscription_notifications_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1738512000000,
+      "tag": "0034_add_expenses",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1738598400000,
+      "tag": "0035_fix_procedure_stock_item_cascade",
+      "breakpoints": true
     }
   ]
 }

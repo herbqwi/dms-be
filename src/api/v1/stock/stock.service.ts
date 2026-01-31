@@ -1,7 +1,14 @@
-import { and, count, desc, eq, ilike, inArray, or, sql, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, or, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { branch, branchStock, procedureStockItem, stockItem } from '../../../db/schema';
+import {
+  branch,
+  branchStock,
+  expense,
+  expenseItem,
+  procedureStockItem,
+  stockItem,
+} from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -10,15 +17,18 @@ import {
 } from '../../../lib/pagination';
 import { pickDefinedFields } from '../../../lib/schema-helpers';
 import { checkStockItemAccess, ensureOrganizationAccess } from './stock.helpers';
-import type {
-  AddBranchStockInput,
-  BranchStockInput,
-  BranchStockResponse,
-  CreateStockItemInput,
-  StockItemQueryFilters,
-  StockItemResponse,
-  UpdateBranchStockInput,
-  UpdateStockItemInput,
+import {
+  computeStockStatus,
+  type AddBranchStockInput,
+  type BranchStockResponse,
+  type BulkRestockInput,
+  type BulkRestockResponse,
+  type CreateStockItemInput,
+  type StockItemQueryFilters,
+  type StockItemResponse,
+  type StockStatus,
+  type UpdateBranchStockInput,
+  type UpdateStockItemInput,
 } from './stock.schema';
 
 export class StockService {
@@ -61,7 +71,7 @@ export class StockService {
               stockItemId: newStockItem.id,
               branchId: bs.branchId,
               quantity: bs.quantity,
-              status: bs.status,
+              lowStockThreshold: bs.lowStockThreshold,
             })
             .returning();
 
@@ -84,7 +94,7 @@ export class StockService {
     page: number,
     limit: number,
     query: StockItemQueryFilters
-  ): Promise<PaginatedResponse<StockItemResponse & { quantity?: number; status?: string }>> {
+  ): Promise<PaginatedResponse<StockItemResponse & { quantity?: number; status?: StockStatus }>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
@@ -111,46 +121,157 @@ export class StockService {
 
     const whereClause = and(...conditions);
 
-    // If filtering by branch or status, we need to join with branch_stock
-    if (query.branchId || query.status) {
-      const branchConditions = [];
-      if (query.branchId) {
-        branchConditions.push(eq(branchStock.branchId, query.branchId));
-      }
-      if (query.status) {
-        branchConditions.push(eq(branchStock.status, query.status));
-      }
+    const sortDir = query.sortOrder === 'asc' ? asc : desc;
+    const sortBy = query.sortBy ?? 'createdAt';
+
+    const sortFieldMap = {
+      createdAt: stockItem.createdAt,
+      name: stockItem.name,
+      category: stockItem.category,
+      sku: stockItem.sku,
+      vendor: stockItem.vendor,
+      quantity: sql`quantity`,
+      assetValue: stockItem.assetValue,
+    } as const;
+
+    // If filtering by branch only (not status), use inner join
+    if (query.branchId && !query.status) {
+      const baseQuery = this.db
+        .select({
+          stockItem: stockItem,
+          quantity: branchStock.quantity,
+          lowStockThreshold: branchStock.lowStockThreshold,
+        })
+        .from(stockItem)
+        .innerJoin(branchStock, eq(branchStock.stockItemId, stockItem.id))
+        .where(and(whereClause, eq(branchStock.branchId, query.branchId)));
+
+      const branchSortFieldMap = {
+        ...sortFieldMap,
+        quantity: branchStock.quantity,
+      };
+      const orderByField = branchSortFieldMap[sortBy];
 
       const [items, totalResult] = await Promise.all([
-        this.db
-          .select({
-            stockItem: stockItem,
-            quantity: branchStock.quantity,
-            status: branchStock.status,
-          })
-          .from(stockItem)
-          .innerJoin(branchStock, eq(branchStock.stockItemId, stockItem.id))
-          .where(and(whereClause, ...branchConditions))
-          .orderBy(desc(stockItem.createdAt))
-          .limit(limit)
-          .offset(offset),
+        baseQuery.orderBy(sortDir(orderByField)).limit(limit).offset(offset),
         this.db
           .select({ count: count() })
           .from(stockItem)
           .innerJoin(branchStock, eq(branchStock.stockItemId, stockItem.id))
-          .where(and(whereClause, ...branchConditions)),
+          .where(and(whereClause, eq(branchStock.branchId, query.branchId))),
       ]);
 
       const serializedItems = items.map((row) => ({
         ...this.serializeStockItem(row.stockItem),
         quantity: row.quantity,
-        status: row.status,
+        status: computeStockStatus(row.quantity, row.lowStockThreshold),
       }));
 
       return createPaginatedResponse(serializedItems, totalResult[0]?.count ?? 0, page, limit);
     }
 
-    // Default query without branch filter - aggregate quantities
+    // If filtering by status (with or without branch), use aggregation with LEFT JOIN
+    // This ensures items without any branch_stock are treated as out_of_stock
+    if (query.status) {
+      const baseQuery = this.db
+        .select({
+          stockItem: stockItem,
+          minQuantity: sql<number>`COALESCE(MIN(${branchStock.quantity}), 0)::integer`.as(
+            'min_quantity'
+          ),
+          minThreshold: sql<number>`COALESCE(MIN(${branchStock.lowStockThreshold}), 5)::integer`.as(
+            'min_threshold'
+          ),
+          hasBranchStock: sql<boolean>`COUNT(${branchStock.id}) > 0`.as('has_branch_stock'),
+          totalQuantity: sql<number>`COALESCE(SUM(${branchStock.quantity}), 0)::integer`.as(
+            'total_quantity'
+          ),
+        })
+        .from(stockItem)
+        .leftJoin(
+          branchStock,
+          query.branchId
+            ? and(
+                eq(branchStock.stockItemId, stockItem.id),
+                eq(branchStock.branchId, query.branchId)
+              )
+            : eq(branchStock.stockItemId, stockItem.id)
+        )
+        .where(whereClause)
+        .groupBy(stockItem.id);
+
+      // Build having clause based on status
+      let havingClause;
+      if (query.status === 'out_of_stock') {
+        // Out of stock: no branch stock OR min quantity = 0
+        havingClause = sql`COUNT(${branchStock.id}) = 0 OR MIN(${branchStock.quantity}) = 0`;
+      } else if (query.status === 'low_stock') {
+        // Low stock: has branch stock AND min quantity > 0 AND min quantity <= threshold
+        havingClause = sql`COUNT(${branchStock.id}) > 0 AND MIN(${branchStock.quantity}) > 0 AND MIN(${branchStock.quantity}) <= MIN(${branchStock.lowStockThreshold})`;
+      } else if (query.status === 'in_stock') {
+        // In stock: has branch stock AND min quantity > threshold
+        havingClause = sql`COUNT(${branchStock.id}) > 0 AND MIN(${branchStock.quantity}) > MIN(${branchStock.lowStockThreshold})`;
+      }
+
+      const statusSortFieldMap = {
+        createdAt: stockItem.createdAt,
+        name: stockItem.name,
+        category: stockItem.category,
+        sku: stockItem.sku,
+        vendor: stockItem.vendor,
+        quantity: sql`min_quantity`,
+        assetValue: stockItem.assetValue,
+      } as const;
+      const statusOrderByField = statusSortFieldMap[sortBy];
+
+      const [items, totalResult] = await Promise.all([
+        baseQuery
+          .having(havingClause)
+          .orderBy(sortDir(statusOrderByField))
+          .limit(limit)
+          .offset(offset),
+        this.db.select({ count: sql<number>`count(*)::integer` }).from(
+          this.db
+            .select({ id: stockItem.id })
+            .from(stockItem)
+            .leftJoin(
+              branchStock,
+              query.branchId
+                ? and(
+                    eq(branchStock.stockItemId, stockItem.id),
+                    eq(branchStock.branchId, query.branchId)
+                  )
+                : eq(branchStock.stockItemId, stockItem.id)
+            )
+            .where(whereClause)
+            .groupBy(stockItem.id)
+            .having(havingClause)
+            .as('filtered_items')
+        ),
+      ]);
+
+      const serializedItems = items.map((row) => ({
+        ...this.serializeStockItem(row.stockItem),
+        quantity: Number(row.minQuantity),
+        totalQuantity: Number(row.totalQuantity),
+        status: computeStockStatus(Number(row.minQuantity), Number(row.minThreshold)),
+      }));
+
+      return createPaginatedResponse(serializedItems, totalResult[0]?.count ?? 0, page, limit);
+    }
+
+    // Default query without branch filter - aggregate quantities and compute worst status
+    const defaultSortFieldMap = {
+      createdAt: stockItem.createdAt,
+      name: stockItem.name,
+      category: stockItem.category,
+      sku: stockItem.sku,
+      vendor: stockItem.vendor,
+      quantity: sql`total_quantity`,
+      assetValue: stockItem.assetValue,
+    } as const;
+    const defaultOrderByField = defaultSortFieldMap[sortBy];
+
     const [items, totalResult] = await Promise.all([
       this.db
         .select({
@@ -158,12 +279,18 @@ export class StockService {
           totalQuantity: sql<number>`COALESCE(${sum(branchStock.quantity)}, 0)::integer`.as(
             'total_quantity'
           ),
+          minQuantity: sql<number>`COALESCE(MIN(${branchStock.quantity}), 0)::integer`.as(
+            'min_quantity'
+          ),
+          minThreshold: sql<number>`COALESCE(MIN(${branchStock.lowStockThreshold}), 5)::integer`.as(
+            'min_threshold'
+          ),
         })
         .from(stockItem)
         .leftJoin(branchStock, eq(branchStock.stockItemId, stockItem.id))
         .where(whereClause)
         .groupBy(stockItem.id)
-        .orderBy(desc(stockItem.createdAt))
+        .orderBy(sortDir(defaultOrderByField))
         .limit(limit)
         .offset(offset),
       this.db.select({ count: count() }).from(stockItem).where(whereClause),
@@ -172,6 +299,7 @@ export class StockService {
     const serializedItems = items.map((row) => ({
       ...this.serializeStockItem(row.stockItem),
       totalQuantity: Number(row.totalQuantity),
+      status: computeStockStatus(Number(row.minQuantity), Number(row.minThreshold)),
     }));
 
     return createPaginatedResponse(serializedItems, totalResult[0]?.count ?? 0, page, limit);
@@ -306,7 +434,7 @@ export class StockService {
         stockItemId,
         branchId: input.branchId,
         quantity: input.quantity,
-        status: input.status,
+        lowStockThreshold: input.lowStockThreshold,
       })
       .returning();
 
@@ -342,7 +470,7 @@ export class StockService {
       throw new NotFoundException('Branch stock not found');
     }
 
-    const updateData = pickDefinedFields(input, []);
+    const updateData = pickDefinedFields(input, ['quantity', 'lowStockThreshold']);
 
     const [updated] = await this.db
       .update(branchStock)
@@ -366,6 +494,115 @@ export class StockService {
     };
   }
 
+  async bulkRestock(
+    activeOrganizationId: string | null,
+    input: BulkRestockInput
+  ): Promise<BulkRestockResponse> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+
+    const stockItemIds = input.items.map((item) => item.stockItemId);
+    const stockItems = await this.db.query.stockItem.findMany({
+      where: (s, { and, inArray: inArr }) =>
+        and(inArr(s.id, stockItemIds), eq(s.organizationId, organizationId)),
+    });
+
+    if (stockItems.length !== stockItemIds.length) {
+      throw new BadRequestException(
+        'One or more stock items not found or do not belong to this organization'
+      );
+    }
+
+    const stockItemMap = new Map(stockItems.map((item) => [item.id, item]));
+
+    let updatedCount = 0;
+    let expenseId: string | undefined;
+
+    await this.db.transaction(async (tx) => {
+      for (const item of input.items) {
+        const existing = await tx.query.branchStock.findFirst({
+          where: (bs, { and: andWhere, eq: eqWhere }) =>
+            andWhere(
+              eqWhere(bs.stockItemId, item.stockItemId),
+              eqWhere(bs.branchId, input.branchId)
+            ),
+        });
+
+        if (existing) {
+          await tx
+            .update(branchStock)
+            .set({
+              quantity: sql`${branchStock.quantity} + ${item.quantity}`,
+            })
+            .where(eq(branchStock.id, existing.id));
+        } else {
+          await tx.insert(branchStock).values({
+            stockItemId: item.stockItemId,
+            branchId: input.branchId,
+            quantity: item.quantity,
+          });
+        }
+
+        updatedCount++;
+      }
+
+      if (input.recordExpense) {
+        let totalAmount = 0;
+        const expenseItems: Array<{
+          stockItemId: string;
+          quantity: number;
+          unitPrice: number;
+          totalPrice: number;
+        }> = [];
+
+        for (const item of input.items) {
+          const stockItemData = stockItemMap.get(item.stockItemId);
+          const unitPrice = stockItemData?.assetValue ?? 0;
+          const totalPrice = unitPrice * item.quantity;
+          totalAmount += totalPrice;
+
+          expenseItems.push({
+            stockItemId: item.stockItemId,
+            quantity: item.quantity,
+            unitPrice,
+            totalPrice,
+          });
+        }
+
+        const [newExpense] = await tx
+          .insert(expense)
+          .values({
+            organizationId,
+            branchId: input.branchId,
+            category: 'stock_purchase',
+            totalAmount,
+            notes: input.notes || null,
+          })
+          .returning();
+
+        if (newExpense) {
+          expenseId = newExpense.id;
+
+          for (const expItem of expenseItems) {
+            await tx.insert(expenseItem).values({
+              expenseId: newExpense.id,
+              stockItemId: expItem.stockItemId,
+              quantity: expItem.quantity,
+              unitPrice: expItem.unitPrice,
+              totalPrice: expItem.totalPrice,
+            });
+          }
+        }
+      }
+    });
+
+    return {
+      success: true,
+      updatedCount,
+      branchId: input.branchId,
+      expenseId,
+    };
+  }
+
   // Autocomplete methods
   async getCategories(activeOrganizationId: string | null): Promise<string[]> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
@@ -373,7 +610,9 @@ export class StockService {
     const results = await this.db
       .selectDistinct({ category: stockItem.category })
       .from(stockItem)
-      .where(and(eq(stockItem.organizationId, organizationId), sql`${stockItem.category} IS NOT NULL`))
+      .where(
+        and(eq(stockItem.organizationId, organizationId), sql`${stockItem.category} IS NOT NULL`)
+      )
       .orderBy(stockItem.category);
 
     return results.map((r) => r.category!).filter(Boolean);
@@ -385,7 +624,9 @@ export class StockService {
     const results = await this.db
       .selectDistinct({ vendor: stockItem.vendor })
       .from(stockItem)
-      .where(and(eq(stockItem.organizationId, organizationId), sql`${stockItem.vendor} IS NOT NULL`))
+      .where(
+        and(eq(stockItem.organizationId, organizationId), sql`${stockItem.vendor} IS NOT NULL`)
+      )
       .orderBy(stockItem.vendor);
 
     return results.map((r) => r.vendor!).filter(Boolean);
@@ -414,7 +655,10 @@ export class StockService {
           .select()
           .from(branchStock)
           .where(
-            and(eq(branchStock.stockItemId, item.stockItemId), eq(branchStock.branchId, item.branchId))
+            and(
+              eq(branchStock.stockItemId, item.stockItemId),
+              eq(branchStock.branchId, item.branchId)
+            )
           )
           .for('update');
 
@@ -456,8 +700,7 @@ export class StockService {
     await this.db.transaction(async (tx) => {
       // 1. Verify stock item belongs to org
       const stockItemData = await tx.query.stockItem.findFirst({
-        where: (s, { and, eq }) =>
-          and(eq(s.id, stockItemId), eq(s.organizationId, organizationId)),
+        where: (s, { and, eq }) => and(eq(s.id, stockItemId), eq(s.organizationId, organizationId)),
       });
 
       if (!stockItemData) {
@@ -479,13 +722,23 @@ export class StockService {
         throw new NotFoundException('Stock item is not assigned to this procedure');
       }
 
-      // 3. Add quantity back to branch stock
+      // 3. Get branch stock with row lock and add quantity back
+      const [branchStockData] = await tx
+        .select()
+        .from(branchStock)
+        .where(
+          and(eq(branchStock.stockItemId, stockItemId), eq(branchStock.branchId, link.branchId))
+        )
+        .for('update');
+
+      if (!branchStockData) {
+        throw new NotFoundException('Branch stock not found - cannot restore quantity');
+      }
+
       await tx
         .update(branchStock)
         .set({ quantity: sql`${branchStock.quantity} + ${link.quantity}` })
-        .where(
-          and(eq(branchStock.stockItemId, stockItemId), eq(branchStock.branchId, link.branchId))
-        );
+        .where(eq(branchStock.id, branchStockData.id));
 
       // 4. Delete the link
       await tx.delete(procedureStockItem).where(eq(procedureStockItem.id, link.id));
@@ -495,7 +748,9 @@ export class StockService {
   async getProcedureStockItems(
     organizationId: string,
     procedureId: string
-  ): Promise<Array<{ stockItem: StockItemResponse; branchId: string; branchName: string; quantity: number }>> {
+  ): Promise<
+    Array<{ stockItem: StockItemResponse; branchId: string; branchName: string; quantity: number }>
+  > {
     const items = await this.db
       .select({
         procedureStockItem: procedureStockItem,
@@ -543,7 +798,8 @@ export class StockService {
       stockItemId: bs.stockItemId,
       branchId: bs.branchId,
       quantity: bs.quantity,
-      status: bs.status,
+      lowStockThreshold: bs.lowStockThreshold,
+      status: computeStockStatus(bs.quantity, bs.lowStockThreshold),
       createdAt: bs.createdAt,
       updatedAt: bs.updatedAt,
     };

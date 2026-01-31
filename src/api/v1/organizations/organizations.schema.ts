@@ -7,8 +7,12 @@ export const organizationWithOwnerSchema = z.object({
   logo: z.string().nullable(),
   ownerName: z.string().nullable(),
   createdAt: z.string(),
-  hasAccess: z.boolean().openapi({ description: 'Whether the organization has active subscription access' }),
-  isTrialExpired: z.boolean().openapi({ description: 'Whether the organization trial has expired' }),
+  hasAccess: z
+    .boolean()
+    .openapi({ description: 'Whether the organization has active subscription access' }),
+  isTrialExpired: z
+    .boolean()
+    .openapi({ description: 'Whether the organization trial has expired' }),
 });
 
 export const organizationListResponseSchema = z.array(organizationWithOwnerSchema);
@@ -60,3 +64,9 @@ export const deleteMemberResponseSchema = z.object({
 
 export type DeleteMemberParams = z.infer<typeof deleteMemberParamsSchema>;
 export type DeleteMemberResponse = z.infer<typeof deleteMemberResponseSchema>;
+
+export const staffQuerySchema = z.object({
+  search: z.string().optional(),
+});
+
+export type StaffQuery = z.infer<typeof staffQuerySchema>;

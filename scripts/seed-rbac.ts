@@ -30,10 +30,10 @@ const generatePermissionDefinitions = (): PermissionDefinition[] => {
     [RESOURCES.INVOICES]: 'Invoices',
     [RESOURCES.PAYMENTS]: 'Payments',
     [RESOURCES.UPLOADS]: 'File uploads',
-    [RESOURCES.SUBSCRIPTION]: 'Subscription',
     [RESOURCES.ROLES]: 'Roles and permissions',
-    [RESOURCES.NOTIFICATIONS]: 'Notifications',
     [RESOURCES.STAFF]: 'Staff members',
+    [RESOURCES.TREASURY]: 'Treasury',
+    [RESOURCES.STOCK]: 'Stock items',
   };
 
   const actionDescriptions: Record<string, string> = {

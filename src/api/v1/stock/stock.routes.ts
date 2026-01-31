@@ -5,6 +5,7 @@ import { requireParam, withOrganizationAndPermission } from '../../../lib/route-
 import { requireAuth } from '../../../middlewares/auth';
 import {
   addBranchStockRoute,
+  bulkRestockRoute,
   createStockItemRoute,
   deleteStockItemRoute,
   getBranchStocksRoute,
@@ -34,6 +35,13 @@ export const stockRoutes = (db: Database) => {
     const organizationId = withOrganizationAndPermission(c, PERMISSIONS.STOCK_READ);
     const vendors = await stockService.getVendors(organizationId);
     return c.json({ data: vendors }, 200);
+  });
+
+  app.openapi(bulkRestockRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.STOCK_UPDATE);
+    const input = c.req.valid('json');
+    const result = await stockService.bulkRestock(organizationId, input);
+    return c.json(result, 200);
   });
 
   // Stock item CRUD routes

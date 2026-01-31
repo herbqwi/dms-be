@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, lt, max, type SQL,sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, lt, max, type SQL, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
@@ -106,6 +106,19 @@ export class InvoicesService {
 
     const whereClause = and(...conditions);
 
+    const sortDir = query.sortOrder === 'asc' ? asc : desc;
+    const sortBy = query.sortBy ?? 'createdAt';
+
+    const sortFieldMap = {
+      createdAt: invoice.createdAt,
+      invoiceNumber: invoice.invoiceNumber,
+      totalAmount: invoice.totalAmount,
+      balance: sql`(${invoice.totalAmount} - ${invoice.paidAmount})`,
+      status: invoice.status,
+    } as const;
+
+    const orderByField = sortFieldMap[sortBy];
+
     const [invoicesWithRelations, totalResult] = await Promise.all([
       this.db
         .select({
@@ -124,7 +137,7 @@ export class InvoicesService {
         .innerJoin(patient, eq(invoice.patientId, patient.id))
         .leftJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
         .where(whereClause)
-        .orderBy(desc(invoice.createdAt))
+        .orderBy(sortDir(orderByField))
         .limit(limit)
         .offset(offset),
       this.db.select({ count: count() }).from(invoice).where(whereClause),
@@ -321,6 +334,30 @@ export class InvoicesService {
 
     const invoiceResponse = await fetchInvoiceWithRelations(this.db, invoiceId, true);
     return { ...invoiceResponse, refundedAmount: 0 };
+  }
+
+  async deleteInvoice(
+    activeOrganizationId: string | null,
+    invoiceId: string
+  ): Promise<void> {
+    await checkInvoiceAccess(this.db, invoiceId, activeOrganizationId);
+
+    const existingInvoice = await this.db.query.invoice.findFirst({
+      where: (invoices, { eq }) => eq(invoices.id, invoiceId),
+      columns: { paidAmount: true },
+    });
+
+    if (!existingInvoice) {
+      throw new BadRequestException('Invoice not found');
+    }
+
+    if (existingInvoice.paidAmount > 0) {
+      throw new BadRequestException(
+        'Cannot delete an invoice with payments. Delete the payments first.'
+      );
+    }
+
+    await this.db.delete(invoice).where(eq(invoice.id, invoiceId));
   }
 
   async addPayment(

@@ -1,4 +1,4 @@
-import { and, count, eq, ilike, inArray, isNull, or } from 'drizzle-orm';
+import { and, count, eq, ilike, inArray, isNull, notInArray, or } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { member, memberPermission, permission, role, rolePermission } from '../../../db/schema';
@@ -394,5 +394,32 @@ export class RolesService {
         }))
       );
     }
+  }
+
+  async getMembersAffectedByRoleChange(
+    organizationId: string,
+    roleName: string
+  ): Promise<Array<{ memberId: string; userId: string }>> {
+    const membersWithCustomPermissions = await this.db
+      .select({ memberId: memberPermission.memberId })
+      .from(memberPermission);
+
+    const customPermissionMemberIds = membersWithCustomPermissions.map((m) => m.memberId);
+
+    const whereConditions = [
+      eq(member.organizationId, organizationId),
+      eq(member.role, roleName),
+    ];
+
+    if (customPermissionMemberIds.length > 0) {
+      whereConditions.push(notInArray(member.id, customPermissionMemberIds));
+    }
+
+    const affectedMembers = await this.db
+      .select({ memberId: member.id, userId: member.userId })
+      .from(member)
+      .where(and(...whereConditions));
+
+    return affectedMembers;
   }
 }

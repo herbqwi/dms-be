@@ -3,7 +3,7 @@ import { count, eq } from 'drizzle-orm';
 import { NotificationsService } from '../api/v1/notifications/notifications.service';
 import { logger } from '../config/logger';
 import type { Database } from '../db';
-import { dentist, patient } from '../db/schema';
+import { dentist, member, patient } from '../db/schema';
 import { sseManager } from './sse-manager';
 
 interface InvoiceNotificationData {
@@ -175,6 +175,73 @@ export async function triggerAppointmentAssignedNotification(
       organizationId,
       dentistId,
       appointmentId: data.appointmentId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+export async function triggerPermissionChangedNotification(
+  db: Database,
+  memberId: string,
+  organizationId: string
+): Promise<void> {
+  try {
+    const memberRecord = await db.query.member.findFirst({
+      where: eq(member.id, memberId),
+      columns: { userId: true },
+    });
+
+    if (!memberRecord) {
+      logger.warn('[Notification] Member not found for permission_changed notification', {
+        memberId,
+        organizationId,
+      });
+      return;
+    }
+
+    const service = new NotificationsService(db);
+
+    const notification = await service.createNotification({
+      userId: memberRecord.userId,
+      organizationId,
+      type: 'permission_changed',
+      titleKey: 'notifications.types.permissionChanged.title',
+      descriptionKey: 'notifications.types.permissionChanged.description',
+      metadata: {},
+    });
+
+    await sseManager.broadcast(memberRecord.userId, organizationId, notification);
+  } catch (error) {
+    logger.error('[Notification] Failed to trigger permission_changed notification', {
+      memberId,
+      organizationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+export async function triggerPermissionChangedNotificationByUserId(
+  db: Database,
+  userId: string,
+  organizationId: string
+): Promise<void> {
+  try {
+    const service = new NotificationsService(db);
+
+    const notification = await service.createNotification({
+      userId,
+      organizationId,
+      type: 'permission_changed',
+      titleKey: 'notifications.types.permissionChanged.title',
+      descriptionKey: 'notifications.types.permissionChanged.description',
+      metadata: {},
+    });
+
+    await sseManager.broadcast(userId, organizationId, notification);
+  } catch (error) {
+    logger.error('[Notification] Failed to trigger permission_changed notification', {
+      userId,
+      organizationId,
       error: error instanceof Error ? error.message : String(error),
     });
   }

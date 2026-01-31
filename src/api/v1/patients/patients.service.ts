@@ -1,7 +1,7 @@
-import { and, count, desc, eq, ilike, inArray, or, sql, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, or, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { invoice, patient, treatmentPlan, treatmentProcedure } from '../../../db/schema';
+import { appointment, dentist, invoice, patient, treatmentPlan, treatmentProcedure, user } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -18,6 +18,7 @@ import {
 } from './patients.helpers';
 import type {
   CreatePatientInput,
+  PatientDentist,
   PatientQueryFilters,
   PatientResponse,
   PatientSummary,
@@ -104,25 +105,40 @@ export class PatientsService {
 
     const whereClause = and(...conditions);
 
+    const sortDir = query.sortOrder === 'asc' ? asc : desc;
+    const sortBy = query.sortBy ?? 'createdAt';
+
+    const sortFieldMap = {
+      createdAt: patient.createdAt,
+      firstName: patient.firstName,
+      lastName: patient.lastName,
+      phone: patient.phone,
+      totalPaid: sql`total_paid`,
+      totalUnpaid: sql`(total_invoiced - total_paid)`,
+    } as const;
+
+    const totalPaidExpr = sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid');
+    const totalInvoicedExpr = sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as('total_invoiced');
+
+    const baseQuery = this.db
+      .select({
+        patient: patient,
+        totalPaid: totalPaidExpr,
+        totalInvoiced: totalInvoicedExpr,
+      })
+      .from(patient)
+      .leftJoin(
+        invoice,
+        and(eq(invoice.patientId, patient.id), sql`${invoice.status} != 'cancelled'`)
+      )
+      .where(whereClause)
+      .groupBy(patient.id);
+
+    const orderByField = sortFieldMap[sortBy];
+    const orderedQuery = baseQuery.orderBy(sortDir(orderByField));
+
     const [patientsWithFinancials, totalResult] = await Promise.all([
-      this.db
-        .select({
-          patient: patient,
-          totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
-          totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as(
-            'total_invoiced'
-          ),
-        })
-        .from(patient)
-        .leftJoin(
-          invoice,
-          and(eq(invoice.patientId, patient.id), sql`${invoice.status} != 'cancelled'`)
-        )
-        .where(whereClause)
-        .groupBy(patient.id)
-        .orderBy(desc(patient.createdAt))
-        .limit(limit)
-        .offset(offset),
+      orderedQuery.limit(limit).offset(offset),
       this.db.select({ count: count() }).from(patient).where(whereClause),
     ]);
 
@@ -389,6 +405,37 @@ export class PatientsService {
     }
 
     return { data: toothHistory };
+  }
+
+  async getPatientDentists(
+    activeOrganizationId: string | null,
+    patientId: string
+  ): Promise<PatientDentist[]> {
+    await checkPatientAccess(this.db, patientId, activeOrganizationId);
+
+    const dentists = await this.db
+      .selectDistinctOn([dentist.id], {
+        id: dentist.id,
+        odId: dentist.userId,
+        specialization: dentist.specialization,
+        userName: user.name,
+        userImage: user.image,
+      })
+      .from(appointment)
+      .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
+      .innerJoin(user, eq(dentist.userId, user.id))
+      .where(eq(appointment.patientId, patientId));
+
+    return dentists.map((d) => ({
+      id: d.id,
+      userId: d.odId,
+      specialization: d.specialization,
+      user: {
+        id: d.odId,
+        name: d.userName,
+        image: d.userImage,
+      },
+    }));
   }
 
   private serializePatient(p: typeof patient.$inferSelect): PatientResponse {

@@ -1,7 +1,7 @@
 import { and, eq, inArray, ne } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { member, organization, user } from '../../../db/schema';
+import { member, organization, subscription, user } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import type {
   EligibleOwnersResponse,
@@ -93,6 +93,7 @@ export class AccountDeletionService {
     if (!body.newOwnerId) {
       await this.db.transaction(async (tx) => {
         for (const clinic of ownedClinics.clinics) {
+          await tx.delete(subscription).where(eq(subscription.referenceId, clinic.id));
           await tx.delete(organization).where(eq(organization.id, clinic.id));
         }
         await tx.delete(user).where(eq(user.id, userId));

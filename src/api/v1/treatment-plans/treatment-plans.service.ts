@@ -1,5 +1,5 @@
 import { addMinutes } from 'date-fns';
-import { and, count, desc, eq, inArray, type SQL, sql, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, type SQL, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
@@ -193,6 +193,19 @@ export class TreatmentPlansService {
 
     const whereClause = and(...conditions);
 
+    const sortDir = query.sortOrder === 'asc' ? asc : desc;
+    const sortBy = query.sortBy ?? 'createdAt';
+
+    const sortFieldMap = {
+      createdAt: treatmentPlan.createdAt,
+      title: treatmentPlan.title,
+      status: treatmentPlan.status,
+      estimatedCost: treatmentPlan.estimatedCost,
+      balance: sql`(${treatmentPlan.estimatedCost} - total_paid)`,
+    } as const;
+
+    const orderByField = sortFieldMap[sortBy];
+
     const [plansWithRelations, totalResult] = await Promise.all([
       this.db
         .select({
@@ -226,7 +239,7 @@ export class TreatmentPlansService {
           user.id,
           user.name
         )
-        .orderBy(desc(treatmentPlan.createdAt))
+        .orderBy(sortDir(orderByField))
         .limit(limit)
         .offset(offset),
       this.db.select({ count: count() }).from(treatmentPlan).where(whereClause),
@@ -349,7 +362,28 @@ export class TreatmentPlansService {
     treatmentPlanId: string
   ): Promise<void> {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
-    await this.db.delete(treatmentPlan).where(eq(treatmentPlan.id, treatmentPlanId));
+
+    await this.db.transaction(async (tx) => {
+      const linkedInvoice = await tx.query.invoice.findFirst({
+        where: (inv, { eq: eqOp }) => eqOp(inv.treatmentPlanId, treatmentPlanId),
+        columns: { id: true, paidAmount: true },
+      });
+
+      if (linkedInvoice && linkedInvoice.paidAmount > 0) {
+        throw new BadRequestException(
+          'Cannot delete treatment plan with payments. Refund payments first.',
+          'TREATMENT_PLAN_HAS_PAYMENTS'
+        );
+      }
+
+      await tx.delete(appointment).where(eq(appointment.treatmentPlanId, treatmentPlanId));
+
+      if (linkedInvoice) {
+        await tx.delete(invoice).where(eq(invoice.id, linkedInvoice.id));
+      }
+
+      await tx.delete(treatmentPlan).where(eq(treatmentPlan.id, treatmentPlanId));
+    });
   }
 
   async addProcedure(

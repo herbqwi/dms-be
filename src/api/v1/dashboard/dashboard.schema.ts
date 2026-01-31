@@ -49,11 +49,13 @@ export const cashFlowDataPointSchema = z.object({
   periodEnd: z.string(),
   label: z.string(),
   amount: z.number().int(),
+  expense: z.number().int(),
 });
 
 export const cashFlowResponseSchema = z.object({
   data: z.array(cashFlowDataPointSchema),
   total: z.number().int(),
+  totalExpense: z.number().int(),
 });
 
 export type KpiStatsResponse = z.infer<typeof kpiStatsResponseSchema>;

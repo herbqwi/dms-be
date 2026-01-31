@@ -36,7 +36,8 @@ export const stockItem = pgTable(
 );
 
 /**
- * Branch Stock - Tracks quantity and status of stock items per branch
+ * Branch Stock - Tracks quantity of stock items per branch
+ * Status is computed: quantity=0 → out_of_stock, quantity<=threshold → low_stock, else in_stock
  */
 export const branchStock = pgTable(
   'branch_stock',
@@ -49,13 +50,12 @@ export const branchStock = pgTable(
       .notNull()
       .references(() => branch.id, { onDelete: 'cascade' }),
     quantity: integer('quantity').notNull().default(0),
-    status: stockStatusEnum('status').notNull().default('in_stock'),
+    lowStockThreshold: integer('low_stock_threshold').notNull().default(5),
     ...timestamps,
   },
   (table) => [
     index('branch_stock_item_idx').on(table.stockItemId),
     index('branch_stock_branch_idx').on(table.branchId),
-    index('branch_stock_status_idx').on(table.status),
     unique('branch_stock_item_branch_unique').on(table.stockItemId, table.branchId),
   ]
 );
@@ -73,11 +73,11 @@ export const procedureStockItem = pgTable(
       .references(() => treatmentProcedure.id, { onDelete: 'cascade' }),
     stockItemId: uuid('stock_item_id')
       .notNull()
-      .references(() => stockItem.id, { onDelete: 'restrict' }), // Prevent deleting stock with active procedures
+      .references(() => stockItem.id, { onDelete: 'cascade' }),
     branchId: uuid('branch_id')
       .notNull()
-      .references(() => branch.id, { onDelete: 'restrict' }), // Prevent deleting branch with active stock usage
-    quantity: integer('quantity').notNull(), // Amount used from stock
+      .references(() => branch.id, { onDelete: 'cascade' }),
+    quantity: integer('quantity').notNull(),
     ...timestamps,
   },
   (table) => [

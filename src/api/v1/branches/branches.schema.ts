@@ -3,7 +3,9 @@ import { z } from '@hono/zod-openapi';
 import { BRANCH, VALIDATION } from '../../../config/constants';
 import {
   createPaginatedResponseSchema,
+  createSortBySchema,
   sanitizedString,
+  sortOrderSchema,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
 
@@ -60,10 +62,15 @@ export const branchResponseSchema = z.object({
 
 export const branchListResponseSchema = createPaginatedResponseSchema(branchResponseSchema);
 
+export const branchSortByValues = ['createdAt', 'name', 'phone', 'address', 'isActive'] as const;
+export type BranchSortBy = (typeof branchSortByValues)[number];
+
 export const branchQuerySchema = z.object({
   search: z.string().optional(),
   isActive: z.coerce.boolean().optional(),
   isMain: z.coerce.boolean().optional(),
+  sortBy: createSortBySchema(branchSortByValues),
+  sortOrder: sortOrderSchema,
 });
 
 export type CreateBranchInput = z.infer<typeof createBranchSchema>;
