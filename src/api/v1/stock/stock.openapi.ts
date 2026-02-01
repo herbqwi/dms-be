@@ -11,6 +11,8 @@ import { createUuidParamSchema } from '../../../lib/schema-helpers';
 import {
   addBranchStockSchema,
   branchStockResponseSchema,
+  bulkRestockResponseSchema,
+  bulkRestockSchema,
   categoriesResponseSchema,
   createStockItemSchema,
   stockItemListResponseSchema,
@@ -389,6 +391,47 @@ export const getVendorsRoute = createRoute({
     401: {
       description: 'Unauthorized',
       content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const bulkRestockRoute = createRoute({
+  method: 'post',
+  path: '/bulk-restock',
+  tags,
+  summary: 'Bulk restock items',
+  description: 'Adds stock quantities for multiple items to a specific branch',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: bulkRestockSchema,
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Bulk restock completed successfully',
+      content: {
+        'application/json': {
+          schema: bulkRestockResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'Bad request - validation error or stock items not found',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    403: {
+      description: 'Access denied',
+      content: { 'application/json': { schema: forbiddenErrorSchema } },
     },
   },
   security: [{ cookieAuth: [] }],
