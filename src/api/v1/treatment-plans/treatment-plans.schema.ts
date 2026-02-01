@@ -162,7 +162,6 @@ export const treatmentPlanQuerySchema = z.object({
   sortOrder: sortOrderSchema,
 });
 
-// Procedure stock item schemas
 export const assignProcedureStockSchema = z.object({
   items: z.array(
     z.object({

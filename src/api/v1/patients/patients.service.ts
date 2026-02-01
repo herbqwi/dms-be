@@ -350,7 +350,6 @@ export class PatientsService {
   ): Promise<{ data: ToothHistoryItem[] }> {
     await checkPatientAccess(this.db, patientId, activeOrganizationId);
 
-    // Get all procedures for this patient's treatment plans that have teeth data
     const procedures = await this.db
       .select({
         procedureId: treatmentProcedure.id,
@@ -372,7 +371,6 @@ export class PatientsService {
       )
       .orderBy(desc(treatmentProcedure.createdAt));
 
-    // Flatten the teeth data from all procedures
     const toothHistory: ToothHistoryItem[] = [];
 
     for (const proc of procedures) {
@@ -384,7 +382,6 @@ export class PatientsService {
       >;
 
       for (const [, toothInfo] of Object.entries(teethData)) {
-        // Filter by tooth number if specified
         if (query.toothNumber && toothInfo.toothNumber !== query.toothNumber) {
           continue;
         }

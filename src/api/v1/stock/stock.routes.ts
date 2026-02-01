@@ -24,7 +24,6 @@ export const stockRoutes = (db: Database) => {
 
   app.use('*', requireAuth);
 
-  // Autocomplete routes (must be before parameterized routes)
   app.openapi(getCategoriesRoute, async (c) => {
     const organizationId = withOrganizationAndPermission(c, PERMISSIONS.STOCK_READ);
     const categories = await stockService.getCategories(organizationId);
@@ -44,7 +43,6 @@ export const stockRoutes = (db: Database) => {
     return c.json(result, 200);
   });
 
-  // Stock item CRUD routes
   app.openapi(createStockItemRoute, async (c) => {
     const organizationId = withOrganizationAndPermission(c, PERMISSIONS.STOCK_CREATE);
     const input = c.req.valid('json');
@@ -84,7 +82,6 @@ export const stockRoutes = (db: Database) => {
     return c.body(null, 204);
   });
 
-  // Branch stock routes
   app.openapi(getBranchStocksRoute, async (c) => {
     const organizationId = withOrganizationAndPermission(c, PERMISSIONS.STOCK_READ);
     const params = c.req.valid('param');

@@ -7,9 +7,6 @@ import { treatmentProcedure } from './treatment-plans.schema';
 
 export const stockStatusEnum = pgEnum('stock_status', ['in_stock', 'low_stock', 'out_of_stock']);
 
-/**
- * Stock Item - Organization-level catalog of inventory items
- */
 export const stockItem = pgTable(
   'stock_item',
   {
@@ -24,7 +21,7 @@ export const stockItem = pgTable(
     vendor: text('vendor'),
     description: text('description'),
     tags: text('tags').array(),
-    assetValue: integer('asset_value').notNull().default(0), // in cents
+    assetValue: integer('asset_value').notNull().default(0),
     ...timestamps,
   },
   (table) => [
@@ -35,10 +32,6 @@ export const stockItem = pgTable(
   ]
 );
 
-/**
- * Branch Stock - Tracks quantity of stock items per branch
- * Status is computed: quantity=0 → out_of_stock, quantity<=threshold → low_stock, else in_stock
- */
 export const branchStock = pgTable(
   'branch_stock',
   {
@@ -60,10 +53,6 @@ export const branchStock = pgTable(
   ]
 );
 
-/**
- * Procedure Stock Item - Junction table linking treatment procedures to stock items
- * Tracks which stock items (and quantities) are used in each procedure
- */
 export const procedureStockItem = pgTable(
   'procedure_stock_item',
   {
@@ -87,7 +76,6 @@ export const procedureStockItem = pgTable(
   ]
 );
 
-// Type exports
 export type StockItem = typeof stockItem.$inferSelect;
 export type NewStockItem = typeof stockItem.$inferInsert;
 export type StockStatus = (typeof stockStatusEnum.enumValues)[number];

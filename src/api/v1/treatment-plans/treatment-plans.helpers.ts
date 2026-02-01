@@ -126,7 +126,6 @@ export const fetchTreatmentPlanWithRelations = async (
     }
   }
 
-  // Enrich procedures with appointment data
   const proceduresWithAppointments = procedures.map((proc) => ({
     ...proc,
     appointment: appointmentsMap.get(proc.id) ?? null,

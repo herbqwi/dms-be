@@ -130,7 +130,6 @@ export const treatmentPlansRoutes = (db: Database) => {
     return c.body(null, 204);
   });
 
-  // Procedure stock item routes
   app.openapi(getProcedureStockItemsRoute, async (c) => {
     const organizationId = withOrganizationAndPermission(c, PERMISSIONS.TREATMENT_PLANS_READ);
     const params = c.req.valid('param');
@@ -149,7 +148,6 @@ export const treatmentPlansRoutes = (db: Database) => {
 
     await stockService.assignStockToProcedure(organizationId!, procedureId, input.items);
 
-    // Return updated stock items
     const stockItems = await stockService.getProcedureStockItems(organizationId!, procedureId);
 
     return c.json({ data: stockItems }, 200);

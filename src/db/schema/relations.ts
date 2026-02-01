@@ -289,7 +289,6 @@ export const userPreferencesRelations = relations(userPreferences, ({ one }) => 
   }),
 }));
 
-// Stock relations
 export const stockItemRelations = relations(stockItem, ({ one, many }) => ({
   organization: one(organization, {
     fields: [stockItem.organizationId],

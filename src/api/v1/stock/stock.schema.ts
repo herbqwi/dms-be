@@ -8,25 +8,21 @@ import {
   timestampsSchema,
 } from '../../../lib/schema-helpers';
 
-// Stock status enum values (computed from quantity and threshold)
 export const stockStatusValues = ['in_stock', 'low_stock', 'out_of_stock'] as const;
 export type StockStatus = (typeof stockStatusValues)[number];
 
-// Helper to compute stock status from quantity and threshold
 export function computeStockStatus(quantity: number, lowStockThreshold: number): StockStatus {
   if (quantity === 0) return 'out_of_stock';
   if (quantity <= lowStockThreshold) return 'low_stock';
   return 'in_stock';
 }
 
-// Branch stock schema for creating/updating
 export const branchStockInputSchema = z.object({
   branchId: z.string().uuid(),
   quantity: z.number().int().min(0),
   lowStockThreshold: z.number().int().min(0).default(5),
 });
 
-// Create stock item schema
 export const createStockItemSchema = z.object({
   name: sanitizedString(1, 255),
   category: z.string().max(100).optional().nullable(),
@@ -39,10 +35,8 @@ export const createStockItemSchema = z.object({
   branchStocks: z.array(branchStockInputSchema).optional(),
 });
 
-// Update stock item schema
 export const updateStockItemSchema = createStockItemSchema.partial().omit({ branchStocks: true });
 
-// Branch stock response schema
 export const branchStockResponseSchema = z.object({
   id: z.string().uuid(),
   stockItemId: z.string().uuid(),
@@ -54,7 +48,6 @@ export const branchStockResponseSchema = z.object({
   ...timestampsSchema,
 });
 
-// Stock item response schema
 export const stockItemResponseSchema = z.object({
   id: z.string().uuid(),
   organizationId: z.string(),
@@ -71,7 +64,6 @@ export const stockItemResponseSchema = z.object({
   ...timestampsSchema,
 });
 
-// Stock item list response schema (without branch details for performance)
 export const stockItemListResponseSchema = createPaginatedResponseSchema(
   stockItemResponseSchema.omit({ branchStocks: true }).extend({
     quantity: z.number().int().optional(),
@@ -79,7 +71,6 @@ export const stockItemListResponseSchema = createPaginatedResponseSchema(
   })
 );
 
-// Stock item query schema
 export const stockSortByValues = ['createdAt', 'name', 'category', 'sku', 'vendor', 'quantity', 'assetValue'] as const;
 export type StockSortBy = (typeof stockSortByValues)[number];
 
@@ -93,20 +84,17 @@ export const stockItemQuerySchema = z.object({
   sortOrder: sortOrderSchema,
 });
 
-// Update branch stock schema
 export const updateBranchStockSchema = z.object({
   quantity: z.number().int().min(0).optional(),
   lowStockThreshold: z.number().int().min(0).optional(),
 });
 
-// Add branch stock schema
 export const addBranchStockSchema = z.object({
   branchId: z.string().uuid(),
   quantity: z.number().int().min(0).default(0),
   lowStockThreshold: z.number().int().min(0).default(5),
 });
 
-// Bulk restock schema
 export const bulkRestockSchema = z.object({
   branchId: z.string().uuid(),
   items: z
@@ -121,7 +109,6 @@ export const bulkRestockSchema = z.object({
   recordExpense: z.boolean().optional().default(false),
 });
 
-// Bulk restock response schema
 export const bulkRestockResponseSchema = z.object({
   success: z.boolean(),
   updatedCount: z.number().int(),
@@ -129,7 +116,6 @@ export const bulkRestockResponseSchema = z.object({
   expenseId: z.string().uuid().optional(),
 });
 
-// Autocomplete response schemas
 export const categoriesResponseSchema = z.object({
   data: z.array(z.string()),
 });
@@ -138,7 +124,6 @@ export const vendorsResponseSchema = z.object({
   data: z.array(z.string()),
 });
 
-// Type exports
 export type CreateStockItemInput = z.infer<typeof createStockItemSchema>;
 export type UpdateStockItemInput = z.infer<typeof updateStockItemSchema>;
 export type StockItemResponse = z.infer<typeof stockItemResponseSchema>;

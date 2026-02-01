@@ -11,8 +11,6 @@ import { createUuidParamSchema } from '../../../lib/schema-helpers';
 import {
   addBranchStockSchema,
   branchStockResponseSchema,
-  bulkRestockResponseSchema,
-  bulkRestockSchema,
   categoriesResponseSchema,
   createStockItemSchema,
   stockItemListResponseSchema,
@@ -25,7 +23,6 @@ import {
 
 const tags = ['Stock'];
 
-// Stock item routes
 export const createStockItemRoute = createRoute({
   method: 'post',
   path: '/',
@@ -210,7 +207,6 @@ export const deleteStockItemRoute = createRoute({
   security: [{ cookieAuth: [] }],
 });
 
-// Branch stock routes
 export const getBranchStocksRoute = createRoute({
   method: 'get',
   path: '/{stockItemId}/branches',
@@ -344,49 +340,6 @@ export const updateBranchStockRoute = createRoute({
   security: [{ cookieAuth: [] }],
 });
 
-// Bulk restock route
-export const bulkRestockRoute = createRoute({
-  method: 'post',
-  path: '/bulk-restock',
-  tags,
-  summary: 'Bulk restock items',
-  description: 'Adds stock quantities for multiple items in a single branch (creates or increments)',
-  request: {
-    body: {
-      content: {
-        'application/json': {
-          schema: bulkRestockSchema,
-        },
-      },
-      required: true,
-    },
-  },
-  responses: {
-    200: {
-      description: 'Bulk restock completed successfully',
-      content: {
-        'application/json': {
-          schema: bulkRestockResponseSchema,
-        },
-      },
-    },
-    400: {
-      description: 'Bad request - validation error or stock items not found',
-      content: { 'application/json': { schema: badRequestErrorSchema } },
-    },
-    401: {
-      description: 'Unauthorized',
-      content: { 'application/json': { schema: unauthorizedErrorSchema } },
-    },
-    403: {
-      description: 'Access denied',
-      content: { 'application/json': { schema: forbiddenErrorSchema } },
-    },
-  },
-  security: [{ cookieAuth: [] }],
-});
-
-// Autocomplete routes
 export const getCategoriesRoute = createRoute({
   method: 'get',
   path: '/categories',

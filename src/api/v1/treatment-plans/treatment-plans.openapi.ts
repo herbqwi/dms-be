@@ -324,7 +324,6 @@ export const deleteProcedureRoute = createRoute({
   security: [{ cookieAuth: [] }],
 });
 
-// Procedure stock item routes
 export const getProcedureStockItemsRoute = createRoute({
   method: 'get',
   path: '/{treatmentPlanId}/procedures/{procedureId}/stock-items',

@@ -23,7 +23,7 @@ export const userPreferences = pgTable('user_preferences', {
     .references(() => user.id, { onDelete: 'cascade' }),
   language: text('language').notNull().default('ar'),
   fontSize: text('font_size').notNull().default('medium'),
-  primaryColor: text('primary_color').notNull().default('#3b82f6'),
+  primaryColor: text('primary_color').notNull().default('#2e6acd'),
   theme: text('theme').notNull().default('light'),
   starredColors: json('starred_colors').$type<string[]>().notNull().default([]),
   tablePreferences: json('table_preferences').$type<TablePreferences>().notNull().default({}),

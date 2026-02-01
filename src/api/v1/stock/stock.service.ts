@@ -41,7 +41,6 @@ export class StockService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
 
     return await this.db.transaction(async (tx) => {
-      // Create the stock item
       const [newStockItem] = await tx
         .insert(stockItem)
         .values({
@@ -61,7 +60,6 @@ export class StockService {
         throw new BadRequestException('Failed to create stock item');
       }
 
-      // Create branch stocks if provided
       const branchStocks: BranchStockResponse[] = [];
       if (input.branchStocks && input.branchStocks.length > 0) {
         for (const bs of input.branchStocks) {
@@ -134,7 +132,6 @@ export class StockService {
       assetValue: stockItem.assetValue,
     } as const;
 
-    // If filtering by branch only (not status), use inner join
     if (query.branchId && !query.status) {
       const baseQuery = this.db
         .select({
@@ -170,8 +167,6 @@ export class StockService {
       return createPaginatedResponse(serializedItems, totalResult[0]?.count ?? 0, page, limit);
     }
 
-    // If filtering by status (with or without branch), use aggregation with LEFT JOIN
-    // This ensures items without any branch_stock are treated as out_of_stock
     if (query.status) {
       const baseQuery = this.db
         .select({
@@ -200,16 +195,12 @@ export class StockService {
         .where(whereClause)
         .groupBy(stockItem.id);
 
-      // Build having clause based on status
       let havingClause;
       if (query.status === 'out_of_stock') {
-        // Out of stock: no branch stock OR min quantity = 0
         havingClause = sql`COUNT(${branchStock.id}) = 0 OR MIN(${branchStock.quantity}) = 0`;
       } else if (query.status === 'low_stock') {
-        // Low stock: has branch stock AND min quantity > 0 AND min quantity <= threshold
         havingClause = sql`COUNT(${branchStock.id}) > 0 AND MIN(${branchStock.quantity}) > 0 AND MIN(${branchStock.quantity}) <= MIN(${branchStock.lowStockThreshold})`;
       } else if (query.status === 'in_stock') {
-        // In stock: has branch stock AND min quantity > threshold
         havingClause = sql`COUNT(${branchStock.id}) > 0 AND MIN(${branchStock.quantity}) > MIN(${branchStock.lowStockThreshold})`;
       }
 
@@ -260,7 +251,6 @@ export class StockService {
       return createPaginatedResponse(serializedItems, totalResult[0]?.count ?? 0, page, limit);
     }
 
-    // Default query without branch filter - aggregate quantities and compute worst status
     const defaultSortFieldMap = {
       createdAt: stockItem.createdAt,
       name: stockItem.name,
@@ -368,14 +358,12 @@ export class StockService {
       throw new BadRequestException('Failed to update stock item');
     }
 
-    // Fetch with branch stocks
     return this.getStockItem(activeOrganizationId, stockItemId);
   }
 
   async deleteStockItem(activeOrganizationId: string | null, stockItemId: string): Promise<void> {
     await checkStockItemAccess(this.db, stockItemId, activeOrganizationId);
 
-    // Check if stock item is used in any procedures
     const usedInProcedures = await this.db.query.procedureStockItem.findFirst({
       where: (psi, { eq }) => eq(psi.stockItemId, stockItemId),
     });
@@ -389,7 +377,6 @@ export class StockService {
     await this.db.delete(stockItem).where(eq(stockItem.id, stockItemId));
   }
 
-  // Branch stock methods
   async getBranchStocks(
     activeOrganizationId: string | null,
     stockItemId: string
@@ -418,7 +405,6 @@ export class StockService {
   ): Promise<BranchStockResponse> {
     await checkStockItemAccess(this.db, stockItemId, activeOrganizationId);
 
-    // Check if branch stock already exists
     const existing = await this.db.query.branchStock.findFirst({
       where: (bs, { and, eq }) =>
         and(eq(bs.stockItemId, stockItemId), eq(bs.branchId, input.branchId)),
@@ -442,7 +428,6 @@ export class StockService {
       throw new BadRequestException('Failed to add branch stock');
     }
 
-    // Get branch name
     const branchData = await this.db.query.branch.findFirst({
       where: (b, { eq }) => eq(b.id, input.branchId),
       columns: { name: true },
@@ -482,7 +467,6 @@ export class StockService {
       throw new BadRequestException('Failed to update branch stock');
     }
 
-    // Get branch name
     const branchData = await this.db.query.branch.findFirst({
       where: (b, { eq }) => eq(b.id, branchId),
       columns: { name: true },
@@ -603,7 +587,6 @@ export class StockService {
     };
   }
 
-  // Autocomplete methods
   async getCategories(activeOrganizationId: string | null): Promise<string[]> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
 
@@ -632,7 +615,6 @@ export class StockService {
     return results.map((r) => r.vendor!).filter(Boolean);
   }
 
-  // Procedure stock methods (for treatment procedure integration)
   async assignStockToProcedure(
     organizationId: string,
     procedureId: string,
@@ -640,7 +622,6 @@ export class StockService {
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
       for (const item of items) {
-        // 1. Verify stock exists and belongs to org
         const stockItemData = await tx.query.stockItem.findFirst({
           where: (s, { and, eq }) =>
             and(eq(s.id, item.stockItemId), eq(s.organizationId, organizationId)),
@@ -650,7 +631,6 @@ export class StockService {
           throw new NotFoundException(`Stock item ${item.stockItemId} not found`);
         }
 
-        // 2. Get branch stock with row lock
         const [branchStockData] = await tx
           .select()
           .from(branchStock)
@@ -668,20 +648,17 @@ export class StockService {
           );
         }
 
-        // 3. Check sufficient quantity
         if (branchStockData.quantity < item.quantity) {
           throw new BadRequestException(
             `Insufficient stock for item "${stockItemData.name}". Available: ${branchStockData.quantity}, Requested: ${item.quantity}`
           );
         }
 
-        // 4. Deduct quantity
         await tx
           .update(branchStock)
           .set({ quantity: sql`${branchStock.quantity} - ${item.quantity}` })
           .where(eq(branchStock.id, branchStockData.id));
 
-        // 5. Create procedure-stock link
         await tx.insert(procedureStockItem).values({
           procedureId,
           stockItemId: item.stockItemId,
@@ -698,7 +675,6 @@ export class StockService {
     stockItemId: string
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
-      // 1. Verify stock item belongs to org
       const stockItemData = await tx.query.stockItem.findFirst({
         where: (s, { and, eq }) => and(eq(s.id, stockItemId), eq(s.organizationId, organizationId)),
       });
@@ -707,7 +683,6 @@ export class StockService {
         throw new NotFoundException('Stock item not found');
       }
 
-      // 2. Get the procedure-stock link
       const [link] = await tx
         .select()
         .from(procedureStockItem)
@@ -722,7 +697,6 @@ export class StockService {
         throw new NotFoundException('Stock item is not assigned to this procedure');
       }
 
-      // 3. Get branch stock with row lock and add quantity back
       const [branchStockData] = await tx
         .select()
         .from(branchStock)
@@ -740,7 +714,6 @@ export class StockService {
         .set({ quantity: sql`${branchStock.quantity} + ${link.quantity}` })
         .where(eq(branchStock.id, branchStockData.id));
 
-      // 4. Delete the link
       await tx.delete(procedureStockItem).where(eq(procedureStockItem.id, link.id));
     });
   }

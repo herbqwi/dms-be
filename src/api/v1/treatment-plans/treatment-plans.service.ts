@@ -41,12 +41,10 @@ import type {
   UpdateTreatmentPlanInput,
 } from './treatment-plans.schema';
 
-// Default appointment duration in minutes
 const DEFAULT_APPOINTMENT_DURATION_MINUTES = 30;
 
 type DbOrTx = Database | Parameters<Parameters<Database['transaction']>[0]>[0];
 
-// Helper to create an appointment linked to a procedure
 async function createAppointmentForProcedure(
   db: DbOrTx,
   organizationId: string,
@@ -77,7 +75,6 @@ async function createAppointmentForProcedure(
   });
 }
 
-// Helper to delete appointment linked to a procedure
 async function deleteAppointmentForProcedure(db: DbOrTx, procedureId: string): Promise<void> {
   await db.delete(appointment).where(eq(appointment.procedureId, procedureId));
 }
@@ -120,7 +117,6 @@ export class TreatmentPlansService {
       }
 
       if (input.procedures && input.procedures.length > 0) {
-        // Insert procedures and get their IDs back
         const insertedProcedures = await tx
           .insert(treatmentProcedure)
           .values(
@@ -140,7 +136,6 @@ export class TreatmentPlansService {
           )
           .returning();
 
-        // Create appointments for procedures that have scheduledAt
         for (let i = 0; i < insertedProcedures.length; i++) {
           const proc = insertedProcedures[i];
           const inputProc = input.procedures[i];
@@ -395,7 +390,6 @@ export class TreatmentPlansService {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
 
     return this.db.transaction(async (tx) => {
-      // Get treatment plan details for appointment creation
       const [planDetails] = await tx
         .select({
           patientId: treatmentPlan.patientId,
@@ -440,7 +434,6 @@ export class TreatmentPlansService {
         throw new BadRequestException('Failed to create procedure');
       }
 
-      // Create appointment if scheduledAt is provided
       if (input.scheduledAt) {
         await createAppointmentForProcedure(
           tx,
@@ -482,9 +475,7 @@ export class TreatmentPlansService {
       'scheduledAt',
     ];
 
-    // Always use transaction to handle appointment sync
     return this.db.transaction(async (tx) => {
-      // Get treatment plan details for appointment creation
       const [planDetails] = await tx
         .select({
           patientId: treatmentPlan.patientId,
@@ -509,9 +500,7 @@ export class TreatmentPlansService {
         throw new BadRequestException('Failed to update procedure');
       }
 
-      // Handle appointment sync if scheduledAt is in the input
       if ('scheduledAt' in input) {
-        // Check if there's an existing appointment for this procedure
         const [existingAppointment] = await tx
           .select({ id: appointment.id })
           .from(appointment)
@@ -523,7 +512,6 @@ export class TreatmentPlansService {
           const endTime = addMinutes(startTime, DEFAULT_APPOINTMENT_DURATION_MINUTES);
 
           if (existingAppointment) {
-            // Update existing appointment
             await tx
               .update(appointment)
               .set({
@@ -535,7 +523,6 @@ export class TreatmentPlansService {
               })
               .where(eq(appointment.id, existingAppointment.id));
           } else {
-            // Create new appointment
             await createAppointmentForProcedure(
               tx,
               organizationId,
@@ -550,12 +537,10 @@ export class TreatmentPlansService {
             );
           }
         } else if (existingAppointment) {
-          // scheduledAt is being cleared, delete the appointment
           await tx.delete(appointment).where(eq(appointment.id, existingAppointment.id));
         }
       }
 
-      // Update estimated cost if cost changed
       if (input.cost !== undefined) {
         const newEstimatedCost = await recalculateAndUpdateEstimatedCost(tx, treatmentPlanId);
         await syncLinkedInvoicesTotalAmount(tx, treatmentPlanId, newEstimatedCost);
@@ -574,10 +559,8 @@ export class TreatmentPlansService {
     await checkProcedureAccess(this.db, procedureId, treatmentPlanId);
 
     await this.db.transaction(async (tx) => {
-      // Delete any linked appointments first (foreign key constraint)
       await deleteAppointmentForProcedure(tx, procedureId);
 
-      // Delete the procedure
       await tx.delete(treatmentProcedure).where(eq(treatmentProcedure.id, procedureId));
 
       const newEstimatedCost = await recalculateAndUpdateEstimatedCost(tx, treatmentPlanId);

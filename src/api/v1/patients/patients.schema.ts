@@ -84,7 +84,6 @@ export const patientQuerySchema = z.object({
   sortOrder: sortOrderSchema,
 });
 
-// Tooth History schemas
 export const toothHistoryQuerySchema = z.object({
   toothNumber: z.coerce.number().int().min(11).max(48).optional(),
 });
