@@ -1,6 +1,7 @@
 /* eslint-disable no-console */
 import { eq } from 'drizzle-orm';
 
+import { auth } from '../src/config/auth';
 import { db } from '../src/db';
 import * as schema from '../src/db/schema';
 import {
@@ -28,6 +29,7 @@ import {
 const DEMO_ORG_ID = 'demo-organization';
 const DEMO_ORG_SLUG = 'demo-clinic';
 const DEMO_ORG_NAME = process.env.DEMO_ORG_NAME || 'عيادة الابتسامة التجريبية';
+const DEMO_PASSWORD = process.env.DEMO_PASSWORD || 'Demo123!';
 
 interface SeededData {
   organizationId: string;
@@ -109,28 +111,31 @@ async function seedBranches() {
 }
 
 async function seedUsersAndDentists() {
-  console.log('👨‍⚕️ Creating dentists...');
+  console.log('👨‍⚕️ Creating dentists with login credentials...');
+  console.log(`  📧 Default password: ${DEMO_PASSWORD}`);
 
   for (let i = 0; i < DEMO_DENTISTS.length; i++) {
     const dentistData = DEMO_DENTISTS[i]!;
-    const userId = `demo-user-${i + 1}`;
 
-    const [user] = await db
-      .insert(schema.user)
-      .values({
-        id: userId,
+    const signUpResult = await auth.api.signUpEmail({
+      body: {
         name: dentistData.name,
         email: dentistData.email,
-        emailVerified: true,
-      })
-      .returning();
+        password: DEMO_PASSWORD,
+      },
+    });
 
-    seededData.userIds.push(user!.id);
+    if (!signUpResult.user) {
+      throw new Error(`Failed to create user: ${dentistData.email}`);
+    }
+
+    const userId = signUpResult.user.id;
+    seededData.userIds.push(userId);
 
     const role = i === 0 ? 'owner' : 'member';
     await db.insert(schema.member).values({
       id: `demo-member-${i + 1}`,
-      userId: user!.id,
+      userId,
       organizationId: DEMO_ORG_ID,
       role,
     });
@@ -138,7 +143,7 @@ async function seedUsersAndDentists() {
     const [dentist] = await db
       .insert(schema.dentist)
       .values({
-        userId: user!.id,
+        userId,
         organizationId: DEMO_ORG_ID,
         licenseNumber: dentistData.licenseNumber,
         specialization: dentistData.specialization,
@@ -149,7 +154,12 @@ async function seedUsersAndDentists() {
       .returning();
 
     seededData.dentistIds.push(dentist!.id);
-    console.log(`  ✓ Created dentist: ${dentistData.name} (${dentistData.specialization})`);
+    console.log(`  ✓ Created dentist: ${dentistData.name} (${dentistData.email})`);
+  }
+
+  console.log('\n  🔐 Login credentials for all dentists:');
+  for (const dentistData of DEMO_DENTISTS) {
+    console.log(`     - ${dentistData.email} / ${DEMO_PASSWORD}`);
   }
 }
 
@@ -580,15 +590,17 @@ async function clearDemoData() {
   await db.delete(schema.member).where(eq(schema.member.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted members');
 
+  const demoUserEmails = DEMO_DENTISTS.map((d) => d.email);
   const demoUsers = await db.query.user.findMany({
-    where: (users, { like }) => like(users.id, 'demo-user-%'),
-    columns: { id: true },
+    where: (users, { inArray }) => inArray(users.email, demoUserEmails),
+    columns: { id: true, email: true },
   });
 
-  for (const user of demoUsers) {
-    await db.delete(schema.user).where(eq(schema.user.id, user.id));
+  for (const demoUser of demoUsers) {
+    await db.delete(schema.account).where(eq(schema.account.userId, demoUser.id));
+    await db.delete(schema.user).where(eq(schema.user.id, demoUser.id));
   }
-  console.log(`  ✓ Deleted ${demoUsers.length} demo users`);
+  console.log(`  ✓ Deleted ${demoUsers.length} demo users and their accounts`);
 
   await db.delete(schema.subscription).where(eq(schema.subscription.referenceId, DEMO_ORG_ID));
   console.log('  ✓ Deleted subscription');
