@@ -60,6 +60,7 @@ export const deleteMemberParamsSchema = z.object({
 
 export const deleteMemberResponseSchema = z.object({
   success: z.boolean(),
+  removedUserId: z.string(),
 });
 
 export type DeleteMemberParams = z.infer<typeof deleteMemberParamsSchema>;

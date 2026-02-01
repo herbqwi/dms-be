@@ -180,6 +180,6 @@ export class OrganizationsService {
         .where(and(eq(dentist.userId, target.userId), eq(dentist.organizationId, organizationId)));
       await tx.delete(member).where(eq(member.id, memberId));
     });
-    return { success: true };
+    return { success: true, removedUserId: target.userId };
   }
 }

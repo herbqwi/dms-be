@@ -1,5 +1,6 @@
 import type { Database } from '../../../db';
 import { BadRequestException, UnauthorizedException } from '../../../lib/exceptions';
+import { triggerPermissionChangedNotificationByUserId } from '../../../lib/notification-triggers';
 import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { requireAuth } from '../../../middlewares/auth';
 import {
@@ -45,6 +46,7 @@ export const organizationsRoutes = (db: Database) => {
     }
     const { organizationId, memberId } = c.req.valid('param');
     const result = await organizationsService.deleteMember(organizationId, memberId, userId);
+    triggerPermissionChangedNotificationByUserId(db, result.removedUserId, organizationId);
     return c.json(result, 200);
   });
 

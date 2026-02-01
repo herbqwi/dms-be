@@ -18,11 +18,11 @@ import {
 import { pickDefinedFields } from '../../../lib/schema-helpers';
 import { checkStockItemAccess, ensureOrganizationAccess } from './stock.helpers';
 import {
-  computeStockStatus,
   type AddBranchStockInput,
   type BranchStockResponse,
   type BulkRestockInput,
   type BulkRestockResponse,
+  computeStockStatus,
   type CreateStockItemInput,
   type StockItemQueryFilters,
   type StockItemResponse,
@@ -136,32 +136,33 @@ export class StockService {
       const baseQuery = this.db
         .select({
           stockItem: stockItem,
-          quantity: branchStock.quantity,
-          lowStockThreshold: branchStock.lowStockThreshold,
+          quantity: sql<number>`COALESCE(${branchStock.quantity}, 0)::integer`.as('quantity'),
+          lowStockThreshold: sql<number>`COALESCE(${branchStock.lowStockThreshold}, 5)::integer`.as(
+            'low_stock_threshold'
+          ),
         })
         .from(stockItem)
-        .innerJoin(branchStock, eq(branchStock.stockItemId, stockItem.id))
-        .where(and(whereClause, eq(branchStock.branchId, query.branchId)));
+        .leftJoin(
+          branchStock,
+          and(eq(branchStock.stockItemId, stockItem.id), eq(branchStock.branchId, query.branchId))
+        )
+        .where(whereClause);
 
       const branchSortFieldMap = {
         ...sortFieldMap,
-        quantity: branchStock.quantity,
+        quantity: sql`quantity`,
       };
       const orderByField = branchSortFieldMap[sortBy];
 
       const [items, totalResult] = await Promise.all([
         baseQuery.orderBy(sortDir(orderByField)).limit(limit).offset(offset),
-        this.db
-          .select({ count: count() })
-          .from(stockItem)
-          .innerJoin(branchStock, eq(branchStock.stockItemId, stockItem.id))
-          .where(and(whereClause, eq(branchStock.branchId, query.branchId))),
+        this.db.select({ count: count() }).from(stockItem).where(whereClause),
       ]);
 
       const serializedItems = items.map((row) => ({
         ...this.serializeStockItem(row.stockItem),
-        quantity: row.quantity,
-        status: computeStockStatus(row.quantity, row.lowStockThreshold),
+        quantity: Number(row.quantity),
+        status: computeStockStatus(Number(row.quantity), Number(row.lowStockThreshold)),
       }));
 
       return createPaginatedResponse(serializedItems, totalResult[0]?.count ?? 0, page, limit);

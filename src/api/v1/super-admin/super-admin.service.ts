@@ -12,9 +12,9 @@ import { and, count, eq, ilike, or, sql } from 'drizzle-orm';
 import type { Database } from '../../../db';
 import { invoice, patient, payment } from '../../../db/schema';
 import { user } from '../../../db/schema/auth.schema';
-import { member, organization } from '../../../db/schema/organization.schema';
 import { subscription } from '../../../db/schema/auth.schema';
-import { NotFoundException, BadRequestException } from '../../../lib/exceptions';
+import { member, organization } from '../../../db/schema/organization.schema';
+import { BadRequestException,NotFoundException } from '../../../lib/exceptions';
 import type {
   ChangeSubscriptionRequest,
   ChangeSubscriptionResponse,
