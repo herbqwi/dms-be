@@ -12,7 +12,15 @@ import {
 import { and, count, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, expense, invoice, patient, payment, treatmentPlan } from '../../../db/schema';
+import {
+  appointment,
+  dentist,
+  expense,
+  invoice,
+  patient,
+  payment,
+  treatmentPlan,
+} from '../../../db/schema';
 import type {
   CashFlowPeriod,
   CashFlowResponse,
@@ -30,34 +38,14 @@ export class DashboardService {
       where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
     });
     const dentistId = currentDentist?.id;
-    const now = new Date();
-    const thisWeekStart = startOfWeek(now, { weekStartsOn: 0 });
-    const lastWeekStart = subWeeks(thisWeekStart, 1);
-    const [newPatientsThisWeek] = await this.db
+
+    const [totalPatients] = await this.db
       .select({ count: count() })
       .from(patient)
-      .where(
-        and(eq(patient.organizationId, organizationId), gte(patient.createdAt, thisWeekStart))
-      );
-    const [newPatientsLastWeek] = await this.db
-      .select({ count: count() })
-      .from(patient)
-      .where(
-        and(
-          eq(patient.organizationId, organizationId),
-          gte(patient.createdAt, lastWeekStart),
-          lt(patient.createdAt, thisWeekStart)
-        )
-      );
-    const thisWeekCount = newPatientsThisWeek?.count ?? 0;
-    const lastWeekCount = newPatientsLastWeek?.count ?? 0;
-    const patientChange = thisWeekCount - lastWeekCount;
-    const patientChangePercent =
-      lastWeekCount > 0
-        ? Math.round((patientChange / lastWeekCount) * 100)
-        : thisWeekCount > 0
-          ? 100
-          : 0;
+      .where(eq(patient.organizationId, organizationId));
+
+    const totalPatientsCount = totalPatients?.count ?? 0;
+
     let outstandingInvoicesResult = { total: 0, count: 0 };
     if (dentistId) {
       const treatmentPlanIds = await this.db
@@ -74,9 +62,10 @@ export class DashboardService {
         const [invoiceStats] = await this.db
           .select({
             count: count(),
-            total: sql<number>`GREATEST(COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0), 0)::integer`.as(
-              'total'
-            ),
+            total:
+              sql<number>`GREATEST(COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0), 0)::integer`.as(
+                'total'
+              ),
           })
           .from(invoice)
           .where(
@@ -108,9 +97,9 @@ export class DashboardService {
     }
     return {
       newPatients: {
-        count: thisWeekCount,
-        change: patientChange,
-        changePercent: patientChangePercent,
+        count: totalPatientsCount,
+        change: 0,
+        changePercent: 0,
       },
       outstandingInvoices: outstandingInvoicesResult,
       activeTreatmentPlans: {
@@ -342,8 +331,6 @@ export class DashboardService {
     const dentistId = currentDentist?.id;
 
     const now = new Date();
-    const currentMonthStart = startOfMonth(now);
-    const currentMonthEnd = endOfMonth(now);
 
     if (!dentistId) {
       return {
@@ -351,8 +338,8 @@ export class DashboardService {
         totalPayments: 0,
         totalUnpaid: 0,
         period: {
-          start: format(currentMonthStart, 'yyyy-MM-dd'),
-          end: format(currentMonthEnd, 'yyyy-MM-dd'),
+          start: 'all-time',
+          end: format(now, 'yyyy-MM-dd'),
         },
       };
     }
@@ -374,8 +361,8 @@ export class DashboardService {
         totalPayments: 0,
         totalUnpaid: 0,
         period: {
-          start: format(currentMonthStart, 'yyyy-MM-dd'),
-          end: format(currentMonthEnd, 'yyyy-MM-dd'),
+          start: 'all-time',
+          end: format(now, 'yyyy-MM-dd'),
         },
       };
     }
@@ -396,22 +383,16 @@ export class DashboardService {
     let totalPayments = 0;
 
     if (invoiceIds.length > 0) {
-      const [paymentsThisMonth] = await this.db
+      const [allTimePayments] = await this.db
         .select({
           totalAmount: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer`.as('totalAmount'),
           paymentCount: count(),
         })
         .from(payment)
-        .where(
-          and(
-            inArray(payment.invoiceId, invoiceIds),
-            gte(payment.receivedAt, currentMonthStart),
-            lt(payment.receivedAt, addDays(currentMonthEnd, 1))
-          )
-        );
+        .where(inArray(payment.invoiceId, invoiceIds));
 
-      totalSales = Number(paymentsThisMonth?.totalAmount ?? 0);
-      totalPayments = paymentsThisMonth?.paymentCount ?? 0;
+      totalSales = Number(allTimePayments?.totalAmount ?? 0);
+      totalPayments = allTimePayments?.paymentCount ?? 0;
     }
 
     const [unpaidStats] = await this.db
@@ -435,8 +416,8 @@ export class DashboardService {
       totalPayments,
       totalUnpaid: Number(unpaidStats?.totalUnpaid ?? 0),
       period: {
-        start: format(currentMonthStart, 'yyyy-MM-dd'),
-        end: format(currentMonthEnd, 'yyyy-MM-dd'),
+        start: 'all-time',
+        end: format(now, 'yyyy-MM-dd'),
       },
     };
   }
