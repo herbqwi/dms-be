@@ -267,6 +267,13 @@
       "when": 1738771200000,
       "tag": "0037_add_table_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1738857600000,
+      "tag": "0038_move_low_stock_threshold_to_stock_item",
+      "breakpoints": true
     }
   ]
 }

@@ -2,6 +2,7 @@
 import { eq } from 'drizzle-orm';
 
 import { auth } from '../src/config/auth';
+import { SYSTEM_ROLES } from '../src/config/constants';
 import { db } from '../src/db';
 import * as schema from '../src/db/schema';
 import {
@@ -132,7 +133,15 @@ async function seedUsersAndDentists() {
     const userId = signUpResult.user.id;
     seededData.userIds.push(userId);
 
-    const role = i === 0 ? 'owner' : 'member';
+    await db.update(schema.user).set({ emailVerified: true }).where(eq(schema.user.id, userId));
+
+    const roleMap = [
+      SYSTEM_ROLES.OWNER,
+      SYSTEM_ROLES.ADMIN,
+      SYSTEM_ROLES.DENTIST,
+      SYSTEM_ROLES.RECEPTIONIST,
+    ];
+    const role = roleMap[i] ?? SYSTEM_ROLES.DENTIST;
     await db.insert(schema.member).values({
       id: `demo-member-${i + 1}`,
       userId,
@@ -292,47 +301,149 @@ async function seedTreatmentPlans() {
 async function seedAppointments() {
   console.log('📅 Creating appointments...');
 
-  for (let i = 0; i < 50; i++) {
-    const patientId = randomElement(seededData.patientIds);
-    const dentistId = randomElement(seededData.dentistIds);
-    const branchId = randomElement(seededData.branchIds);
+  const treatmentPlans = await db.query.treatmentPlan.findMany({
+    where: eq(schema.treatmentPlan.organizationId, DEMO_ORG_ID),
+    columns: { id: true, patientId: true, dentistId: true, branchId: true, status: true },
+  });
 
-    let appointmentDate: Date;
-    let status: schema.AppointmentStatus;
+  if (treatmentPlans.length === 0) {
+    console.log('  ⚠️ No treatment plans found, skipping appointments');
+    return;
+  }
 
-    if (i < 35) {
-      appointmentDate = randomPastDate(90);
-      const pastStatuses: schema.AppointmentStatus[] = ['completed', 'cancelled', 'no_show', 'completed', 'completed'];
-      status = randomElement(pastStatuses);
-    } else {
-      appointmentDate = daysFromNow(randomInt(1, 30));
-      status = randomElement(['scheduled', 'confirmed']);
+  const dentistSlots: Map<string, Array<{ start: Date; end: Date }>> = new Map();
+  const patientSlots: Map<string, Array<{ start: Date; end: Date }>> = new Map();
+
+  const hasOverlap = (
+    slots: Array<{ start: Date; end: Date }> | undefined,
+    start: Date,
+    end: Date
+  ): boolean => {
+    if (!slots) return false;
+    return slots.some((slot) => start < slot.end && end > slot.start);
+  };
+
+  const addSlot = (
+    map: Map<string, Array<{ start: Date; end: Date }>>,
+    id: string,
+    start: Date,
+    end: Date
+  ) => {
+    const existing = map.get(id) || [];
+    existing.push({ start, end });
+    map.set(id, existing);
+  };
+
+  const febDate = (day: number) => new Date(2026, 1, day);
+  const janDate = (day: number) => new Date(2026, 0, day);
+
+  const appointmentConfigs: Array<{ date: Date; status: schema.AppointmentStatus }> = [];
+
+  for (let i = 0; i < 5; i++) {
+    const day = randomInt(20, 31);
+    appointmentConfigs.push({
+      date: janDate(day),
+      status: randomElement(['completed', 'completed', 'completed', 'cancelled', 'no_show']),
+    });
+  }
+
+  for (let i = 0; i < 12; i++) {
+    appointmentConfigs.push({
+      date: febDate(1),
+      status: randomElement(['scheduled', 'confirmed']),
+    });
+  }
+
+  for (let i = 0; i < 12; i++) {
+    appointmentConfigs.push({
+      date: febDate(2),
+      status: randomElement(['scheduled', 'confirmed']),
+    });
+  }
+
+  for (let i = 0; i < 8; i++) {
+    appointmentConfigs.push({
+      date: febDate(3),
+      status: randomElement(['scheduled', 'confirmed']),
+    });
+  }
+
+  for (let i = 0; i < 8; i++) {
+    const day = randomInt(4, 28);
+    appointmentConfigs.push({
+      date: febDate(day),
+      status: randomElement(['scheduled', 'confirmed']),
+    });
+  }
+
+  for (const config of appointmentConfigs) {
+    const shuffledPlans = [...treatmentPlans].sort(() => Math.random() - 0.5);
+    let created = false;
+
+    for (const treatmentPlan of shuffledPlans) {
+      const timeSlots = [
+        { hour: 9, minute: 0 },
+        { hour: 9, minute: 30 },
+        { hour: 10, minute: 0 },
+        { hour: 10, minute: 30 },
+        { hour: 11, minute: 0 },
+        { hour: 11, minute: 30 },
+        { hour: 12, minute: 0 },
+        { hour: 14, minute: 0 },
+        { hour: 14, minute: 30 },
+        { hour: 15, minute: 0 },
+        { hour: 15, minute: 30 },
+        { hour: 16, minute: 0 },
+        { hour: 16, minute: 30 },
+        { hour: 17, minute: 0 },
+      ].sort(() => Math.random() - 0.5);
+
+      for (const slot of timeSlots) {
+        const startTime = setTimeOnDate(config.date, slot.hour, slot.minute);
+        const duration = randomElement([30, 60]);
+        const endTime = addMinutes(startTime, duration);
+
+        const dentistBusy = hasOverlap(
+          dentistSlots.get(treatmentPlan.dentistId),
+          startTime,
+          endTime
+        );
+        const patientBusy = hasOverlap(
+          patientSlots.get(treatmentPlan.patientId),
+          startTime,
+          endTime
+        );
+
+        if (!dentistBusy && !patientBusy) {
+          const procedure = randomElement(DEMO_PROCEDURES);
+
+          const [appointment] = await db
+            .insert(schema.appointment)
+            .values({
+              patientId: treatmentPlan.patientId,
+              dentistId: treatmentPlan.dentistId,
+              branchId: treatmentPlan.branchId!,
+              treatmentPlanId: treatmentPlan.id,
+              organizationId: DEMO_ORG_ID,
+              title: procedure.name,
+              startTime,
+              endTime,
+              status: config.status,
+              notes: config.status === 'cancelled' ? 'تم الإلغاء بناءً على طلب المريض' : undefined,
+              cancellationReason: config.status === 'cancelled' ? 'طلب المريض' : undefined,
+            })
+            .returning();
+
+          seededData.appointmentIds.push(appointment!.id);
+          addSlot(dentistSlots, treatmentPlan.dentistId, startTime, endTime);
+          addSlot(patientSlots, treatmentPlan.patientId, startTime, endTime);
+          created = true;
+          break;
+        }
+      }
+
+      if (created) break;
     }
-
-    const hour = randomWorkingHour();
-    const startTime = setTimeOnDate(appointmentDate, hour, randomElement([0, 30]));
-    const duration = randomElement([30, 60, 90]);
-    const endTime = addMinutes(startTime, duration);
-
-    const procedure = randomElement(DEMO_PROCEDURES);
-
-    const [appointment] = await db
-      .insert(schema.appointment)
-      .values({
-        patientId,
-        dentistId,
-        branchId,
-        organizationId: DEMO_ORG_ID,
-        title: procedure.name,
-        startTime,
-        endTime,
-        status,
-        notes: status === 'cancelled' ? 'تم الإلغاء بناءً على طلب المريض' : undefined,
-        cancellationReason: status === 'cancelled' ? 'طلب المريض' : undefined,
-      })
-      .returning();
-
-    seededData.appointmentIds.push(appointment!.id);
   }
 
   console.log(`  ✓ Created ${seededData.appointmentIds.length} appointments`);
@@ -349,6 +460,14 @@ async function seedInvoicesAndPayments() {
     columns: { id: true, patientId: true, estimatedCost: true, status: true },
   });
 
+  const today = new Date();
+  const recentDate = (daysAgo: number) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() - daysAgo);
+    return d;
+  };
+
+  let planIndex = 0;
   for (const plan of patientsWithPlans) {
     if (plan.status === 'cancelled') continue;
 
@@ -358,7 +477,7 @@ async function seedInvoicesAndPayments() {
     } else if (plan.status === 'in_progress') {
       status = randomElement(['partial', 'pending', 'partial']);
     } else {
-      status = randomElement(['pending', 'pending', 'draft']);
+      status = 'pending';
     }
 
     const totalAmount = plan.estimatedCost;
@@ -373,7 +492,8 @@ async function seedInvoicesAndPayments() {
     const invoiceNumber = generateInvoiceNumber(invoiceIndex);
     invoiceIndex++;
 
-    const createdAt = randomPastDate(90);
+    const isRecentInvoice = planIndex < 5;
+    const createdAt = isRecentInvoice ? recentDate(randomInt(0, 7)) : randomPastDate(90);
     const dueDate = new Date(createdAt);
     dueDate.setDate(dueDate.getDate() + 30);
 
@@ -400,13 +520,19 @@ async function seedInvoicesAndPayments() {
       let remainingPaid = paidAmount;
 
       for (let p = 0; p < numPayments && remainingPaid > 0; p++) {
-        const paymentAmount = p === numPayments - 1 ? remainingPaid : Math.floor(remainingPaid / (numPayments - p));
+        const paymentAmount =
+          p === numPayments - 1 ? remainingPaid : Math.floor(remainingPaid / (numPayments - p));
         remainingPaid -= paymentAmount;
 
         paymentIndex++;
 
-        const paymentDate = new Date(createdAt);
-        paymentDate.setDate(paymentDate.getDate() + randomInt(1, 20) + p * 7);
+        const paymentDate = isRecentInvoice
+          ? recentDate(randomInt(0, 2))
+          : (() => {
+              const d = new Date(createdAt);
+              d.setDate(d.getDate() + randomInt(1, 20) + p * 7);
+              return d;
+            })();
 
         const [payment] = await db
           .insert(schema.payment)
@@ -443,6 +569,8 @@ async function seedInvoicesAndPayments() {
         });
       }
     }
+
+    planIndex++;
   }
 
   console.log(`  ✓ Created ${seededData.invoiceIds.length} invoices`);
@@ -464,6 +592,7 @@ async function seedStockAndExpenses() {
         description: stockData.description,
         assetValue: stockData.assetValue,
         tags: stockData.tags,
+        lowStockThreshold: stockData.lowStockThreshold,
       })
       .returning();
 
@@ -477,7 +606,6 @@ async function seedStockAndExpenses() {
         stockItemId: stockItem!.id,
         branchId,
         quantity,
-        lowStockThreshold: stockData.lowStockThreshold,
       });
     }
   }
@@ -485,6 +613,13 @@ async function seedStockAndExpenses() {
   console.log(`  ✓ Created ${seededData.stockItemIds.length} stock items`);
 
   console.log('💸 Creating expenses...');
+
+  const today = new Date();
+  const recentDate = (daysAgo: number) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() - daysAgo);
+    return d;
+  };
 
   for (let i = 0; i < 10; i++) {
     const branchId = randomElement(seededData.branchIds);
@@ -505,7 +640,7 @@ async function seedStockAndExpenses() {
       });
 
       const quantity = randomInt(10, 50);
-      const unitPrice = stockItem?.assetValue ?? 1000;
+      const unitPrice = stockItem?.assetValue ?? 100;
       const totalPrice = quantity * unitPrice;
       totalAmount += totalPrice;
 
@@ -517,6 +652,9 @@ async function seedStockAndExpenses() {
       });
     }
 
+    const isRecentExpense = i < 4;
+    const expenseDate = isRecentExpense ? recentDate(randomInt(0, 1)) : randomPastDate(60);
+
     const [expense] = await db
       .insert(schema.expense)
       .values({
@@ -525,7 +663,7 @@ async function seedStockAndExpenses() {
         category: 'stock_purchase',
         totalAmount,
         notes: `طلب شراء مستلزمات - ${i + 1}`,
-        createdAt: randomPastDate(60),
+        createdAt: expenseDate,
       })
       .returning();
 
@@ -590,9 +728,8 @@ async function clearDemoData() {
   await db.delete(schema.member).where(eq(schema.member.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted members');
 
-  const demoUserEmails = DEMO_DENTISTS.map((d) => d.email);
   const demoUsers = await db.query.user.findMany({
-    where: (users, { inArray }) => inArray(users.email, demoUserEmails),
+    where: (users, { like }) => like(users.email, '%@demo.com'),
     columns: { id: true, email: true },
   });
 

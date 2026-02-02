@@ -1,7 +1,10 @@
 import { z } from '@hono/zod-openapi';
 
-import { RBAC } from '../../../config/constants';
+import { PERMISSIONS, RBAC } from '../../../config/constants';
 import { createPaginatedResponseSchema, timestampsSchema } from '../../../lib/schema-helpers';
+
+const permissionValues = Object.values(PERMISSIONS) as [string, ...string[]];
+export const permissionEnum = z.enum(permissionValues);
 
 export const permissionResponseSchema = z.object({
   id: z.uuid(),
@@ -64,7 +67,7 @@ export const roleQuerySchema = z.object({
 });
 
 export const myPermissionsResponseSchema = z.object({
-  permissions: z.array(z.string()),
+  permissions: z.array(permissionEnum),
   role: z.string(),
   isOwner: z.boolean(),
 });
@@ -82,8 +85,8 @@ export const memberPermissionsResponseSchema = z.object({
   memberId: z.string(),
   role: z.string(),
   hasCustomPermissions: z.boolean(),
-  permissions: z.array(z.string()),
-  rolePermissions: z.array(z.string()),
+  permissions: z.array(permissionEnum),
+  rolePermissions: z.array(permissionEnum),
 });
 
 export const setMemberPermissionsSchema = z.object({

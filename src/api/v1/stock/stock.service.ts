@@ -53,6 +53,7 @@ export class StockService {
           description: input.description || null,
           tags: input.tags || null,
           assetValue: input.assetValue ?? 0,
+          lowStockThreshold: input.lowStockThreshold ?? 5,
         })
         .returning();
 
@@ -69,12 +70,13 @@ export class StockService {
               stockItemId: newStockItem.id,
               branchId: bs.branchId,
               quantity: bs.quantity,
-              lowStockThreshold: bs.lowStockThreshold,
             })
             .returning();
 
           if (newBranchStock) {
-            branchStocks.push(this.serializeBranchStock(newBranchStock));
+            branchStocks.push(
+              this.serializeBranchStock(newBranchStock, newStockItem.lowStockThreshold)
+            );
           }
         }
       }
@@ -137,9 +139,6 @@ export class StockService {
         .select({
           stockItem: stockItem,
           quantity: sql<number>`COALESCE(${branchStock.quantity}, 0)::integer`.as('quantity'),
-          lowStockThreshold: sql<number>`COALESCE(${branchStock.lowStockThreshold}, 5)::integer`.as(
-            'low_stock_threshold'
-          ),
         })
         .from(stockItem)
         .leftJoin(
@@ -162,7 +161,7 @@ export class StockService {
       const serializedItems = items.map((row) => ({
         ...this.serializeStockItem(row.stockItem),
         quantity: Number(row.quantity),
-        status: computeStockStatus(Number(row.quantity), Number(row.lowStockThreshold)),
+        status: computeStockStatus(Number(row.quantity), row.stockItem.lowStockThreshold),
       }));
 
       return createPaginatedResponse(serializedItems, totalResult[0]?.count ?? 0, page, limit);
@@ -174,9 +173,6 @@ export class StockService {
           stockItem: stockItem,
           minQuantity: sql<number>`COALESCE(MIN(${branchStock.quantity}), 0)::integer`.as(
             'min_quantity'
-          ),
-          minThreshold: sql<number>`COALESCE(MIN(${branchStock.lowStockThreshold}), 5)::integer`.as(
-            'min_threshold'
           ),
           hasBranchStock: sql<boolean>`COUNT(${branchStock.id}) > 0`.as('has_branch_stock'),
           totalQuantity: sql<number>`COALESCE(SUM(${branchStock.quantity}), 0)::integer`.as(
@@ -200,9 +196,9 @@ export class StockService {
       if (query.status === 'out_of_stock') {
         havingClause = sql`COUNT(${branchStock.id}) = 0 OR MIN(${branchStock.quantity}) = 0`;
       } else if (query.status === 'low_stock') {
-        havingClause = sql`COUNT(${branchStock.id}) > 0 AND MIN(${branchStock.quantity}) > 0 AND MIN(${branchStock.quantity}) <= MIN(${branchStock.lowStockThreshold})`;
+        havingClause = sql`COUNT(${branchStock.id}) > 0 AND MIN(${branchStock.quantity}) > 0 AND MIN(${branchStock.quantity}) <= ${stockItem.lowStockThreshold}`;
       } else if (query.status === 'in_stock') {
-        havingClause = sql`COUNT(${branchStock.id}) > 0 AND MIN(${branchStock.quantity}) > MIN(${branchStock.lowStockThreshold})`;
+        havingClause = sql`COUNT(${branchStock.id}) > 0 AND MIN(${branchStock.quantity}) > ${stockItem.lowStockThreshold}`;
       }
 
       const statusSortFieldMap = {
@@ -246,7 +242,7 @@ export class StockService {
         ...this.serializeStockItem(row.stockItem),
         quantity: Number(row.minQuantity),
         totalQuantity: Number(row.totalQuantity),
-        status: computeStockStatus(Number(row.minQuantity), Number(row.minThreshold)),
+        status: computeStockStatus(Number(row.minQuantity), row.stockItem.lowStockThreshold),
       }));
 
       return createPaginatedResponse(serializedItems, totalResult[0]?.count ?? 0, page, limit);
@@ -273,9 +269,6 @@ export class StockService {
           minQuantity: sql<number>`COALESCE(MIN(${branchStock.quantity}), 0)::integer`.as(
             'min_quantity'
           ),
-          minThreshold: sql<number>`COALESCE(MIN(${branchStock.lowStockThreshold}), 5)::integer`.as(
-            'min_threshold'
-          ),
         })
         .from(stockItem)
         .leftJoin(branchStock, eq(branchStock.stockItemId, stockItem.id))
@@ -290,7 +283,7 @@ export class StockService {
     const serializedItems = items.map((row) => ({
       ...this.serializeStockItem(row.stockItem),
       totalQuantity: Number(row.totalQuantity),
-      status: computeStockStatus(Number(row.minQuantity), Number(row.minThreshold)),
+      status: computeStockStatus(Number(row.minQuantity), row.stockItem.lowStockThreshold),
     }));
 
     return createPaginatedResponse(serializedItems, totalResult[0]?.count ?? 0, page, limit);
@@ -320,7 +313,7 @@ export class StockService {
     }
 
     const branchStocks = item.branchStocks.map((bs) => ({
-      ...this.serializeBranchStock(bs),
+      ...this.serializeBranchStock(bs, item.lowStockThreshold),
       branchName: bs.branch?.name,
     }));
 
@@ -384,6 +377,15 @@ export class StockService {
   ): Promise<BranchStockResponse[]> {
     await checkStockItemAccess(this.db, stockItemId, activeOrganizationId);
 
+    const item = await this.db.query.stockItem.findFirst({
+      where: (s, { eq }) => eq(s.id, stockItemId),
+      columns: { lowStockThreshold: true },
+    });
+
+    if (!item) {
+      throw new NotFoundException('Stock item not found');
+    }
+
     const stocks = await this.db
       .select({
         branchStock: branchStock,
@@ -394,7 +396,7 @@ export class StockService {
       .where(eq(branchStock.stockItemId, stockItemId));
 
     return stocks.map((row) => ({
-      ...this.serializeBranchStock(row.branchStock),
+      ...this.serializeBranchStock(row.branchStock, item.lowStockThreshold),
       branchName: row.branchName,
     }));
   }
@@ -405,6 +407,15 @@ export class StockService {
     input: AddBranchStockInput
   ): Promise<BranchStockResponse> {
     await checkStockItemAccess(this.db, stockItemId, activeOrganizationId);
+
+    const item = await this.db.query.stockItem.findFirst({
+      where: (s, { eq }) => eq(s.id, stockItemId),
+      columns: { lowStockThreshold: true },
+    });
+
+    if (!item) {
+      throw new NotFoundException('Stock item not found');
+    }
 
     const existing = await this.db.query.branchStock.findFirst({
       where: (bs, { and, eq }) =>
@@ -421,7 +432,6 @@ export class StockService {
         stockItemId,
         branchId: input.branchId,
         quantity: input.quantity,
-        lowStockThreshold: input.lowStockThreshold,
       })
       .returning();
 
@@ -435,7 +445,7 @@ export class StockService {
     });
 
     return {
-      ...this.serializeBranchStock(newBranchStock),
+      ...this.serializeBranchStock(newBranchStock, item.lowStockThreshold),
       branchName: branchData?.name,
     };
   }
@@ -448,6 +458,15 @@ export class StockService {
   ): Promise<BranchStockResponse> {
     await checkStockItemAccess(this.db, stockItemId, activeOrganizationId);
 
+    const item = await this.db.query.stockItem.findFirst({
+      where: (s, { eq }) => eq(s.id, stockItemId),
+      columns: { lowStockThreshold: true },
+    });
+
+    if (!item) {
+      throw new NotFoundException('Stock item not found');
+    }
+
     const existing = await this.db.query.branchStock.findFirst({
       where: (bs, { and, eq }) => and(eq(bs.stockItemId, stockItemId), eq(bs.branchId, branchId)),
     });
@@ -456,7 +475,7 @@ export class StockService {
       throw new NotFoundException('Branch stock not found');
     }
 
-    const updateData = pickDefinedFields(input, ['quantity', 'lowStockThreshold']);
+    const updateData = pickDefinedFields(input, ['quantity']);
 
     const [updated] = await this.db
       .update(branchStock)
@@ -474,7 +493,7 @@ export class StockService {
     });
 
     return {
-      ...this.serializeBranchStock(updated),
+      ...this.serializeBranchStock(updated, item.lowStockThreshold),
       branchName: branchData?.name,
     };
   }
@@ -761,19 +780,22 @@ export class StockService {
       description: item.description,
       tags: item.tags,
       assetValue: item.assetValue,
+      lowStockThreshold: item.lowStockThreshold,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
     };
   }
 
-  private serializeBranchStock(bs: typeof branchStock.$inferSelect): BranchStockResponse {
+  private serializeBranchStock(
+    bs: typeof branchStock.$inferSelect,
+    lowStockThreshold: number
+  ): BranchStockResponse {
     return {
       id: bs.id,
       stockItemId: bs.stockItemId,
       branchId: bs.branchId,
       quantity: bs.quantity,
-      lowStockThreshold: bs.lowStockThreshold,
-      status: computeStockStatus(bs.quantity, bs.lowStockThreshold),
+      status: computeStockStatus(bs.quantity, lowStockThreshold),
       createdAt: bs.createdAt,
       updatedAt: bs.updatedAt,
     };

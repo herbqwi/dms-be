@@ -46,7 +46,7 @@ export const organizationsRoutes = (db: Database) => {
     }
     const { organizationId, memberId } = c.req.valid('param');
     const result = await organizationsService.deleteMember(organizationId, memberId, userId);
-    triggerPermissionChangedNotificationByUserId(db, result.removedUserId, organizationId);
+    await triggerPermissionChangedNotificationByUserId(db, result.removedUserId, organizationId);
     return c.json(result, 200);
   });
 

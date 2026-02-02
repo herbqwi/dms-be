@@ -1,4 +1,4 @@
-import { and, count, eq, gte, lt } from 'drizzle-orm';
+import { and, count, eq } from 'drizzle-orm';
 
 import { SUBSCRIPTION } from '../config/constants';
 import type { Database } from '../db';
@@ -27,7 +27,7 @@ export interface SubscriptionLimits {
   maxBranches: number;
   maxDentists: number;
   maxPatients: number;
-  maxAppointmentsPerMonth: number;
+  maxAppointments: number;
   maxStorageMb: number;
   maxTeamMembers: number;
 }
@@ -36,7 +36,7 @@ export interface CurrentUsage {
   branches: number;
   dentists: number;
   patients: number;
-  appointmentsThisMonth: number;
+  appointments: number;
   teamMembers: number;
 }
 
@@ -73,12 +73,6 @@ const getPlanLimits = (planName: string): SubscriptionLimits => {
 
 const isUnlimited = (limit: number): boolean => limit === -1;
 
-const getMonthDateRange = (): { start: Date; end: Date } => {
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), 1);
-  const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  return { start, end };
-};
 
 const hasActiveSubscription = (
   status: SubscriptionStatus,
@@ -137,10 +131,10 @@ const LIMIT_CONFIG: Record<
       'Patient limit reached for your subscription plan. Please upgrade to add more patients.',
   },
   appointments: {
-    limitKey: 'maxAppointmentsPerMonth',
-    usageKey: 'appointmentsThisMonth',
+    limitKey: 'maxAppointments',
+    usageKey: 'appointments',
     message:
-      'Monthly appointment limit reached for your subscription plan. Please upgrade or wait until next month.',
+      'Appointment limit reached for your subscription plan. Please upgrade to add more appointments.',
   },
   teamMembers: {
     limitKey: 'maxTeamMembers',
@@ -194,23 +188,12 @@ export const getCurrentUsage = async (
   db: Database,
   organizationId: string
 ): Promise<CurrentUsage> => {
-  const { start, end } = getMonthDateRange();
-
   const [branchCount, dentistCount, patientCount, appointmentCount, memberCount] =
     await Promise.all([
       db.select({ count: count() }).from(branch).where(eq(branch.organizationId, organizationId)),
       db.select({ count: count() }).from(dentist).where(eq(dentist.organizationId, organizationId)),
       db.select({ count: count() }).from(patient).where(eq(patient.organizationId, organizationId)),
-      db
-        .select({ count: count() })
-        .from(appointment)
-        .where(
-          and(
-            eq(appointment.organizationId, organizationId),
-            gte(appointment.startTime, start),
-            lt(appointment.startTime, end)
-          )
-        ),
+      db.select({ count: count() }).from(appointment).where(eq(appointment.organizationId, organizationId)),
       db.select({ count: count() }).from(member).where(eq(member.organizationId, organizationId)),
     ]);
 
@@ -218,7 +201,7 @@ export const getCurrentUsage = async (
     branches: branchCount[0]?.count ?? 0,
     dentists: dentistCount[0]?.count ?? 0,
     patients: patientCount[0]?.count ?? 0,
-    appointmentsThisMonth: appointmentCount[0]?.count ?? 0,
+    appointments: appointmentCount[0]?.count ?? 0,
     teamMembers: memberCount[0]?.count ?? 0,
   };
 };

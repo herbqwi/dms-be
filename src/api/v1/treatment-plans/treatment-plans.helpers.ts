@@ -6,6 +6,7 @@ import {
   dentist,
   invoice,
   patient,
+  paymentDistribution,
   treatmentPlan,
   treatmentProcedure,
   user,
@@ -101,18 +102,29 @@ export const fetchTreatmentPlanWithRelations = async (
     string,
     { id: string; startTime: Date; endTime: Date; status: AppointmentStatus }
   >();
+  const procedurePaidAmountsMap = new Map<string, number>();
 
   if (procedureIds.length > 0) {
-    const linkedAppointments = await db
-      .select({
-        id: appointment.id,
-        procedureId: appointment.procedureId,
-        startTime: appointment.startTime,
-        endTime: appointment.endTime,
-        status: appointment.status,
-      })
-      .from(appointment)
-      .where(inArray(appointment.procedureId, procedureIds));
+    const [linkedAppointments, paidAmounts] = await Promise.all([
+      db
+        .select({
+          id: appointment.id,
+          procedureId: appointment.procedureId,
+          startTime: appointment.startTime,
+          endTime: appointment.endTime,
+          status: appointment.status,
+        })
+        .from(appointment)
+        .where(inArray(appointment.procedureId, procedureIds)),
+      db
+        .select({
+          procedureId: paymentDistribution.procedureId,
+          totalPaid: sum(paymentDistribution.amount),
+        })
+        .from(paymentDistribution)
+        .where(inArray(paymentDistribution.procedureId, procedureIds))
+        .groupBy(paymentDistribution.procedureId),
+    ]);
 
     for (const appt of linkedAppointments) {
       if (appt.procedureId) {
@@ -124,10 +136,17 @@ export const fetchTreatmentPlanWithRelations = async (
         });
       }
     }
+
+    for (const dist of paidAmounts) {
+      if (dist.procedureId) {
+        procedurePaidAmountsMap.set(dist.procedureId, Number(dist.totalPaid) || 0);
+      }
+    }
   }
 
   const proceduresWithAppointments = procedures.map((proc) => ({
     ...proc,
+    paidAmount: procedurePaidAmountsMap.get(proc.id) ?? 0,
     appointment: appointmentsMap.get(proc.id) ?? null,
   }));
 
