@@ -68,6 +68,7 @@ export type DeleteMemberResponse = z.infer<typeof deleteMemberResponseSchema>;
 
 export const staffQuerySchema = z.object({
   search: z.string().optional(),
+  role: z.string().optional(),
 });
 
 export type StaffQuery = z.infer<typeof staffQuerySchema>;

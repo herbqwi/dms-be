@@ -33,8 +33,8 @@ export const organizationsRoutes = (db: Database) => {
       throw new BadRequestException('No active organization');
     }
 
-    const { search } = c.req.valid('query');
-    const staff = await organizationsService.getOrganizationStaff(organizationId, search);
+    const staffQuery = c.req.valid('query');
+    const staff = await organizationsService.getOrganizationStaff(organizationId, staffQuery);
 
     return c.json(staff, 200);
   });

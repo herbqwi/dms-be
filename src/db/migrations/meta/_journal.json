@@ -274,6 +274,13 @@
       "when": 1738857600000,
       "tag": "0038_move_low_stock_threshold_to_stock_item",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1769900000000,
+      "tag": "0039_add_patient_active_status",
+      "breakpoints": true
     }
   ]
 }

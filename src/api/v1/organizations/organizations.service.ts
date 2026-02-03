@@ -7,6 +7,7 @@ import { getSubscriptionInfo } from '../../../lib/subscription-limits';
 import type {
   DeleteMemberResponse,
   OrganizationWithOwner,
+  StaffQuery,
   StaffResponse,
 } from './organizations.schema';
 
@@ -57,8 +58,24 @@ export class OrganizationsService {
     return organizationsWithSubscription;
   }
 
-  async getOrganizationStaff(organizationId: string, search?: string): Promise<StaffResponse> {
-    const searchPattern = search ? `%${search}%` : null;
+  async getOrganizationStaff(
+    organizationId: string,
+    query: StaffQuery = {}
+  ): Promise<StaffResponse> {
+    const searchPattern = query.search ? `%${query.search}%` : null;
+    const roleFilter = query.role;
+
+    const memberConditions = [eq(member.organizationId, organizationId)];
+
+    if (searchPattern) {
+      memberConditions.push(
+        or(ilike(user.name, searchPattern), ilike(user.email, searchPattern))!
+      );
+    }
+
+    if (roleFilter) {
+      memberConditions.push(eq(member.role, roleFilter));
+    }
 
     const membersQuery = this.db
       .select({
@@ -75,14 +92,20 @@ export class OrganizationsService {
       })
       .from(member)
       .innerJoin(user, eq(user.id, member.userId))
-      .where(
-        searchPattern
-          ? and(
-              eq(member.organizationId, organizationId),
-              or(ilike(user.name, searchPattern), ilike(user.email, searchPattern))
-            )
-          : eq(member.organizationId, organizationId)
-      );
+      .where(and(...memberConditions));
+
+    const invitationConditions = [
+      eq(invitation.organizationId, organizationId),
+      eq(invitation.status, 'pending'),
+    ];
+
+    if (searchPattern) {
+      invitationConditions.push(ilike(invitation.email, searchPattern));
+    }
+
+    if (roleFilter) {
+      invitationConditions.push(eq(invitation.role, roleFilter));
+    }
 
     const invitationsQuery = this.db
       .select({
@@ -95,15 +118,7 @@ export class OrganizationsService {
         inviterId: invitation.inviterId,
       })
       .from(invitation)
-      .where(
-        searchPattern
-          ? and(
-              eq(invitation.organizationId, organizationId),
-              eq(invitation.status, 'pending'),
-              ilike(invitation.email, searchPattern)
-            )
-          : and(eq(invitation.organizationId, organizationId), eq(invitation.status, 'pending'))
-      );
+      .where(and(...invitationConditions));
 
     const [membersData, invitationsData] = await Promise.all([membersQuery, invitationsQuery]);
 
