@@ -77,8 +77,9 @@ export const auth = betterAuth({
       domain: env.NODE_ENV === 'production' ? '.naab-app.com' : undefined,
     },
     defaultCookieAttributes: {
-      sameSite: 'lax',
+      sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
       secure: env.NODE_ENV === 'production',
+      httpOnly: true,
     },
   },
   hooks: {
