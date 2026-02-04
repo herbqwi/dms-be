@@ -1,7 +1,7 @@
 import { desc, eq } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, invoice, patient, treatmentPlan } from '../../../db/schema';
+import { appointment, dentist, invoice, patient, treatmentPlan, user } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
 import type { InvoiceAppointmentResponse, InvoiceResponse } from './invoices.schema';
@@ -86,8 +86,11 @@ export const fetchInvoiceWithRelations = async (
         title: appointment.title,
         startTime: appointment.startTime,
         endTime: appointment.endTime,
+        dentistName: user.name,
       })
       .from(appointment)
+      .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
+      .innerJoin(user, eq(dentist.userId, user.id))
       .where(eq(appointment.treatmentPlanId, row.invoice.treatmentPlanId))
       .orderBy(desc(appointment.startTime));
 
@@ -96,6 +99,7 @@ export const fetchInvoiceWithRelations = async (
       title: apt.title,
       startTime: apt.startTime,
       endTime: apt.endTime,
+      dentistName: apt.dentistName,
     }));
 
     totalDurationMinutes = treatmentPlanAppointments.reduce((total, apt) => {

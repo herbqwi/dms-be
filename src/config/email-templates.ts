@@ -298,3 +298,54 @@ export const getOwnershipTransferTemplate = (
     </tr>
   `);
 };
+
+export const getOwnershipTransferOtpTemplate = (
+  userName: string,
+  organizationName: string,
+  newOwnerName: string,
+  otp: string,
+  userImage?: string
+): string => {
+  return baseLayout(`
+    <tr>
+      <td style="padding: 32px 32px 24px; text-align: center;">
+        ${avatar(userName, userImage, COLORS.purple)}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px;">
+        <h1 style="margin: 0 0 8px; font-size: 20px; color: ${COLORS.textPrimary}; font-weight: 600; text-align: center;">
+          Ownership Transfer Verification
+        </h1>
+        <p style="margin: 0 0 24px; font-size: 14px; color: ${COLORS.textSecondary}; line-height: 1.6; text-align: center;">
+          Hi ${userName}, use this code to confirm transferring ownership of <strong>${organizationName}</strong> to <strong>${newOwnerName}</strong>.
+        </p>
+      </td>
+    </tr>
+    <tr>
+      <td align="center" style="padding: 0 32px 24px;">
+        <div style="background-color: ${COLORS.purpleBg}; border-radius: 8px; padding: 20px 32px; display: inline-block;">
+          <p style="margin: 0; font-size: 32px; color: ${COLORS.purple}; font-weight: 700; letter-spacing: 8px; font-family: monospace;">
+            ${otp}
+          </p>
+        </div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px 24px;">
+        <div style="background-color: ${COLORS.warningBg}; border-radius: 8px; padding: 12px 16px;">
+          <p style="margin: 0; font-size: 13px; color: #92400e;">
+            After transfer, you will be demoted to admin and the new owner will have full control.
+          </p>
+        </div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 0 32px 32px;">
+        <p style="margin: 0; font-size: 12px; color: ${COLORS.textTertiary}; text-align: center;">
+          This code expires in 5 minutes. Never share it with anyone.
+        </p>
+      </td>
+    </tr>
+  `);
+};

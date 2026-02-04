@@ -1,7 +1,15 @@
 import { and, asc, count, desc, eq, ilike, or, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, invoice, patient, treatmentPlan, treatmentProcedure, user } from '../../../db/schema';
+import {
+  appointment,
+  dentist,
+  invoice,
+  patient,
+  treatmentPlan,
+  treatmentProcedure,
+  user,
+} from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -126,6 +134,14 @@ export class PatientsService {
         ELSE 'inactive'
       END
     )`;
+    const lastVisitAtExpr = sql<Date | null>`(
+      SELECT ${appointment.startTime} FROM ${appointment}
+      WHERE ${appointment.patientId} = ${patient.id}
+        AND ${appointment.status} = 'completed'
+        AND ${appointment.startTime} < NOW()
+      ORDER BY ${appointment.startTime} DESC
+      LIMIT 1
+    )`;
 
     if (query.status) {
       conditions.push(sql`${dashboardStatusExpr} = ${query.status}`);
@@ -143,10 +159,16 @@ export class PatientsService {
       phone: patient.phone,
       totalPaid: sql`total_paid`,
       totalUnpaid: sql`(total_invoiced - total_paid)`,
+      status: dashboardStatusExpr,
+      lastVisitAt: lastVisitAtExpr,
     } as const;
 
-    const totalPaidExpr = sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid');
-    const totalInvoicedExpr = sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as('total_invoiced');
+    const totalPaidExpr = sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as(
+      'total_paid'
+    );
+    const totalInvoicedExpr = sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as(
+      'total_invoiced'
+    );
     const lastTreatmentTitleExpr = sql<string | null>`(
       SELECT ${treatmentPlan.title} FROM ${treatmentPlan}
       WHERE ${treatmentPlan.patientId} = ${patient.id}
@@ -237,12 +259,44 @@ export class PatientsService {
         ELSE 'inactive'
       END
     )`;
+    const lastVisitAtExpr = sql<Date | null>`(
+      SELECT ${appointment.startTime} FROM ${appointment}
+      WHERE ${appointment.patientId} = ${patient.id}
+        AND ${appointment.status} = 'completed'
+        AND ${appointment.startTime} < NOW()
+      ORDER BY ${appointment.startTime} DESC
+      LIMIT 1
+    )`;
 
     if (query.status) {
       conditions.push(sql`${dashboardStatusExpr} = ${query.status}`);
     }
 
     const whereClause = and(...conditions);
+    const sortDir = query.sortOrder === 'asc' ? asc : desc;
+    const sortBy = query.sortBy ?? 'createdAt';
+    const totalPaidExpr = sql<number>`COALESCE(
+      (SELECT SUM(${invoice.paidAmount}) FROM ${invoice}
+      WHERE ${invoice.patientId} = ${patient.id}
+        AND ${invoice.status} != 'cancelled'), 0
+    )::integer`;
+    const totalInvoicedExpr = sql<number>`COALESCE(
+      (SELECT SUM(${invoice.totalAmount}) FROM ${invoice}
+      WHERE ${invoice.patientId} = ${patient.id}
+        AND ${invoice.status} != 'cancelled'), 0
+    )::integer`;
+    const totalUnpaidExpr = sql<number>`(${totalInvoicedExpr} - ${totalPaidExpr})`;
+    const sortFieldMap = {
+      createdAt: patient.createdAt,
+      firstName: patient.firstName,
+      lastName: patient.lastName,
+      phone: patient.phone,
+      totalPaid: totalPaidExpr,
+      totalUnpaid: totalUnpaidExpr,
+      status: dashboardStatusExpr,
+      lastVisitAt: lastVisitAtExpr,
+    } as const;
+    const orderByField = sortFieldMap[sortBy];
 
     const [patients, totalResult] = await Promise.all([
       this.db
@@ -257,7 +311,7 @@ export class PatientsService {
         .where(whereClause)
         .limit(limit)
         .offset(offset)
-        .orderBy(desc(patient.createdAt)),
+        .orderBy(sortDir(orderByField)),
       this.db.select({ count: count() }).from(patient).where(whereClause),
     ]);
 

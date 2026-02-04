@@ -67,6 +67,7 @@ export const invoiceAppointmentSchema = z.object({
   title: z.string().nullish(),
   startTime: z.union([z.string(), z.date()]),
   endTime: z.union([z.string(), z.date()]),
+  dentistName: z.string().nullish(),
 });
 
 export const invoiceResponseSchema = z.object({
@@ -113,20 +114,29 @@ export const invoiceIncludeSchema = z
   .union([z.string(), z.array(z.string())])
   .transform((val) => {
     if (Array.isArray(val)) {
-      return val.filter((v) => validIncludes.includes(v as (typeof validIncludes)[number])).join(',');
+      return val
+        .filter((v) => validIncludes.includes(v as (typeof validIncludes)[number]))
+        .join(',');
     }
     return val;
   })
   .pipe(z.string().regex(/^(payments|appointments)(,(payments|appointments))*$/))
   .optional();
 
-export const invoiceSortByValues = ['createdAt', 'invoiceNumber', 'totalAmount', 'balance', 'status'] as const;
+export const invoiceSortByValues = [
+  'createdAt',
+  'invoiceNumber',
+  'totalAmount',
+  'balance',
+  'status',
+] as const;
 export type InvoiceSortBy = (typeof invoiceSortByValues)[number];
 
 export const invoiceQuerySchema = z.object({
   patientId: z.uuid().optional(),
   treatmentPlanId: z.uuid().optional(),
   status: invoiceStatusSchema.optional(),
+  search: z.string().optional(),
   include: invoiceIncludeSchema,
   sortBy: createSortBySchema(invoiceSortByValues),
   sortOrder: sortOrderSchema,

@@ -9,6 +9,7 @@ import { expense, expenseItem } from './expenses.schema';
 import { invoice, payment, paymentDistribution } from './invoices.schema';
 import { notification } from './notifications.schema';
 import { invitation, member, organization } from './organization.schema';
+import { ownershipTransferOtp } from './ownership-transfer.schema';
 import { patientAttachment } from './patient-attachments.schema';
 import { patient } from './patients.schema';
 import { memberPermission, permission, role, rolePermission } from './rbac.schema';
@@ -345,5 +346,22 @@ export const expenseItemRelations = relations(expenseItem, ({ one }) => ({
   stockItem: one(stockItem, {
     fields: [expenseItem.stockItemId],
     references: [stockItem.id],
+  }),
+}));
+
+export const ownershipTransferOtpRelations = relations(ownershipTransferOtp, ({ one }) => ({
+  organization: one(organization, {
+    fields: [ownershipTransferOtp.organizationId],
+    references: [organization.id],
+  }),
+  currentOwner: one(user, {
+    fields: [ownershipTransferOtp.currentOwnerId],
+    references: [user.id],
+    relationName: 'currentOwnerTransfers',
+  }),
+  newOwner: one(user, {
+    fields: [ownershipTransferOtp.newOwnerId],
+    references: [user.id],
+    relationName: 'newOwnerTransfers',
   }),
 }));

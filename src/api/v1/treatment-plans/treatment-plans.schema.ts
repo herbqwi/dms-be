@@ -91,6 +91,7 @@ export const procedureResponseSchema = z.object({
   id: z.uuid(),
   treatmentPlanId: z.uuid(),
   dentistId: z.uuid().nullish(),
+  dentistName: z.string().nullish(),
   name: z.string(),
   description: z.string().nullish(),
   toothNumber: z.string().nullish(),
@@ -157,6 +158,7 @@ export const treatmentPlanSortByValues = [
   'status',
   'estimatedCost',
   'balance',
+  'dentistName',
 ] as const;
 export type TreatmentPlanSortBy = (typeof treatmentPlanSortByValues)[number];
 

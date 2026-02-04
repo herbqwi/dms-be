@@ -198,6 +198,7 @@ export class TreatmentPlansService {
       status: treatmentPlan.status,
       estimatedCost: treatmentPlan.estimatedCost,
       balance: sql`(${treatmentPlan.estimatedCost} - total_paid)`,
+      dentistName: user.name,
     } as const;
 
     const orderByField = sortFieldMap[sortBy];

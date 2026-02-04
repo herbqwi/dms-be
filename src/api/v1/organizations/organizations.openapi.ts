@@ -7,11 +7,16 @@ import {
   unauthorizedErrorSchema,
 } from '../../../lib/error-schema';
 import {
+  confirmTransferBodySchema,
+  confirmTransferResponseSchema,
   deleteMemberParamsSchema,
   deleteMemberResponseSchema,
+  eligibleOwnersResponseSchema,
   organizationListResponseSchema,
+  requestTransferOtpBodySchema,
+  requestTransferOtpResponseSchema,
+  staffPaginatedResponseSchema,
   staffQuerySchema,
-  staffResponseSchema,
 } from './organizations.schema';
 
 const tags = ['Organizations'];
@@ -49,16 +54,16 @@ export const getOrganizationStaffRoute = createRoute({
   path: '/staff',
   tags,
   summary: 'Get organization staff (members and invitations)',
-  description: 'Retrieves all members and pending invitations for the active organization',
+  description: 'Retrieves paginated members and pending invitations for the active organization',
   request: {
     query: staffQuerySchema,
   },
   responses: {
     200: {
-      description: 'Staff data including members and pending invitations',
+      description: 'Staff data including paginated members and pending invitations',
       content: {
         'application/json': {
-          schema: staffResponseSchema,
+          schema: staffPaginatedResponseSchema,
         },
       },
     },
@@ -111,6 +116,121 @@ export const deleteMemberRoute = createRoute({
     404: {
       description: 'Member not found',
       content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getEligibleOwnersRoute = createRoute({
+  method: 'get',
+  path: '/transfer-ownership/eligible-owners',
+  tags,
+  summary: 'Get eligible owners for transfer',
+  description: 'Retrieves members who can receive ownership of the active organization',
+  responses: {
+    200: {
+      description: 'List of eligible owners',
+      content: {
+        'application/json': {
+          schema: eligibleOwnersResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'Bad request (no active organization)',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    403: {
+      description: 'Forbidden (not the owner)',
+      content: { 'application/json': { schema: forbiddenErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const requestTransferOtpRoute = createRoute({
+  method: 'post',
+  path: '/transfer-ownership/request-otp',
+  tags,
+  summary: 'Request OTP for ownership transfer',
+  description: 'Sends an OTP to verify ownership transfer. Requires password verification.',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: requestTransferOtpBodySchema,
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'OTP sent successfully',
+      content: {
+        'application/json': {
+          schema: requestTransferOtpResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'Bad request',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized or invalid password',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    403: {
+      description: 'Forbidden (not the owner)',
+      content: { 'application/json': { schema: forbiddenErrorSchema } },
+    },
+    404: {
+      description: 'New owner not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const confirmTransferRoute = createRoute({
+  method: 'post',
+  path: '/transfer-ownership/confirm',
+  tags,
+  summary: 'Confirm ownership transfer with OTP',
+  description: 'Verifies OTP and transfers organization ownership',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: confirmTransferBodySchema,
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Ownership transferred successfully',
+      content: {
+        'application/json': {
+          schema: confirmTransferResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'Bad request (invalid or expired OTP)',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    403: {
+      description: 'Forbidden (not the owner)',
+      content: { 'application/json': { schema: forbiddenErrorSchema } },
     },
   },
   security: [{ cookieAuth: [] }],

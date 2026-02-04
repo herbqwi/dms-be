@@ -18,12 +18,7 @@ const phoneSchema = z
 
 const genderSchema = z.enum(['male', 'female', 'other']).optional().nullable();
 
-export const patientStatusSchema = z.enum([
-  'active',
-  'followUp',
-  'completed',
-  'inactive',
-]);
+export const patientStatusSchema = z.enum(['active', 'followUp', 'completed', 'inactive']);
 
 export const createPatientSchema = z.object({
   customId: sanitizedString(undefined, PATIENT.CUSTOM_ID_MAX_LENGTH).optional().nullable(),
@@ -84,7 +79,16 @@ export const patientSummarySchema = z.object({
 export const patientListResponseSchema = createPaginatedResponseSchema(patientResponseSchema);
 export const patientSummaryListResponseSchema = createPaginatedResponseSchema(patientSummarySchema);
 
-export const patientSortByValues = ['createdAt', 'firstName', 'lastName', 'phone', 'totalPaid', 'totalUnpaid'] as const;
+export const patientSortByValues = [
+  'createdAt',
+  'firstName',
+  'lastName',
+  'phone',
+  'totalPaid',
+  'totalUnpaid',
+  'status',
+  'lastVisitAt',
+] as const;
 export type PatientSortBy = (typeof patientSortByValues)[number];
 
 export const patientQuerySchema = z.object({
