@@ -7,6 +7,7 @@ import {
   dentist,
   invoice,
   patient,
+  paymentDistribution,
   treatmentPlan,
   treatmentProcedure,
   user,
@@ -197,6 +198,7 @@ export class TreatmentPlansService {
       status: treatmentPlan.status,
       estimatedCost: treatmentPlan.estimatedCost,
       balance: sql`(${treatmentPlan.estimatedCost} - total_paid)`,
+      dentistName: user.name,
     } as const;
 
     const orderByField = sortFieldMap[sortBy];
@@ -251,9 +253,33 @@ export class TreatmentPlansService {
           where: (procs, { inArray: inArrayOp }) => inArrayOp(procs.treatmentPlanId, planIds),
           orderBy: (procs, { asc }) => [asc(procs.stepOrder)],
         });
+
+        const allProcedureIds = allProcedures.map((p) => p.id);
+        const procedurePaidAmountsMap = new Map<string, number>();
+
+        if (allProcedureIds.length > 0) {
+          const paidAmounts = await this.db
+            .select({
+              procedureId: paymentDistribution.procedureId,
+              totalPaid: sum(paymentDistribution.amount),
+            })
+            .from(paymentDistribution)
+            .where(inArray(paymentDistribution.procedureId, allProcedureIds))
+            .groupBy(paymentDistribution.procedureId);
+
+          for (const dist of paidAmounts) {
+            if (dist.procedureId) {
+              procedurePaidAmountsMap.set(dist.procedureId, Number(dist.totalPaid) || 0);
+            }
+          }
+        }
+
         for (const proc of allProcedures) {
           const existing = proceduresMap.get(proc.treatmentPlanId) ?? [];
-          existing.push(proc);
+          existing.push({
+            ...proc,
+            paidAmount: procedurePaidAmountsMap.get(proc.id) ?? 0,
+          });
           proceduresMap.set(proc.treatmentPlanId, existing);
         }
       }
@@ -452,7 +478,10 @@ export class TreatmentPlansService {
       const newEstimatedCost = await recalculateAndUpdateEstimatedCost(tx, treatmentPlanId);
       await syncLinkedInvoicesTotalAmount(tx, treatmentPlanId, newEstimatedCost);
 
-      return newProcedure;
+      return {
+        ...newProcedure,
+        paidAmount: 0,
+      };
     });
   }
 
@@ -546,7 +575,17 @@ export class TreatmentPlansService {
         await syncLinkedInvoicesTotalAmount(tx, treatmentPlanId, newEstimatedCost);
       }
 
-      return updatedProcedure;
+      const [paidAmountResult] = await tx
+        .select({
+          totalPaid: sum(paymentDistribution.amount),
+        })
+        .from(paymentDistribution)
+        .where(eq(paymentDistribution.procedureId, procedureId));
+
+      return {
+        ...updatedProcedure,
+        paidAmount: Number(paidAmountResult?.totalPaid) || 0,
+      };
     });
   }
 

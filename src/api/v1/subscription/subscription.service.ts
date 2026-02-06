@@ -32,9 +32,9 @@ export class SubscriptionService {
       branches: this.calculateUsageDetail(info.usage.branches, info.limits.maxBranches),
       dentists: this.calculateUsageDetail(info.usage.dentists, info.limits.maxDentists),
       patients: this.calculateUsageDetail(info.usage.patients, info.limits.maxPatients),
-      appointmentsThisMonth: this.calculateUsageDetail(
-        info.usage.appointmentsThisMonth,
-        info.limits.maxAppointmentsPerMonth
+      appointments: this.calculateUsageDetail(
+        info.usage.appointments,
+        info.limits.maxAppointments
       ),
       teamMembers: this.calculateUsageDetail(info.usage.teamMembers, info.limits.maxTeamMembers),
     };

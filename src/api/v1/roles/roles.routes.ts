@@ -77,7 +77,7 @@ export const rolesRoutes = (db: Database) => {
       memberId,
       input
     );
-    triggerPermissionChangedNotification(db, memberId, organizationId);
+    await triggerPermissionChangedNotification(db, memberId, organizationId);
     return c.json(memberPermissions, 200);
   });
 
@@ -86,7 +86,7 @@ export const rolesRoutes = (db: Database) => {
     const params = c.req.valid('param');
     const memberId = requireParam(params, 'memberId');
     const memberPermissions = await rolesService.resetMemberPermissions(organizationId, memberId);
-    triggerPermissionChangedNotification(db, memberId, organizationId);
+    await triggerPermissionChangedNotification(db, memberId, organizationId);
     return c.json(memberPermissions, 200);
   });
 
@@ -141,9 +141,11 @@ export const rolesRoutes = (db: Database) => {
       organizationId,
       roleBeforeUpdate.name
     );
-    for (const affectedMember of affectedMembers) {
-      triggerPermissionChangedNotificationByUserId(db, affectedMember.userId, organizationId);
-    }
+    await Promise.all(
+      affectedMembers.map((member) =>
+        triggerPermissionChangedNotificationByUserId(db, member.userId, organizationId)
+      )
+    );
     return c.json(role, 200);
   });
 

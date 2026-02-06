@@ -1,7 +1,15 @@
-import { and, asc, count, desc, eq, ilike, inArray, or, sql, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, or, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, invoice, patient, treatmentPlan, treatmentProcedure, user } from '../../../db/schema';
+import {
+  appointment,
+  dentist,
+  invoice,
+  patient,
+  treatmentPlan,
+  treatmentProcedure,
+  user,
+} from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -21,6 +29,7 @@ import type {
   PatientDentist,
   PatientQueryFilters,
   PatientResponse,
+  PatientStatus,
   PatientSummary,
   ToothHistoryItem,
   ToothHistoryQuery,
@@ -58,6 +67,7 @@ export class PatientsService {
           notes: input.notes || null,
           primaryDentistId: input.primaryDentistId || null,
           organizationId,
+          isActive: input.isActive ?? true,
         })
         .returning();
 
@@ -103,6 +113,40 @@ export class PatientsService {
       conditions.push(eq(patient.primaryDentistId, query.primaryDentistId));
     }
 
+    if (query.isActive !== undefined) {
+      conditions.push(eq(patient.isActive, query.isActive));
+    }
+
+    const lastTreatmentStatusExpr = sql<
+      'pending' | 'in_progress' | 'completed' | 'cancelled' | null
+    >`(
+      SELECT ${treatmentPlan.status} FROM ${treatmentPlan}
+      WHERE ${treatmentPlan.patientId} = ${patient.id}
+      ORDER BY ${treatmentPlan.createdAt} DESC
+      LIMIT 1
+    )`;
+    const dashboardStatusExpr = sql<PatientStatus>`(
+      CASE
+        WHEN ${patient.isActive} = false THEN 'inactive'
+        WHEN ${lastTreatmentStatusExpr} = 'completed' THEN 'completed'
+        WHEN ${lastTreatmentStatusExpr} = 'pending' THEN 'followUp'
+        WHEN ${lastTreatmentStatusExpr} = 'in_progress' THEN 'active'
+        ELSE 'inactive'
+      END
+    )`;
+    const lastVisitAtExpr = sql<Date | null>`(
+      SELECT ${appointment.startTime} FROM ${appointment}
+      WHERE ${appointment.patientId} = ${patient.id}
+        AND ${appointment.status} = 'completed'
+        AND ${appointment.startTime} < NOW()
+      ORDER BY ${appointment.startTime} DESC
+      LIMIT 1
+    )`;
+
+    if (query.status) {
+      conditions.push(sql`${dashboardStatusExpr} = ${query.status}`);
+    }
+
     const whereClause = and(...conditions);
 
     const sortDir = query.sortOrder === 'asc' ? asc : desc;
@@ -115,16 +159,31 @@ export class PatientsService {
       phone: patient.phone,
       totalPaid: sql`total_paid`,
       totalUnpaid: sql`(total_invoiced - total_paid)`,
+      status: dashboardStatusExpr,
+      lastVisitAt: lastVisitAtExpr,
     } as const;
 
-    const totalPaidExpr = sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid');
-    const totalInvoicedExpr = sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as('total_invoiced');
+    const totalPaidExpr = sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as(
+      'total_paid'
+    );
+    const totalInvoicedExpr = sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as(
+      'total_invoiced'
+    );
+    const lastTreatmentTitleExpr = sql<string | null>`(
+      SELECT ${treatmentPlan.title} FROM ${treatmentPlan}
+      WHERE ${treatmentPlan.patientId} = ${patient.id}
+      ORDER BY ${treatmentPlan.createdAt} DESC
+      LIMIT 1
+    )`.as('last_treatment_title');
+    const dashboardStatusSelect = dashboardStatusExpr.as('status');
 
     const baseQuery = this.db
       .select({
         patient: patient,
         totalPaid: totalPaidExpr,
         totalInvoiced: totalInvoicedExpr,
+        lastTreatmentTitle: lastTreatmentTitleExpr,
+        status: dashboardStatusSelect,
       })
       .from(patient)
       .leftJoin(
@@ -142,34 +201,12 @@ export class PatientsService {
       this.db.select({ count: count() }).from(patient).where(whereClause),
     ]);
 
-    const patientIds = patientsWithFinancials.map((row) => row.patient.id);
-    const lastTreatmentMap = new Map<string, string>();
-
-    if (patientIds.length > 0) {
-      const latestTreatments = await this.db
-        .select({
-          patientId: treatmentPlan.patientId,
-          title: treatmentPlan.title,
-          rowNum:
-            sql<number>`ROW_NUMBER() OVER (PARTITION BY ${treatmentPlan.patientId} ORDER BY ${treatmentPlan.createdAt} DESC)`.as(
-              'row_num'
-            ),
-        })
-        .from(treatmentPlan)
-        .where(inArray(treatmentPlan.patientId, patientIds));
-
-      for (const treatment of latestTreatments) {
-        if (treatment.rowNum === 1 && treatment.patientId) {
-          lastTreatmentMap.set(treatment.patientId, treatment.title);
-        }
-      }
-    }
-
     const serializedPatients = patientsWithFinancials.map((row) => ({
       ...this.serializePatient(row.patient),
       totalPaid: Number(row.totalPaid),
       totalUnpaid: Number(row.totalInvoiced) - Number(row.totalPaid),
-      lastTreatmentTitle: lastTreatmentMap.get(row.patient.id) ?? null,
+      lastTreatmentTitle: row.lastTreatmentTitle ?? null,
+      status: row.status,
     }));
     const total = totalResult[0]?.count ?? 0;
 
@@ -197,7 +234,69 @@ export class PatientsService {
       );
     }
 
+    if (query.primaryDentistId) {
+      conditions.push(eq(patient.primaryDentistId, query.primaryDentistId));
+    }
+
+    if (query.isActive !== undefined) {
+      conditions.push(eq(patient.isActive, query.isActive));
+    }
+
+    const lastTreatmentStatusExpr = sql<
+      'pending' | 'in_progress' | 'completed' | 'cancelled' | null
+    >`(
+      SELECT ${treatmentPlan.status} FROM ${treatmentPlan}
+      WHERE ${treatmentPlan.patientId} = ${patient.id}
+      ORDER BY ${treatmentPlan.createdAt} DESC
+      LIMIT 1
+    )`;
+    const dashboardStatusExpr = sql<PatientStatus>`(
+      CASE
+        WHEN ${patient.isActive} = false THEN 'inactive'
+        WHEN ${lastTreatmentStatusExpr} = 'completed' THEN 'completed'
+        WHEN ${lastTreatmentStatusExpr} = 'pending' THEN 'followUp'
+        WHEN ${lastTreatmentStatusExpr} = 'in_progress' THEN 'active'
+        ELSE 'inactive'
+      END
+    )`;
+    const lastVisitAtExpr = sql<Date | null>`(
+      SELECT ${appointment.startTime} FROM ${appointment}
+      WHERE ${appointment.patientId} = ${patient.id}
+        AND ${appointment.status} = 'completed'
+        AND ${appointment.startTime} < NOW()
+      ORDER BY ${appointment.startTime} DESC
+      LIMIT 1
+    )`;
+
+    if (query.status) {
+      conditions.push(sql`${dashboardStatusExpr} = ${query.status}`);
+    }
+
     const whereClause = and(...conditions);
+    const sortDir = query.sortOrder === 'asc' ? asc : desc;
+    const sortBy = query.sortBy ?? 'createdAt';
+    const totalPaidExpr = sql<number>`COALESCE(
+      (SELECT SUM(${invoice.paidAmount}) FROM ${invoice}
+      WHERE ${invoice.patientId} = ${patient.id}
+        AND ${invoice.status} != 'cancelled'), 0
+    )::integer`;
+    const totalInvoicedExpr = sql<number>`COALESCE(
+      (SELECT SUM(${invoice.totalAmount}) FROM ${invoice}
+      WHERE ${invoice.patientId} = ${patient.id}
+        AND ${invoice.status} != 'cancelled'), 0
+    )::integer`;
+    const totalUnpaidExpr = sql<number>`(${totalInvoicedExpr} - ${totalPaidExpr})`;
+    const sortFieldMap = {
+      createdAt: patient.createdAt,
+      firstName: patient.firstName,
+      lastName: patient.lastName,
+      phone: patient.phone,
+      totalPaid: totalPaidExpr,
+      totalUnpaid: totalUnpaidExpr,
+      status: dashboardStatusExpr,
+      lastVisitAt: lastVisitAtExpr,
+    } as const;
+    const orderByField = sortFieldMap[sortBy];
 
     const [patients, totalResult] = await Promise.all([
       this.db
@@ -212,7 +311,7 @@ export class PatientsService {
         .where(whereClause)
         .limit(limit)
         .offset(offset)
-        .orderBy(desc(patient.createdAt)),
+        .orderBy(sortDir(orderByField)),
       this.db.select({ count: count() }).from(patient).where(whereClause),
     ]);
 
@@ -227,6 +326,25 @@ export class PatientsService {
   ): Promise<PatientResponse> {
     await checkPatientAccess(this.db, patientId, activeOrganizationId);
 
+    const lastTreatmentStatusExpr = sql<
+      'pending' | 'in_progress' | 'completed' | 'cancelled' | null
+    >`(
+      SELECT ${treatmentPlan.status} FROM ${treatmentPlan}
+      WHERE ${treatmentPlan.patientId} = ${patient.id}
+      ORDER BY ${treatmentPlan.createdAt} DESC
+      LIMIT 1
+    )`;
+    const dashboardStatusExpr = sql<PatientStatus>`(
+      CASE
+        WHEN ${patient.isActive} = false THEN 'inactive'
+        WHEN ${lastTreatmentStatusExpr} = 'completed' THEN 'completed'
+        WHEN ${lastTreatmentStatusExpr} = 'pending' THEN 'followUp'
+        WHEN ${lastTreatmentStatusExpr} = 'in_progress' THEN 'active'
+        ELSE 'inactive'
+      END
+    )`;
+    const dashboardStatusSelect = dashboardStatusExpr.as('status');
+
     const [result] = await this.db
       .select({
         patient: patient,
@@ -240,6 +358,7 @@ export class PatientsService {
           ORDER BY ${treatmentPlan.createdAt} DESC
           LIMIT 1
         )`.as('last_treatment_title'),
+        status: dashboardStatusSelect,
       })
       .from(patient)
       .leftJoin(
@@ -258,6 +377,7 @@ export class PatientsService {
       totalPaid: Number(result.totalPaid),
       totalUnpaid: Number(result.totalInvoiced) - Number(result.totalPaid),
       lastTreatmentTitle: result.lastTreatmentTitle,
+      status: result.status,
     };
   }
 

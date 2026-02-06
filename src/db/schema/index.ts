@@ -7,6 +7,7 @@ export * from './expenses.schema';
 export * from './invoices.schema';
 export * from './notifications.schema';
 export * from './organization.schema';
+export * from './ownership-transfer.schema';
 export * from './patient-attachments.schema';
 export * from './patients.schema';
 export * from './rbac.schema';

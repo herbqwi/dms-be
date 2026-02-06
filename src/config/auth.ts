@@ -74,10 +74,12 @@ export const auth = betterAuth({
   advanced: {
     crossSubDomainCookies: {
       enabled: env.NODE_ENV === 'production',
+      domain: env.NODE_ENV === 'production' ? '.naab-app.com' : undefined,
     },
     defaultCookieAttributes: {
       sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
       secure: env.NODE_ENV === 'production',
+      httpOnly: true,
     },
   },
   hooks: {

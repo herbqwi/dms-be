@@ -20,7 +20,6 @@ export function computeStockStatus(quantity: number, lowStockThreshold: number):
 export const branchStockInputSchema = z.object({
   branchId: z.string().uuid(),
   quantity: z.number().int().min(0),
-  lowStockThreshold: z.number().int().min(0).default(5),
 });
 
 export const createStockItemSchema = z.object({
@@ -32,6 +31,7 @@ export const createStockItemSchema = z.object({
   description: z.string().max(2000).optional().nullable(),
   tags: z.array(z.string().max(50)).max(20).optional().nullable(),
   assetValue: z.number().int().min(0).optional().default(0),
+  lowStockThreshold: z.number().int().min(0).optional().default(5),
   branchStocks: z.array(branchStockInputSchema).optional(),
 });
 
@@ -43,8 +43,7 @@ export const branchStockResponseSchema = z.object({
   branchId: z.string().uuid(),
   branchName: z.string().optional(),
   quantity: z.number().int(),
-  lowStockThreshold: z.number().int(),
-  status: z.enum(stockStatusValues), // Computed from quantity and threshold
+  status: z.enum(stockStatusValues),
   ...timestampsSchema,
 });
 
@@ -59,6 +58,7 @@ export const stockItemResponseSchema = z.object({
   description: z.string().nullish(),
   tags: z.array(z.string()).nullish(),
   assetValue: z.number().int(),
+  lowStockThreshold: z.number().int(),
   totalQuantity: z.number().int().optional(),
   branchStocks: z.array(branchStockResponseSchema).optional(),
   ...timestampsSchema,
@@ -71,7 +71,15 @@ export const stockItemListResponseSchema = createPaginatedResponseSchema(
   })
 );
 
-export const stockSortByValues = ['createdAt', 'name', 'category', 'sku', 'vendor', 'quantity', 'assetValue'] as const;
+export const stockSortByValues = [
+  'createdAt',
+  'name',
+  'category',
+  'sku',
+  'vendor',
+  'quantity',
+  'assetValue',
+] as const;
 export type StockSortBy = (typeof stockSortByValues)[number];
 
 export const stockItemQuerySchema = z.object({
@@ -86,13 +94,11 @@ export const stockItemQuerySchema = z.object({
 
 export const updateBranchStockSchema = z.object({
   quantity: z.number().int().min(0).optional(),
-  lowStockThreshold: z.number().int().min(0).optional(),
 });
 
 export const addBranchStockSchema = z.object({
   branchId: z.string().uuid(),
   quantity: z.number().int().min(0).default(0),
-  lowStockThreshold: z.number().int().min(0).default(5),
 });
 
 export const bulkRestockSchema = z.object({

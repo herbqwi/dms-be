@@ -18,7 +18,7 @@ export const subscriptionLimitsSchema = z.object({
   maxBranches: z.number().openapi({ example: 3 }),
   maxDentists: z.number().openapi({ example: 15 }),
   maxPatients: z.number().openapi({ example: 2000 }),
-  maxAppointmentsPerMonth: z.number().openapi({ example: 2000 }),
+  maxAppointments: z.number().openapi({ example: 2000 }),
   maxStorageMb: z.number().openapi({ example: 10240 }),
   maxTeamMembers: z.number().openapi({ example: 15 }),
 });
@@ -27,7 +27,7 @@ export const currentUsageSchema = z.object({
   branches: z.number().openapi({ example: 2 }),
   dentists: z.number().openapi({ example: 5 }),
   patients: z.number().openapi({ example: 150 }),
-  appointmentsThisMonth: z.number().openapi({ example: 87 }),
+  appointments: z.number().openapi({ example: 87 }),
   teamMembers: z.number().openapi({ example: 4 }),
 });
 
@@ -68,7 +68,7 @@ export const usageResponseSchema = z.object({
     unlimited: z.boolean().openapi({ example: false }),
     percentUsed: z.number().openapi({ example: 7.5 }),
   }),
-  appointmentsThisMonth: z.object({
+  appointments: z.object({
     used: z.number().openapi({ example: 87 }),
     limit: z.number().openapi({ example: 2000 }),
     remaining: z.number().openapi({ example: 1913 }),

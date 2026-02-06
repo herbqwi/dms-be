@@ -18,6 +18,8 @@ const phoneSchema = z
 
 const genderSchema = z.enum(['male', 'female', 'other']).optional().nullable();
 
+export const patientStatusSchema = z.enum(['active', 'followUp', 'completed', 'inactive']);
+
 export const createPatientSchema = z.object({
   customId: sanitizedString(undefined, PATIENT.CUSTOM_ID_MAX_LENGTH).optional().nullable(),
   firstName: sanitizedString(PATIENT.NAME_MIN_LENGTH, PATIENT.NAME_MAX_LENGTH),
@@ -34,6 +36,7 @@ export const createPatientSchema = z.object({
   photoUrl: z.url().optional().nullable(),
   notes: sanitizedString(undefined, PATIENT.NOTES_MAX_LENGTH).optional().nullable(),
   primaryDentistId: z.uuid().optional().nullable(),
+  isActive: z.boolean().optional(),
 });
 
 export const updatePatientSchema = createPatientSchema.partial().extend({
@@ -60,6 +63,7 @@ export const patientResponseSchema = z.object({
   primaryDentistId: z.uuid().nullish(),
   organizationId: z.string(),
   isActive: z.boolean(),
+  status: patientStatusSchema.optional(),
   totalPaid: z.number().int().default(0),
   totalUnpaid: z.number().int().default(0),
   lastTreatmentTitle: z.string().nullish(),
@@ -77,12 +81,23 @@ export const patientSummarySchema = z.object({
 export const patientListResponseSchema = createPaginatedResponseSchema(patientResponseSchema);
 export const patientSummaryListResponseSchema = createPaginatedResponseSchema(patientSummarySchema);
 
-export const patientSortByValues = ['createdAt', 'firstName', 'lastName', 'phone', 'totalPaid', 'totalUnpaid'] as const;
+export const patientSortByValues = [
+  'createdAt',
+  'firstName',
+  'lastName',
+  'phone',
+  'totalPaid',
+  'totalUnpaid',
+  'status',
+  'lastVisitAt',
+] as const;
 export type PatientSortBy = (typeof patientSortByValues)[number];
 
 export const patientQuerySchema = z.object({
   search: z.string().optional(),
   primaryDentistId: z.uuid().optional(),
+  isActive: z.coerce.boolean().optional(),
+  status: patientStatusSchema.optional(),
   sortBy: createSortBySchema(patientSortByValues),
   sortOrder: sortOrderSchema,
 });
@@ -124,6 +139,7 @@ export const patientDentistSchema = z.object({
 export const patientDentistsResponseSchema = z.array(patientDentistSchema);
 
 export type PatientQueryFilters = z.infer<typeof patientQuerySchema>;
+export type PatientStatus = z.infer<typeof patientStatusSchema>;
 export type CreatePatientInput = z.infer<typeof createPatientSchema>;
 export type UpdatePatientInput = z.infer<typeof updatePatientSchema>;
 export type PatientResponse = z.infer<typeof patientResponseSchema>;

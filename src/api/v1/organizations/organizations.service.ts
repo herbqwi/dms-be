@@ -1,13 +1,31 @@
-import { and, eq, ilike, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, ne, or } from 'drizzle-orm';
 
+import { sendEmail } from '../../../config/email';
+import { getOwnershipTransferOtpTemplate } from '../../../config/email-templates';
 import type { Database } from '../../../db';
-import { dentist, invitation, member, organization, user } from '../../../db/schema';
-import { ForbiddenException, NotFoundException } from '../../../lib/exceptions';
+import {
+  dentist,
+  invitation,
+  member,
+  organization,
+  ownershipTransferOtp,
+  user,
+} from '../../../db/schema';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '../../../lib/exceptions';
+import { calculateOffset, calculateTotalPages } from '../../../lib/pagination';
 import { getSubscriptionInfo } from '../../../lib/subscription-limits';
 import type {
+  ConfirmTransferResponse,
   DeleteMemberResponse,
+  EligibleOwnersResponse,
   OrganizationWithOwner,
-  StaffResponse,
+  RequestTransferOtpResponse,
+  StaffPaginatedResponse,
+  StaffQuery,
 } from './organizations.schema';
 
 export class OrganizationsService {
@@ -57,34 +75,87 @@ export class OrganizationsService {
     return organizationsWithSubscription;
   }
 
-  async getOrganizationStaff(organizationId: string, search?: string): Promise<StaffResponse> {
-    const searchPattern = search ? `%${search}%` : null;
+  async getOrganizationStaff(
+    organizationId: string,
+    query: Partial<StaffQuery> = {}
+  ): Promise<StaffPaginatedResponse> {
+    const searchPattern = query.search ? `%${query.search}%` : null;
+    const roleFilter = query.role;
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+    const offset = calculateOffset(page, limit);
+    const sortDir = query.sortOrder === 'asc' ? asc : desc;
+    const sortBy = query.sortBy ?? 'createdAt';
 
-    const membersQuery = this.db
-      .select({
-        id: member.id,
-        userId: member.userId,
-        role: member.role,
-        createdAt: member.createdAt,
-        user: {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          image: user.image,
-        },
-      })
-      .from(member)
-      .innerJoin(user, eq(user.id, member.userId))
-      .where(
-        searchPattern
-          ? and(
-              eq(member.organizationId, organizationId),
-              or(ilike(user.name, searchPattern), ilike(user.email, searchPattern))
-            )
-          : eq(member.organizationId, organizationId)
-      );
+    const memberConditions = [eq(member.organizationId, organizationId)];
 
-    const invitationsQuery = this.db
+    if (searchPattern) {
+      memberConditions.push(or(ilike(user.name, searchPattern), ilike(user.email, searchPattern))!);
+    }
+
+    if (roleFilter) {
+      memberConditions.push(eq(member.role, roleFilter));
+    }
+
+    const memberSortFieldMap = {
+      createdAt: member.createdAt,
+      name: user.name,
+      email: user.email,
+      role: member.role,
+    } as const;
+    const invitationSortFieldMap = {
+      createdAt: invitation.expiresAt,
+      name: invitation.email,
+      email: invitation.email,
+      role: invitation.role,
+    } as const;
+    const memberOrderByField = memberSortFieldMap[sortBy];
+    const invitationOrderByField = invitationSortFieldMap[sortBy];
+
+    const [membersData, totalCountResult] = await Promise.all([
+      this.db
+        .select({
+          id: member.id,
+          userId: member.userId,
+          role: member.role,
+          createdAt: member.createdAt,
+          user: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            image: user.image,
+          },
+        })
+        .from(member)
+        .innerJoin(user, eq(user.id, member.userId))
+        .where(and(...memberConditions))
+        .orderBy(sortDir(memberOrderByField))
+        .limit(limit)
+        .offset(offset),
+      this.db
+        .select({ count: count() })
+        .from(member)
+        .innerJoin(user, eq(user.id, member.userId))
+        .where(and(...memberConditions)),
+    ]);
+
+    const total = totalCountResult[0]?.count ?? 0;
+    const totalPages = calculateTotalPages(total, limit);
+
+    const invitationConditions = [
+      eq(invitation.organizationId, organizationId),
+      eq(invitation.status, 'pending'),
+    ];
+
+    if (searchPattern) {
+      invitationConditions.push(ilike(invitation.email, searchPattern));
+    }
+
+    if (roleFilter) {
+      invitationConditions.push(eq(invitation.role, roleFilter));
+    }
+
+    const invitationsData = await this.db
       .select({
         id: invitation.id,
         email: invitation.email,
@@ -95,17 +166,8 @@ export class OrganizationsService {
         inviterId: invitation.inviterId,
       })
       .from(invitation)
-      .where(
-        searchPattern
-          ? and(
-              eq(invitation.organizationId, organizationId),
-              eq(invitation.status, 'pending'),
-              ilike(invitation.email, searchPattern)
-            )
-          : and(eq(invitation.organizationId, organizationId), eq(invitation.status, 'pending'))
-      );
-
-    const [membersData, invitationsData] = await Promise.all([membersQuery, invitationsQuery]);
+      .where(and(...invitationConditions))
+      .orderBy(sortDir(invitationOrderByField));
 
     return {
       members: membersData.map((m) => ({
@@ -129,6 +191,14 @@ export class OrganizationsService {
         organizationId: i.organizationId,
         inviterId: i.inviterId,
       })),
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1,
+      },
     };
   }
 
@@ -181,5 +251,204 @@ export class OrganizationsService {
       await tx.delete(member).where(eq(member.id, memberId));
     });
     return { success: true, removedUserId: target.userId };
+  }
+
+  async getEligibleOwners(
+    organizationId: string,
+    requestingUserId: string
+  ): Promise<EligibleOwnersResponse> {
+    const requesterMembership = await this.db
+      .select({ role: member.role })
+      .from(member)
+      .where(and(eq(member.userId, requestingUserId), eq(member.organizationId, organizationId)))
+      .limit(1);
+
+    const requester = requesterMembership[0];
+    if (!requester || requester.role !== 'owner') {
+      throw new ForbiddenException('Only the owner can transfer ownership');
+    }
+
+    const eligibleMembers = await this.db
+      .select({
+        id: member.id,
+        userId: member.userId,
+        role: member.role,
+        userName: user.name,
+        userEmail: user.email,
+        userImage: user.image,
+      })
+      .from(member)
+      .innerJoin(user, eq(member.userId, user.id))
+      .where(and(eq(member.organizationId, organizationId), ne(member.userId, requestingUserId)));
+
+    return {
+      owners: eligibleMembers.map((m) => ({
+        id: m.id,
+        userId: m.userId,
+        name: m.userName,
+        email: m.userEmail,
+        image: m.userImage,
+        role: m.role,
+      })),
+    };
+  }
+
+  async requestTransferOtp(
+    organizationId: string,
+    requestingUserId: string,
+    newOwnerId: string
+  ): Promise<RequestTransferOtpResponse> {
+    const [requesterMembership, newOwnerMembership, orgData, requesterData] = await Promise.all([
+      this.db
+        .select({ role: member.role })
+        .from(member)
+        .where(and(eq(member.userId, requestingUserId), eq(member.organizationId, organizationId)))
+        .limit(1),
+      this.db
+        .select({ id: member.id, userId: member.userId })
+        .from(member)
+        .innerJoin(user, eq(member.userId, user.id))
+        .where(and(eq(member.userId, newOwnerId), eq(member.organizationId, organizationId)))
+        .limit(1),
+      this.db
+        .select({ name: organization.name })
+        .from(organization)
+        .where(eq(organization.id, organizationId))
+        .limit(1),
+      this.db
+        .select({ name: user.name, email: user.email, image: user.image })
+        .from(user)
+        .where(eq(user.id, requestingUserId))
+        .limit(1),
+    ]);
+
+    const requester = requesterMembership[0];
+    if (!requester || requester.role !== 'owner') {
+      throw new ForbiddenException('Only the owner can transfer ownership');
+    }
+
+    if (!newOwnerMembership[0]) {
+      throw new NotFoundException('New owner must be a member of this organization');
+    }
+
+    if (newOwnerId === requestingUserId) {
+      throw new BadRequestException('Cannot transfer ownership to yourself');
+    }
+
+    const org = orgData[0];
+    const requesterInfo = requesterData[0];
+    if (!org || !requesterInfo) {
+      throw new NotFoundException('Organization or user not found');
+    }
+
+    const newOwnerData = await this.db
+      .select({ name: user.name })
+      .from(user)
+      .where(eq(user.id, newOwnerId))
+      .limit(1);
+
+    const newOwnerInfo = newOwnerData[0];
+    if (!newOwnerInfo) {
+      throw new NotFoundException('New owner not found');
+    }
+
+    await this.db
+      .delete(ownershipTransferOtp)
+      .where(
+        and(
+          eq(ownershipTransferOtp.organizationId, organizationId),
+          eq(ownershipTransferOtp.currentOwnerId, requestingUserId)
+        )
+      );
+
+    const otp = this.generateOtp();
+    const otpHash = await Bun.password.hash(otp, { algorithm: 'bcrypt', cost: 10 });
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+
+    await this.db.insert(ownershipTransferOtp).values({
+      id: crypto.randomUUID(),
+      organizationId,
+      currentOwnerId: requestingUserId,
+      newOwnerId,
+      otpHash,
+      expiresAt,
+    });
+
+    const emailTemplate = getOwnershipTransferOtpTemplate(
+      requesterInfo.name || requesterInfo.email,
+      org.name,
+      newOwnerInfo.name,
+      otp,
+      requesterInfo.image || undefined
+    );
+
+    await sendEmail(requesterInfo.email, 'Ownership Transfer Verification - Naab', emailTemplate);
+
+    return {
+      success: true,
+      message: 'Verification code sent to your email',
+    };
+  }
+
+  async confirmTransfer(
+    organizationId: string,
+    requestingUserId: string,
+    otp: string
+  ): Promise<ConfirmTransferResponse> {
+    const pendingTransfer = await this.db
+      .select()
+      .from(ownershipTransferOtp)
+      .where(
+        and(
+          eq(ownershipTransferOtp.organizationId, organizationId),
+          eq(ownershipTransferOtp.currentOwnerId, requestingUserId)
+        )
+      )
+      .limit(1);
+
+    const transfer = pendingTransfer[0];
+    if (!transfer) {
+      throw new BadRequestException('No pending transfer found', 'OTP_INVALID');
+    }
+
+    if (transfer.expiresAt < new Date()) {
+      await this.db.delete(ownershipTransferOtp).where(eq(ownershipTransferOtp.id, transfer.id));
+      throw new BadRequestException('Verification code has expired', 'OTP_EXPIRED');
+    }
+
+    const isValid = await Bun.password.verify(otp, transfer.otpHash);
+    if (!isValid) {
+      throw new BadRequestException('Invalid verification code', 'OTP_INVALID');
+    }
+
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(member)
+        .set({ role: 'admin' })
+        .where(and(eq(member.userId, requestingUserId), eq(member.organizationId, organizationId)));
+
+      await tx
+        .update(member)
+        .set({ role: 'owner' })
+        .where(
+          and(eq(member.userId, transfer.newOwnerId), eq(member.organizationId, organizationId))
+        );
+
+      await tx.delete(ownershipTransferOtp).where(eq(ownershipTransferOtp.id, transfer.id));
+    });
+
+    return {
+      success: true,
+      message: 'Ownership transferred successfully',
+    };
+  }
+
+  private generateOtp(): string {
+    const chars = '0123456789';
+    let otp = '';
+    for (let i = 0; i < 6; i++) {
+      otp += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return otp;
   }
 }

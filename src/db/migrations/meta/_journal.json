@@ -267,6 +267,27 @@
       "when": 1738771200000,
       "tag": "0037_add_table_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1738857600000,
+      "tag": "0038_move_low_stock_threshold_to_stock_item",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1769900000000,
+      "tag": "0039_add_patient_active_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1770196275071,
+      "tag": "0040_unusual_slyde",
+      "breakpoints": true
     }
   ]
 }

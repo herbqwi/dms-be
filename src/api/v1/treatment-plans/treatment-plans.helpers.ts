@@ -6,6 +6,7 @@ import {
   dentist,
   invoice,
   patient,
+  paymentDistribution,
   treatmentPlan,
   treatmentProcedure,
   user,
@@ -97,22 +98,61 @@ export const fetchTreatmentPlanWithRelations = async (
   }
 
   const procedureIds = procedures.map((p) => p.id);
+  const procedureDentistIds = [
+    ...new Set(procedures.map((p) => p.dentistId).filter((id): id is string => id !== null)),
+  ];
   const appointmentsMap = new Map<
     string,
     { id: string; startTime: Date; endTime: Date; status: AppointmentStatus }
   >();
+  const procedurePaidAmountsMap = new Map<string, number>();
+  const dentistNamesMap = new Map<string, string>();
 
   if (procedureIds.length > 0) {
-    const linkedAppointments = await db
-      .select({
-        id: appointment.id,
-        procedureId: appointment.procedureId,
-        startTime: appointment.startTime,
-        endTime: appointment.endTime,
-        status: appointment.status,
-      })
-      .from(appointment)
-      .where(inArray(appointment.procedureId, procedureIds));
+    const queries: Promise<unknown>[] = [
+      db
+        .select({
+          id: appointment.id,
+          procedureId: appointment.procedureId,
+          startTime: appointment.startTime,
+          endTime: appointment.endTime,
+          status: appointment.status,
+        })
+        .from(appointment)
+        .where(inArray(appointment.procedureId, procedureIds)),
+      db
+        .select({
+          procedureId: paymentDistribution.procedureId,
+          totalPaid: sum(paymentDistribution.amount),
+        })
+        .from(paymentDistribution)
+        .where(inArray(paymentDistribution.procedureId, procedureIds))
+        .groupBy(paymentDistribution.procedureId),
+    ];
+
+    if (procedureDentistIds.length > 0) {
+      queries.push(
+        db
+          .select({
+            dentistId: dentist.id,
+            name: user.name,
+          })
+          .from(dentist)
+          .innerJoin(user, eq(dentist.userId, user.id))
+          .where(inArray(dentist.id, procedureDentistIds))
+      );
+    }
+
+    const results = await Promise.all(queries);
+    const linkedAppointments = results[0] as {
+      id: string;
+      procedureId: string | null;
+      startTime: Date;
+      endTime: Date;
+      status: AppointmentStatus;
+    }[];
+    const paidAmounts = results[1] as { procedureId: string | null; totalPaid: string | null }[];
+    const dentistNames = (results[2] ?? []) as { dentistId: string; name: string }[];
 
     for (const appt of linkedAppointments) {
       if (appt.procedureId) {
@@ -124,10 +164,22 @@ export const fetchTreatmentPlanWithRelations = async (
         });
       }
     }
+
+    for (const dist of paidAmounts) {
+      if (dist.procedureId) {
+        procedurePaidAmountsMap.set(dist.procedureId, Number(dist.totalPaid) || 0);
+      }
+    }
+
+    for (const d of dentistNames) {
+      dentistNamesMap.set(d.dentistId, d.name);
+    }
   }
 
   const proceduresWithAppointments = procedures.map((proc) => ({
     ...proc,
+    dentistName: proc.dentistId ? (dentistNamesMap.get(proc.dentistId) ?? null) : null,
+    paidAmount: procedurePaidAmountsMap.get(proc.id) ?? 0,
     appointment: appointmentsMap.get(proc.id) ?? null,
   }));
 

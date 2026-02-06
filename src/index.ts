@@ -26,7 +26,14 @@ const app = new OpenAPIHono<{ Variables: AppVariables }>({
   defaultHook: validationHook,
 });
 
-app.use('*', secureHeaders());
+app.use(
+  '*',
+  secureHeaders({
+    crossOriginResourcePolicy: false,
+    crossOriginOpenerPolicy: false,
+    crossOriginEmbedderPolicy: false,
+  })
+);
 app.use('*', requestId());
 app.use('*', timing());
 app.use('*', requestLogger());

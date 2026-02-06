@@ -1,4 +1,19 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, lt, max, type SQL, sql, sum } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNotNull,
+  lt,
+  max,
+  or,
+  type SQL,
+  sql,
+  sum,
+} from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
@@ -10,6 +25,7 @@ import {
   paymentDistribution,
   treatmentPlan,
   treatmentProcedure,
+  user,
 } from '../../../db/schema';
 import { BadRequestException } from '../../../lib/exceptions';
 import {
@@ -104,6 +120,18 @@ export class InvoicesService {
       conditions.push(eq(invoice.status, query.status));
     }
 
+    if (query.search) {
+      const searchTerm = `%${query.search}%`;
+      conditions.push(
+        or(
+          ilike(invoice.invoiceNumber, searchTerm),
+          ilike(invoice.title, searchTerm),
+          ilike(patient.firstName, searchTerm),
+          ilike(patient.lastName, searchTerm)
+        )!
+      );
+    }
+
     const whereClause = and(...conditions);
 
     const sortDir = query.sortOrder === 'asc' ? asc : desc;
@@ -179,8 +207,11 @@ export class InvoicesService {
           startTime: appointment.startTime,
           endTime: appointment.endTime,
           treatmentPlanId: appointment.treatmentPlanId,
+          dentistName: user.name,
         })
         .from(appointment)
+        .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
+        .innerJoin(user, eq(dentist.userId, user.id))
         .where(inArray(appointment.treatmentPlanId, treatmentPlanIds))
         .orderBy(desc(appointment.startTime));
 
@@ -192,6 +223,7 @@ export class InvoicesService {
           title: apt.title,
           startTime: apt.startTime,
           endTime: apt.endTime,
+          dentistName: apt.dentistName,
         });
         appointmentsMap.set(apt.treatmentPlanId, existing);
 
@@ -339,10 +371,7 @@ export class InvoicesService {
     return { ...invoiceResponse, refundedAmount: 0 };
   }
 
-  async deleteInvoice(
-    activeOrganizationId: string | null,
-    invoiceId: string
-  ): Promise<void> {
+  async deleteInvoice(activeOrganizationId: string | null, invoiceId: string): Promise<void> {
     await checkInvoiceAccess(this.db, invoiceId, activeOrganizationId);
 
     const existingInvoice = await this.db.query.invoice.findFirst({
@@ -469,10 +498,7 @@ export class InvoicesService {
       })
       .from(treatmentProcedure)
       .where(eq(treatmentProcedure.treatmentPlanId, treatmentPlanId))
-      .orderBy(
-        asc(treatmentProcedure.scheduledAt),
-        asc(treatmentProcedure.stepOrder)
-      );
+      .orderBy(asc(treatmentProcedure.scheduledAt), asc(treatmentProcedure.stepOrder));
 
     if (procedures.length === 0) {
       return;
@@ -483,9 +509,7 @@ export class InvoicesService {
       .from(payment)
       .where(eq(payment.invoiceId, invoiceId));
 
-    const paymentIds = existingPaymentIds
-      .map((p) => p.id)
-      .filter((id) => id !== paymentId);
+    const paymentIds = existingPaymentIds.map((p) => p.id).filter((id) => id !== paymentId);
 
     const procedurePaidAmounts: Map<string, number> = new Map();
 

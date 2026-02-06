@@ -22,6 +22,7 @@ export const stockItem = pgTable(
     description: text('description'),
     tags: text('tags').array(),
     assetValue: integer('asset_value').notNull().default(0),
+    lowStockThreshold: integer('low_stock_threshold').notNull().default(5),
     ...timestamps,
   },
   (table) => [
@@ -43,7 +44,6 @@ export const branchStock = pgTable(
       .notNull()
       .references(() => branch.id, { onDelete: 'cascade' }),
     quantity: integer('quantity').notNull().default(0),
-    lowStockThreshold: integer('low_stock_threshold').notNull().default(5),
     ...timestamps,
   },
   (table) => [

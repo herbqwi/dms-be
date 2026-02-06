@@ -1,12 +1,18 @@
+import { eq } from 'drizzle-orm';
+
 import type { Database } from '../../../db';
+import { account } from '../../../db/schema';
 import { BadRequestException, UnauthorizedException } from '../../../lib/exceptions';
 import { triggerPermissionChangedNotificationByUserId } from '../../../lib/notification-triggers';
 import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { requireAuth } from '../../../middlewares/auth';
 import {
+  confirmTransferRoute,
   deleteMemberRoute,
+  getEligibleOwnersRoute,
   getOrganizationsRoute,
   getOrganizationStaffRoute,
+  requestTransferOtpRoute,
 } from './organizations.openapi';
 import { OrganizationsService } from './organizations.service';
 
@@ -33,8 +39,8 @@ export const organizationsRoutes = (db: Database) => {
       throw new BadRequestException('No active organization');
     }
 
-    const { search } = c.req.valid('query');
-    const staff = await organizationsService.getOrganizationStaff(organizationId, search);
+    const staffQuery = c.req.valid('query');
+    const staff = await organizationsService.getOrganizationStaff(organizationId, staffQuery);
 
     return c.json(staff, 200);
   });
@@ -46,7 +52,70 @@ export const organizationsRoutes = (db: Database) => {
     }
     const { organizationId, memberId } = c.req.valid('param');
     const result = await organizationsService.deleteMember(organizationId, memberId, userId);
-    triggerPermissionChangedNotificationByUserId(db, result.removedUserId, organizationId);
+    await triggerPermissionChangedNotificationByUserId(db, result.removedUserId, organizationId);
+    return c.json(result, 200);
+  });
+
+  app.openapi(getEligibleOwnersRoute, async (c) => {
+    const userId = c.get('user')?.id;
+    const organizationId = c.get('activeOrganizationId');
+    if (!userId) {
+      throw new UnauthorizedException('User not authenticated');
+    }
+    if (!organizationId) {
+      throw new BadRequestException('No active organization');
+    }
+    const result = await organizationsService.getEligibleOwners(organizationId, userId);
+    return c.json(result, 200);
+  });
+
+  app.openapi(requestTransferOtpRoute, async (c) => {
+    const userId = c.get('user')?.id;
+    const organizationId = c.get('activeOrganizationId');
+    if (!userId) {
+      throw new UnauthorizedException('User not authenticated');
+    }
+    if (!organizationId) {
+      throw new BadRequestException('No active organization');
+    }
+    const { newOwnerId, password } = c.req.valid('json');
+
+    const userAccount = await db
+      .select({ password: account.password })
+      .from(account)
+      .where(eq(account.userId, userId))
+      .limit(1);
+
+    const accountData = userAccount[0];
+    if (!accountData?.password) {
+      throw new UnauthorizedException('Password verification not available');
+    }
+
+    const isPasswordValid = await Bun.password.verify(password, accountData.password);
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Invalid password');
+    }
+
+    const result = await organizationsService.requestTransferOtp(
+      organizationId,
+      userId,
+      newOwnerId
+    );
+    return c.json(result, 200);
+  });
+
+  app.openapi(confirmTransferRoute, async (c) => {
+    const userId = c.get('user')?.id;
+    const organizationId = c.get('activeOrganizationId');
+    if (!userId) {
+      throw new UnauthorizedException('User not authenticated');
+    }
+    if (!organizationId) {
+      throw new BadRequestException('No active organization');
+    }
+    const { otp } = c.req.valid('json');
+    const result = await organizationsService.confirmTransfer(organizationId, userId, otp);
+    await triggerPermissionChangedNotificationByUserId(db, userId, organizationId);
     return c.json(result, 200);
   });
 

@@ -91,6 +91,7 @@ export const procedureResponseSchema = z.object({
   id: z.uuid(),
   treatmentPlanId: z.uuid(),
   dentistId: z.uuid().nullish(),
+  dentistName: z.string().nullish(),
   name: z.string(),
   description: z.string().nullish(),
   toothNumber: z.string().nullish(),
@@ -98,6 +99,7 @@ export const procedureResponseSchema = z.object({
   status: procedureStatusSchema,
   stepOrder: z.number().int(),
   cost: z.number().int(),
+  paidAmount: z.number().int(),
   notes: z.string().nullish(),
   scheduledAt: z.union([z.string(), z.date()]).nullish(),
   appointment: procedureAppointmentSchema.nullish(),
@@ -150,7 +152,14 @@ export const treatmentPlanListResponseSchema = createPaginatedResponseSchema(
 
 export const treatmentPlanIncludeSchema = z.enum(['procedures']);
 
-export const treatmentPlanSortByValues = ['createdAt', 'title', 'status', 'estimatedCost', 'balance'] as const;
+export const treatmentPlanSortByValues = [
+  'createdAt',
+  'title',
+  'status',
+  'estimatedCost',
+  'balance',
+  'dentistName',
+] as const;
 export type TreatmentPlanSortBy = (typeof treatmentPlanSortByValues)[number];
 
 export const treatmentPlanQuerySchema = z.object({
@@ -163,13 +172,15 @@ export const treatmentPlanQuerySchema = z.object({
 });
 
 export const assignProcedureStockSchema = z.object({
-  items: z.array(
-    z.object({
-      stockItemId: z.string().uuid(),
-      branchId: z.string().uuid(),
-      quantity: z.number().int().min(1),
-    })
-  ).min(1),
+  items: z
+    .array(
+      z.object({
+        stockItemId: z.string().uuid(),
+        branchId: z.string().uuid(),
+        quantity: z.number().int().min(1),
+      })
+    )
+    .min(1),
 });
 
 export const procedureStockItemResponseSchema = z.object({

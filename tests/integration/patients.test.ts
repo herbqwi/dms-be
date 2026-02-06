@@ -4,7 +4,12 @@ import type { Sql } from 'postgres';
 
 import * as schema from '../../src/db/schema';
 import { createTestDb, type TestDatabase } from '../helpers/test-db';
-import { createFullTestContext, createTestPatient } from '../helpers/test-factories';
+import {
+  createFullTestContext,
+  createTestDentist,
+  createTestPatient,
+  createTestTreatmentPlan,
+} from '../helpers/test-factories';
 import type { ErrorResponse, PaginatedResponse, PatientResponse } from '../helpers/test-types';
 import { createTestApp, testRoute } from '../helpers/test-utils';
 
@@ -239,6 +244,70 @@ describe('Patients API', () => {
       expect(response.status).toBe(200);
       const data = (response.body as { data: { firstName: string }[] }).data;
       expect(data.some((p) => p.firstName === 'Alice')).toBe(true);
+    });
+
+    test('should filter patients by dashboard status', async () => {
+      const app = createTestApp(db, { userId, organizationId });
+      const dentist = await createTestDentist(db, organizationId, userId);
+
+      const activePatient = await createTestPatient(db, organizationId, {
+        firstName: 'StatusActive',
+        lastName: 'Patient',
+      });
+      await createTestTreatmentPlan(db, organizationId, activePatient.id, dentist.id, {
+        status: 'in_progress',
+      });
+
+      const followUpPatient = await createTestPatient(db, organizationId, {
+        firstName: 'StatusFollowUp',
+        lastName: 'Patient',
+      });
+      await createTestTreatmentPlan(db, organizationId, followUpPatient.id, dentist.id, {
+        status: 'pending',
+      });
+
+      const completedPatient = await createTestPatient(db, organizationId, {
+        firstName: 'StatusCompleted',
+        lastName: 'Patient',
+      });
+      await createTestTreatmentPlan(db, organizationId, completedPatient.id, dentist.id, {
+        status: 'completed',
+      });
+
+      const inactivePatient = await createTestPatient(db, organizationId, {
+        firstName: 'StatusInactive',
+        lastName: 'Patient',
+        isActive: false,
+      });
+
+      const activeResponse = await testRoute(app, 'GET', '/patients', {
+        query: { status: 'active' },
+      });
+
+      expect(activeResponse.status).toBe(200);
+      const activeData = (activeResponse.body as { data: { firstName: string }[] }).data;
+      expect(activeData.some((p) => p.firstName === 'StatusActive')).toBe(true);
+      expect(activeData.some((p) => p.firstName === 'StatusFollowUp')).toBe(false);
+      expect(activeData.some((p) => p.firstName === 'StatusCompleted')).toBe(false);
+      expect(activeData.some((p) => p.firstName === 'StatusInactive')).toBe(false);
+
+      const followUpResponse = await testRoute(app, 'GET', '/patients', {
+        query: { status: 'followUp' },
+      });
+      const followUpData = (followUpResponse.body as { data: { firstName: string }[] }).data;
+      expect(followUpData.some((p) => p.firstName === 'StatusFollowUp')).toBe(true);
+
+      const completedResponse = await testRoute(app, 'GET', '/patients', {
+        query: { status: 'completed' },
+      });
+      const completedData = (completedResponse.body as { data: { firstName: string }[] }).data;
+      expect(completedData.some((p) => p.firstName === 'StatusCompleted')).toBe(true);
+
+      const inactiveResponse = await testRoute(app, 'GET', '/patients', {
+        query: { status: 'inactive' },
+      });
+      const inactiveData = (inactiveResponse.body as { data: { firstName: string }[] }).data;
+      expect(inactiveData.some((p) => p.firstName === 'StatusInactive')).toBe(true);
     });
 
     test('should return 401 without authentication', async () => {

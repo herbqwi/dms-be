@@ -1,4 +1,4 @@
-import { endOfMonth, format, startOfMonth } from 'date-fns';
+import { format } from 'date-fns';
 import { and, asc, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
@@ -26,10 +26,19 @@ export class TreasuryService {
     organizationId: string,
     query?: TreasuryQuery
   ): Promise<TreasuryBalanceResponse> {
-    const now = new Date();
-    const periodStart = query?.startDate ? new Date(query.startDate) : startOfMonth(now);
-    const periodEnd = query?.endDate ? new Date(query.endDate) : endOfMonth(now);
-    const periodEndPlusOne = addDays(periodEnd, 1);
+    const periodStart = query?.startDate ? new Date(query.startDate) : null;
+    const periodEnd = query?.endDate ? new Date(query.endDate) : null;
+
+    const revenueConditions = [eq(payment.organizationId, organizationId)];
+    const expenseConditions = [eq(expense.organizationId, organizationId)];
+
+    if (periodStart && periodEnd) {
+      const periodEndPlusOne = addDays(periodEnd, 1);
+      revenueConditions.push(gte(payment.receivedAt, periodStart));
+      revenueConditions.push(lt(payment.receivedAt, periodEndPlusOne));
+      expenseConditions.push(gte(expense.createdAt, periodStart));
+      expenseConditions.push(lt(expense.createdAt, periodEndPlusOne));
+    }
 
     const [revenueResult, expensesResult] = await Promise.all([
       this.db
@@ -48,13 +57,7 @@ export class TreasuryService {
         })
         .from(paymentDistribution)
         .innerJoin(payment, eq(paymentDistribution.paymentId, payment.id))
-        .where(
-          and(
-            eq(payment.organizationId, organizationId),
-            gte(payment.receivedAt, periodStart),
-            lt(payment.receivedAt, periodEndPlusOne)
-          )
-        ),
+        .where(and(...revenueConditions)),
       this.db
         .select({
           totalExpenses: sql<number>`COALESCE(SUM(${expense.totalAmount}), 0)::integer`.as(
@@ -62,13 +65,7 @@ export class TreasuryService {
           ),
         })
         .from(expense)
-        .where(
-          and(
-            eq(expense.organizationId, organizationId),
-            gte(expense.createdAt, periodStart),
-            lt(expense.createdAt, periodEndPlusOne)
-          )
-        ),
+        .where(and(...expenseConditions)),
     ]);
 
     const totalRevenue = Number(revenueResult[0]?.totalRevenue ?? 0);
@@ -83,10 +80,13 @@ export class TreasuryService {
       dentistPayouts,
       totalExpenses,
       netClinicRevenue,
-      period: {
-        start: format(periodStart, 'yyyy-MM-dd'),
-        end: format(periodEnd, 'yyyy-MM-dd'),
-      },
+      period:
+        periodStart && periodEnd
+          ? {
+              start: format(periodStart, 'yyyy-MM-dd'),
+              end: format(periodEnd, 'yyyy-MM-dd'),
+            }
+          : null,
     };
   }
 
@@ -94,9 +94,8 @@ export class TreasuryService {
     organizationId: string,
     query?: TreasuryQuery
   ): Promise<TreasurySummaryResponse> {
-    const now = new Date();
-    const periodStart = query?.startDate ? new Date(query.startDate) : startOfMonth(now);
-    const periodEnd = query?.endDate ? new Date(query.endDate) : endOfMonth(now);
+    const periodStart = query?.startDate ? new Date(query.startDate) : null;
+    const periodEnd = query?.endDate ? new Date(query.endDate) : null;
 
     const [totals, dentistEarnings, transactions] = await Promise.all([
       this.getTotals(organizationId, periodStart, periodEnd),
@@ -130,8 +129,8 @@ export class TreasuryService {
 
   private async getTotals(
     organizationId: string,
-    periodStart: Date,
-    periodEnd: Date
+    periodStart: Date | null,
+    periodEnd: Date | null
   ): Promise<{
     totalRevenue: number;
     clinicRevenue: number;
@@ -139,7 +138,16 @@ export class TreasuryService {
     totalExpenses: number;
     netClinicRevenue: number;
   }> {
-    const periodEndPlusOne = addDays(periodEnd, 1);
+    const revenueConditions = [eq(payment.organizationId, organizationId)];
+    const expenseConditions = [eq(expense.organizationId, organizationId)];
+
+    if (periodStart && periodEnd) {
+      const periodEndPlusOne = addDays(periodEnd, 1);
+      revenueConditions.push(gte(payment.receivedAt, periodStart));
+      revenueConditions.push(lt(payment.receivedAt, periodEndPlusOne));
+      expenseConditions.push(gte(expense.createdAt, periodStart));
+      expenseConditions.push(lt(expense.createdAt, periodEndPlusOne));
+    }
 
     const [revenueResult, expensesResult] = await Promise.all([
       this.db
@@ -158,13 +166,7 @@ export class TreasuryService {
         })
         .from(paymentDistribution)
         .innerJoin(payment, eq(paymentDistribution.paymentId, payment.id))
-        .where(
-          and(
-            eq(payment.organizationId, organizationId),
-            gte(payment.receivedAt, periodStart),
-            lt(payment.receivedAt, periodEndPlusOne)
-          )
-        ),
+        .where(and(...revenueConditions)),
       this.db
         .select({
           totalExpenses: sql<number>`COALESCE(SUM(${expense.totalAmount}), 0)::integer`.as(
@@ -172,13 +174,7 @@ export class TreasuryService {
           ),
         })
         .from(expense)
-        .where(
-          and(
-            eq(expense.organizationId, organizationId),
-            gte(expense.createdAt, periodStart),
-            lt(expense.createdAt, periodEndPlusOne)
-          )
-        ),
+        .where(and(...expenseConditions)),
     ]);
 
     const totalRevenue = Number(revenueResult[0]?.totalRevenue ?? 0);
@@ -198,8 +194,8 @@ export class TreasuryService {
 
   private async getDentistEarnings(
     organizationId: string,
-    periodStart: Date,
-    periodEnd: Date,
+    periodStart: Date | null,
+    periodEnd: Date | null,
     sortBy?: string,
     sortOrder?: string
   ): Promise<DentistEarning[]> {
@@ -215,6 +211,13 @@ export class TreasuryService {
 
     const orderByField =
       sortFieldMap[sortField as keyof typeof sortFieldMap] ?? sql`total_earnings`;
+
+    const conditions = [eq(payment.organizationId, organizationId), isNull(dentist.deletedAt)];
+
+    if (periodStart && periodEnd) {
+      conditions.push(gte(payment.receivedAt, periodStart));
+      conditions.push(lt(payment.receivedAt, addDays(periodEnd, 1)));
+    }
 
     const results = await this.db
       .select({
@@ -233,14 +236,7 @@ export class TreasuryService {
       .innerJoin(payment, eq(paymentDistribution.paymentId, payment.id))
       .innerJoin(dentist, eq(paymentDistribution.dentistId, dentist.id))
       .innerJoin(user, eq(dentist.userId, user.id))
-      .where(
-        and(
-          eq(payment.organizationId, organizationId),
-          gte(payment.receivedAt, periodStart),
-          lt(payment.receivedAt, addDays(periodEnd, 1)),
-          isNull(dentist.deletedAt)
-        )
-      )
+      .where(and(...conditions))
       .groupBy(dentist.id, user.name, dentist.commissionRate)
       .orderBy(sortDir(orderByField));
 
@@ -256,8 +252,8 @@ export class TreasuryService {
   private async getRecentTransactions(
     organizationId: string,
     limit: number = 10,
-    periodStart?: Date,
-    periodEnd?: Date,
+    periodStart?: Date | null,
+    periodEnd?: Date | null,
     sortBy?: string,
     sortOrder?: string
   ): Promise<RecentTransaction[]> {
