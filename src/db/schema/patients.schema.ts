@@ -1,4 +1,4 @@
-import { date, index, pgEnum, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
+import { boolean, date, index, pgEnum, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
 
 import { dentist } from './dentists.schema';
 import { timestamps } from './helpers';
@@ -25,6 +25,7 @@ export const patient = pgTable(
     photoUrl: text('photo_url'),
     notes: text('notes'),
     primaryDentistId: uuid('primary_dentist_id').references(() => dentist.id, { onDelete: 'set null' }),
+    isActive: boolean('is_active').notNull().default(true),
     organizationId: text('organization_id')
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),

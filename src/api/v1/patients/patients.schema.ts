@@ -36,7 +36,9 @@ export const createPatientSchema = z.object({
   primaryDentistId: z.uuid().optional().nullable(),
 });
 
-export const updatePatientSchema = createPatientSchema.partial();
+export const updatePatientSchema = createPatientSchema.partial().extend({
+  isActive: z.boolean().optional(),
+});
 
 export const patientResponseSchema = z.object({
   id: z.uuid(),
@@ -57,6 +59,7 @@ export const patientResponseSchema = z.object({
   notes: z.string().nullish(),
   primaryDentistId: z.uuid().nullish(),
   organizationId: z.string(),
+  isActive: z.boolean(),
   totalPaid: z.number().int().default(0),
   totalUnpaid: z.number().int().default(0),
   lastTreatmentTitle: z.string().nullish(),

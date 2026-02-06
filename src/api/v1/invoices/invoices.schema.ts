@@ -87,6 +87,7 @@ export const invoiceResponseSchema = z.object({
       id: z.uuid(),
       firstName: z.string(),
       lastName: z.string(),
+      address: z.string().nullish(),
     })
     .optional(),
   treatmentPlan: z
@@ -120,7 +121,7 @@ export const invoiceIncludeSchema = z
   .pipe(z.string().regex(/^(payments|appointments)(,(payments|appointments))*$/))
   .optional();
 
-export const invoiceSortByValues = ['createdAt', 'invoiceNumber', 'totalAmount', 'balance', 'status'] as const;
+export const invoiceSortByValues = ['createdAt', 'invoiceNumber', 'totalAmount', 'balance', 'status', 'patientName', 'address'] as const;
 export type InvoiceSortBy = (typeof invoiceSortByValues)[number];
 
 export const invoiceQuerySchema = z.object({

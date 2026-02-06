@@ -295,6 +295,10 @@ export class PatientsService {
       nullableFields
     );
 
+    if (input.isActive !== undefined) {
+      updateData.isActive = input.isActive;
+    }
+
     try {
       const [updatedPatient] = await this.db
         .update(patient)

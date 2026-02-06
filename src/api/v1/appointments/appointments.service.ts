@@ -253,6 +253,10 @@ export class AppointmentsService {
       conditions.push(inArray(appointment.status, ['scheduled', 'confirmed', 'in_progress']));
     }
 
+    if (!query.patientId) {
+      conditions.push(eq(patient.isActive, true));
+    }
+
     const whereClause = and(...conditions);
 
     const [results, totalResult] = await Promise.all([
@@ -284,7 +288,11 @@ export class AppointmentsService {
         .orderBy(desc(appointment.startTime))
         .limit(limit)
         .offset(offset),
-      this.db.select({ count: count() }).from(appointment).where(whereClause),
+      this.db
+        .select({ count: count() })
+        .from(appointment)
+        .innerJoin(patient, eq(appointment.patientId, patient.id))
+        .where(whereClause),
     ]);
 
     const total = totalResult[0]?.count ?? 0;

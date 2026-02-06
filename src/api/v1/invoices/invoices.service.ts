@@ -115,6 +115,8 @@ export class InvoicesService {
       totalAmount: invoice.totalAmount,
       balance: sql`(${invoice.totalAmount} - ${invoice.paidAmount})`,
       status: invoice.status,
+      patientName: patient.firstName,
+      address: patient.address,
     } as const;
 
     const orderByField = sortFieldMap[sortBy];
@@ -127,6 +129,7 @@ export class InvoicesService {
             id: patient.id,
             firstName: patient.firstName,
             lastName: patient.lastName,
+            address: patient.address,
           },
           treatmentPlan: {
             id: treatmentPlan.id,

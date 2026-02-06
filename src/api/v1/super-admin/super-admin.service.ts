@@ -504,7 +504,7 @@ export class SuperAdminService {
 
     const data: PaymentItem[] = paymentsResult.map((p) => ({
       id: p.id,
-      paymentNumber: p.paymentNumber,
+      paymentNumber: String(p.paymentNumber),
       amount: p.amount,
       paymentMethod: p.paymentMethod,
       reference: p.reference,

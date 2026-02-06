@@ -9,6 +9,7 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   'payment_received',
   'first_patient',
   'appointment_assigned',
+  'permission_changed',
 ]);
 
 export const notification = pgTable(

@@ -52,6 +52,7 @@ export const fetchInvoiceWithRelations = async (
           id: patient.id,
           firstName: patient.firstName,
           lastName: patient.lastName,
+          address: patient.address,
         },
         treatmentPlan: {
           id: treatmentPlan.id,
