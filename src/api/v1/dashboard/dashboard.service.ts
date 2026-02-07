@@ -222,8 +222,6 @@ export class DashboardService {
       return { data: [], total: 0, totalExpense: 0 };
     }
 
-    // PostgreSQL DATE_TRUNC('week', ...) uses Monday as week start (ISO 8601),
-    // but our periods use Sunday as week start (weekStartsOn: 0). Adjust with +1/-1 day shift.
     const paymentTrunc =
       period === 'weekly'
         ? sql`DATE_TRUNC('week', ${payment.receivedAt} + INTERVAL '1 day') - INTERVAL '1 day'`
