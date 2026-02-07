@@ -2,7 +2,7 @@ export function randomInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
-export function randomElement<T>(array: T[]): T {
+export function randomElement<T>(array: readonly T[]): T {
   return array[Math.floor(Math.random() * array.length)]!;
 }
 
@@ -77,24 +77,28 @@ export function randomPaymentMethod(): string {
 
 export function randomToothNumber(): number {
   const teeth = [
-    11, 12, 13, 14, 15, 16, 17, 18,
-    21, 22, 23, 24, 25, 26, 27, 28,
-    31, 32, 33, 34, 35, 36, 37, 38,
+    11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 23, 24, 25, 26, 27, 28, 31, 32, 33, 34, 35, 36, 37, 38,
     41, 42, 43, 44, 45, 46, 47, 48,
   ];
   return randomElement(teeth);
 }
 
-export function generateTeethData(toothNumbers: number[]): Record<string, {
-  toothNumber: number;
-  status: 'healthy' | 'warning' | 'danger';
-  comment?: string | null;
-}> {
-  const result: Record<string, {
+export function generateTeethData(toothNumbers: number[]): Record<
+  string,
+  {
     toothNumber: number;
     status: 'healthy' | 'warning' | 'danger';
     comment?: string | null;
-  }> = {};
+  }
+> {
+  const result: Record<
+    string,
+    {
+      toothNumber: number;
+      status: 'healthy' | 'warning' | 'danger';
+      comment?: string | null;
+    }
+  > = {};
 
   for (const tooth of toothNumbers) {
     result[String(tooth)] = {

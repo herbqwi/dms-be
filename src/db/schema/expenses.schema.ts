@@ -1,4 +1,5 @@
-import { index, integer, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { check, index, integer, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 
 import { branch } from './branches.schema';
 import { timestamps } from './helpers';
@@ -21,10 +22,10 @@ export const expense = pgTable(
     ...timestamps,
   },
   (table) => [
-    index('expense_organization_idx').on(table.organizationId),
-    index('expense_branch_idx').on(table.branchId),
-    index('expense_category_idx').on(table.category),
-    index('expense_created_at_idx').on(table.createdAt),
+    index('expense_org_created_at_idx').on(table.organizationId, table.createdAt),
+    index('expense_org_category_idx').on(table.organizationId, table.category),
+    index('expense_org_branch_idx').on(table.organizationId, table.branchId),
+    check('expense_total_amount_check', sql`${table.totalAmount} >= 0`),
   ]
 );
 
@@ -46,6 +47,9 @@ export const expenseItem = pgTable(
   (table) => [
     index('expense_item_expense_idx').on(table.expenseId),
     index('expense_item_stock_idx').on(table.stockItemId),
+    check('expense_item_quantity_check', sql`${table.quantity} > 0`),
+    check('expense_item_unit_price_check', sql`${table.unitPrice} >= 0`),
+    check('expense_item_total_price_check', sql`${table.totalPrice} >= 0`),
   ]
 );
 

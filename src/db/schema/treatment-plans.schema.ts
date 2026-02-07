@@ -1,4 +1,15 @@
-import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 import { branch } from './branches.schema';
 import { dentist } from './dentists.schema';
@@ -48,11 +59,16 @@ export const treatmentPlan = pgTable(
     ...timestamps,
   },
   (table) => [
-    index('treatment_plan_organization_idx').on(table.organizationId),
-    index('treatment_plan_patient_idx').on(table.patientId),
-    index('treatment_plan_dentist_idx').on(table.dentistId),
+    index('treatment_plan_org_patient_idx').on(table.organizationId, table.patientId),
+    index('treatment_plan_org_status_created_idx').on(
+      table.organizationId,
+      table.status,
+      table.createdAt
+    ),
+    index('treatment_plan_org_dentist_idx').on(table.organizationId, table.dentistId),
+    index('treatment_plan_patient_created_idx').on(table.patientId, table.createdAt),
     index('treatment_plan_branch_idx').on(table.branchId),
-    index('treatment_plan_status_idx').on(table.status),
+    check('treatment_plan_estimated_cost_check', sql`${table.estimatedCost} >= 0`),
   ]
 );
 
@@ -79,6 +95,7 @@ export const treatmentProcedure = pgTable(
     index('treatment_procedure_plan_idx').on(table.treatmentPlanId),
     index('treatment_procedure_dentist_idx').on(table.dentistId),
     index('treatment_procedure_status_idx').on(table.status),
+    check('treatment_procedure_cost_check', sql`${table.cost} >= 0`),
   ]
 );
 

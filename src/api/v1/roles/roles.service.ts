@@ -1,4 +1,4 @@
-import { and, count, eq, ilike, inArray, isNull, notInArray, or } from 'drizzle-orm';
+import { and, count, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { member, memberPermission, permission, role, rolePermission } from '../../../db/schema';
@@ -236,22 +236,21 @@ export class RolesService {
   }
 
   async getGroupedPermissions(): Promise<GroupedPermissionsResponse> {
-    const allPermissions = await this.db.query.permission.findMany({
-      orderBy: (p, { asc }) => [asc(p.resource), asc(p.action)],
-    });
-
-    const groupsMap = new Map<string, PermissionResponse[]>();
-
-    for (const perm of allPermissions) {
-      const existing = groupsMap.get(perm.resource) || [];
-      existing.push(perm);
-      groupsMap.set(perm.resource, existing);
-    }
-
-    const groups = Array.from(groupsMap.entries()).map(([resource, permissions]) => ({
-      resource,
-      permissions,
-    }));
+    const groups = await this.db
+      .select({
+        resource: permission.resource,
+        permissions: sql<PermissionResponse[]>`json_agg(json_build_object(
+            'id', ${permission.id},
+            'name', ${permission.name},
+            'description', ${permission.description},
+            'resource', ${permission.resource},
+            'action', ${permission.action},
+            'createdAt', ${permission.createdAt}
+          ) ORDER BY ${permission.action} ASC)`.as('permissions'),
+      })
+      .from(permission)
+      .groupBy(permission.resource)
+      .orderBy(permission.resource);
 
     return { groups };
   }
@@ -262,52 +261,49 @@ export class RolesService {
   ): Promise<MemberPermissionsResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
 
-    const memberRecord = await this.db.query.member.findFirst({
-      where: and(eq(member.id, memberId), eq(member.organizationId, organizationId)),
-      with: {
-        memberPermissions: {
-          with: { permission: true },
-        },
-      },
-    });
+    const [result] = await this.db.execute<{
+      member_id: string;
+      member_role: string;
+      role_permissions: string[] | null;
+      member_permissions: string[] | null;
+    }>(sql`
+      SELECT
+        m.id AS member_id,
+        m.role AS member_role,
+        (
+          SELECT COALESCE(array_agg(p.name), ARRAY[]::text[])
+          FROM ${role} r
+          JOIN ${rolePermission} rp ON rp.role_id = r.id
+          JOIN ${permission} p ON p.id = rp.permission_id
+          WHERE r.name = m.role
+            AND (r.organization_id = ${organizationId} OR r.organization_id IS NULL)
+        ) AS role_permissions,
+        (
+          SELECT COALESCE(array_agg(p.name), ARRAY[]::text[])
+          FROM ${memberPermission} mp
+          JOIN ${permission} p ON p.id = mp.permission_id
+          WHERE mp.member_id = m.id
+        ) AS member_permissions
+      FROM ${member} m
+      WHERE m.id = ${memberId}
+        AND m.organization_id = ${organizationId}
+      LIMIT 1
+    `);
 
-    if (!memberRecord) {
+    if (!result) {
       throw new NotFoundException('Member not found');
     }
 
-    const hasCustomPermissions = memberRecord.memberPermissions.length > 0;
-
-    let effectivePermissions: string[];
-    let rolePermissions: string[] = [];
-
-    const roleRecord = await this.db.query.role.findFirst({
-      where: or(
-        and(eq(role.name, memberRecord.role), eq(role.organizationId, organizationId)),
-        and(eq(role.name, memberRecord.role), isNull(role.organizationId))
-      ),
-      with: {
-        rolePermissions: {
-          with: { permission: true },
-        },
-      },
-    });
-
-    if (roleRecord) {
-      rolePermissions = roleRecord.rolePermissions.map((rp) => rp.permission.name);
-    }
-
-    if (hasCustomPermissions) {
-      effectivePermissions = memberRecord.memberPermissions.map((mp) => mp.permission.name);
-    } else {
-      effectivePermissions = rolePermissions;
-    }
+    const rolePerms = result.role_permissions ?? [];
+    const memberPerms = result.member_permissions ?? [];
+    const hasCustomPermissions = memberPerms.length > 0;
 
     return {
       memberId,
-      role: memberRecord.role,
+      role: result.member_role,
       hasCustomPermissions,
-      permissions: effectivePermissions,
-      rolePermissions,
+      permissions: hasCustomPermissions ? memberPerms : rolePerms,
+      rolePermissions: rolePerms,
     };
   }
 
@@ -400,25 +396,16 @@ export class RolesService {
     organizationId: string,
     roleName: string
   ): Promise<Array<{ memberId: string; userId: string }>> {
-    const membersWithCustomPermissions = await this.db
-      .select({ memberId: memberPermission.memberId })
-      .from(memberPermission);
-
-    const customPermissionMemberIds = membersWithCustomPermissions.map((m) => m.memberId);
-
-    const whereConditions = [
-      eq(member.organizationId, organizationId),
-      eq(member.role, roleName),
-    ];
-
-    if (customPermissionMemberIds.length > 0) {
-      whereConditions.push(notInArray(member.id, customPermissionMemberIds));
-    }
-
     const affectedMembers = await this.db
       .select({ memberId: member.id, userId: member.userId })
       .from(member)
-      .where(and(...whereConditions));
+      .where(
+        and(
+          eq(member.organizationId, organizationId),
+          eq(member.role, roleName),
+          sql`${member.id} NOT IN (SELECT DISTINCT ${memberPermission.memberId} FROM ${memberPermission})`
+        )
+      );
 
     return affectedMembers;
   }

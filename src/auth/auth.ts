@@ -4,18 +4,18 @@ import { createAuthMiddleware } from 'better-auth/api';
 import { emailOTP, openAPI, twoFactor } from 'better-auth/plugins';
 import { eq } from 'drizzle-orm';
 
+import { env } from '../config/env';
+import { logger } from '../config/logger';
 import { db } from '../db';
 import { user } from '../db/schema/auth.schema';
-import { createOrganizationPlugin } from './auth-organization';
-import { createStripePlugin, stripeClient } from './auth-stripe';
-import { sendEmail } from './email';
+import { sendEmail } from '../services/email';
 import {
   get2FAOtpEmailTemplate,
   getOtpVerificationEmailTemplate,
   getVerificationEmailTemplate,
-} from './email-templates';
-import { env } from './env';
-import { logger } from './logger';
+} from '../services/email-templates';
+import { createOrganizationPlugin } from './auth-organization';
+import { createStripePlugin, stripeClient } from './auth-stripe';
 
 export { stripeClient };
 

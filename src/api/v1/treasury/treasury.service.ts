@@ -29,57 +29,10 @@ export class TreasuryService {
     const periodStart = query?.startDate ? new Date(query.startDate) : null;
     const periodEnd = query?.endDate ? new Date(query.endDate) : null;
 
-    const revenueConditions = [eq(payment.organizationId, organizationId)];
-    const expenseConditions = [eq(expense.organizationId, organizationId)];
-
-    if (periodStart && periodEnd) {
-      const periodEndPlusOne = addDays(periodEnd, 1);
-      revenueConditions.push(gte(payment.receivedAt, periodStart));
-      revenueConditions.push(lt(payment.receivedAt, periodEndPlusOne));
-      expenseConditions.push(gte(expense.createdAt, periodStart));
-      expenseConditions.push(lt(expense.createdAt, periodEndPlusOne));
-    }
-
-    const [revenueResult, expensesResult] = await Promise.all([
-      this.db
-        .select({
-          totalRevenue: sql<number>`COALESCE(SUM(${paymentDistribution.amount}), 0)::integer`.as(
-            'total_revenue'
-          ),
-          clinicRevenue:
-            sql<number>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::integer`.as(
-              'clinic_revenue'
-            ),
-          dentistPayouts:
-            sql<number>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::integer`.as(
-              'dentist_payouts'
-            ),
-        })
-        .from(paymentDistribution)
-        .innerJoin(payment, eq(paymentDistribution.paymentId, payment.id))
-        .where(and(...revenueConditions)),
-      this.db
-        .select({
-          totalExpenses: sql<number>`COALESCE(SUM(${expense.totalAmount}), 0)::integer`.as(
-            'total_expenses'
-          ),
-        })
-        .from(expense)
-        .where(and(...expenseConditions)),
-    ]);
-
-    const totalRevenue = Number(revenueResult[0]?.totalRevenue ?? 0);
-    const clinicRevenue = Number(revenueResult[0]?.clinicRevenue ?? 0);
-    const dentistPayouts = Number(revenueResult[0]?.dentistPayouts ?? 0);
-    const totalExpenses = Number(expensesResult[0]?.totalExpenses ?? 0);
-    const netClinicRevenue = clinicRevenue - totalExpenses;
+    const totals = await this.getTotals(organizationId, periodStart, periodEnd);
 
     return {
-      totalRevenue,
-      clinicRevenue,
-      dentistPayouts,
-      totalExpenses,
-      netClinicRevenue,
+      ...totals,
       period:
         periodStart && periodEnd
           ? {
@@ -138,49 +91,54 @@ export class TreasuryService {
     totalExpenses: number;
     netClinicRevenue: number;
   }> {
-    const revenueConditions = [eq(payment.organizationId, organizationId)];
-    const expenseConditions = [eq(expense.organizationId, organizationId)];
+    const periodEndPlusOne = periodStart && periodEnd ? addDays(periodEnd, 1) : null;
 
-    if (periodStart && periodEnd) {
-      const periodEndPlusOne = addDays(periodEnd, 1);
-      revenueConditions.push(gte(payment.receivedAt, periodStart));
-      revenueConditions.push(lt(payment.receivedAt, periodEndPlusOne));
-      expenseConditions.push(gte(expense.createdAt, periodStart));
-      expenseConditions.push(lt(expense.createdAt, periodEndPlusOne));
-    }
+    const revenueTimeCond =
+      periodStart && periodEndPlusOne
+        ? sql`AND p.received_at >= ${periodStart} AND p.received_at < ${periodEndPlusOne}`
+        : sql``;
 
-    const [revenueResult, expensesResult] = await Promise.all([
-      this.db
-        .select({
-          totalRevenue: sql<number>`COALESCE(SUM(${paymentDistribution.amount}), 0)::integer`.as(
-            'total_revenue'
-          ),
-          clinicRevenue:
-            sql<number>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::integer`.as(
-              'clinic_revenue'
-            ),
-          dentistPayouts:
-            sql<number>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::integer`.as(
-              'dentist_payouts'
-            ),
-        })
-        .from(paymentDistribution)
-        .innerJoin(payment, eq(paymentDistribution.paymentId, payment.id))
-        .where(and(...revenueConditions)),
-      this.db
-        .select({
-          totalExpenses: sql<number>`COALESCE(SUM(${expense.totalAmount}), 0)::integer`.as(
-            'total_expenses'
-          ),
-        })
-        .from(expense)
-        .where(and(...expenseConditions)),
-    ]);
+    const expenseTimeCond =
+      periodStart && periodEndPlusOne
+        ? sql`AND e.created_at >= ${periodStart} AND e.created_at < ${periodEndPlusOne}`
+        : sql``;
 
-    const totalRevenue = Number(revenueResult[0]?.totalRevenue ?? 0);
-    const clinicRevenue = Number(revenueResult[0]?.clinicRevenue ?? 0);
-    const dentistPayouts = Number(revenueResult[0]?.dentistPayouts ?? 0);
-    const totalExpenses = Number(expensesResult[0]?.totalExpenses ?? 0);
+    const [result] = await this.db.execute<{
+      total_revenue: number;
+      clinic_revenue: number;
+      dentist_payouts: number;
+      total_expenses: number;
+    }>(sql`
+      SELECT
+        COALESCE((
+          SELECT SUM(pd.amount)::integer
+          FROM ${paymentDistribution} pd
+          INNER JOIN ${payment} p ON p.id = pd.payment_id
+          WHERE p.organization_id = ${organizationId} ${revenueTimeCond}
+        ), 0) AS total_revenue,
+        COALESCE((
+          SELECT SUM(pd.clinic_share)::integer
+          FROM ${paymentDistribution} pd
+          INNER JOIN ${payment} p ON p.id = pd.payment_id
+          WHERE p.organization_id = ${organizationId} ${revenueTimeCond}
+        ), 0) AS clinic_revenue,
+        COALESCE((
+          SELECT SUM(pd.dentist_share)::integer
+          FROM ${paymentDistribution} pd
+          INNER JOIN ${payment} p ON p.id = pd.payment_id
+          WHERE p.organization_id = ${organizationId} ${revenueTimeCond}
+        ), 0) AS dentist_payouts,
+        COALESCE((
+          SELECT SUM(e.total_amount)::integer
+          FROM ${expense} e
+          WHERE e.organization_id = ${organizationId} ${expenseTimeCond}
+        ), 0) AS total_expenses
+    `);
+
+    const totalRevenue = Number(result?.total_revenue ?? 0);
+    const clinicRevenue = Number(result?.clinic_revenue ?? 0);
+    const dentistPayouts = Number(result?.dentist_payouts ?? 0);
+    const totalExpenses = Number(result?.total_expenses ?? 0);
     const netClinicRevenue = clinicRevenue - totalExpenses;
 
     return {
@@ -283,8 +241,9 @@ export class TreasuryService {
         paymentId: payment.id,
         invoiceId: invoice.id,
         invoiceNumber: invoice.invoiceNumber,
-        patientFirstName: patient.firstName,
-        patientLastName: patient.lastName,
+        patientName: sql<string>`TRIM(CONCAT(${patient.firstName}, ' ', ${patient.lastName}))`.as(
+          'patient_name'
+        ),
         totalAmount: payment.amount,
         receivedAt: payment.receivedAt,
         clinicShare: sql<number>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::integer`.as(
@@ -316,7 +275,7 @@ export class TreasuryService {
       paymentId: r.paymentId,
       invoiceId: r.invoiceId,
       invoiceNumber: r.invoiceNumber,
-      patientName: `${r.patientFirstName} ${r.patientLastName}`.trim(),
+      patientName: r.patientName,
       totalAmount: Number(r.totalAmount),
       clinicShare: Number(r.clinicShare),
       dentistShare: Number(r.dentistShare),

@@ -175,8 +175,8 @@ export const assignProcedureStockSchema = z.object({
   items: z
     .array(
       z.object({
-        stockItemId: z.string().uuid(),
-        branchId: z.string().uuid(),
+        stockItemId: z.uuid(),
+        branchId: z.uuid(),
         quantity: z.number().int().min(1),
       })
     )
@@ -185,14 +185,14 @@ export const assignProcedureStockSchema = z.object({
 
 export const procedureStockItemResponseSchema = z.object({
   stockItem: z.object({
-    id: z.string().uuid(),
+    id: z.uuid(),
     name: z.string(),
     category: z.string().nullish(),
     imageUrl: z.string().nullish(),
     sku: z.string().nullish(),
     assetValue: z.number().int(),
   }),
-  branchId: z.string().uuid(),
+  branchId: z.uuid(),
   branchName: z.string(),
   quantity: z.number().int(),
 });

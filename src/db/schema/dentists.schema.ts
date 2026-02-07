@@ -1,4 +1,5 @@
-import { index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { check, index, integer, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 
 import { user } from './auth.schema';
 import { timestamps } from './helpers';
@@ -23,9 +24,14 @@ export const dentist = pgTable(
     ...timestamps,
   },
   (table) => [
-    index('dentist_organization_idx').on(table.organizationId),
-    index('dentist_user_idx').on(table.userId),
-    index('dentist_deleted_at_idx').on(table.deletedAt),
+    index('dentist_org_active_idx')
+      .on(table.organizationId)
+      .where(sql`${table.deletedAt} IS NULL`),
+    unique('dentist_user_org_unique').on(table.userId, table.organizationId),
+    check(
+      'dentist_commission_rate_check',
+      sql`${table.commissionRate} >= 0 AND ${table.commissionRate} <= 100`
+    ),
   ]
 );
 

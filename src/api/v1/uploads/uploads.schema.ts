@@ -1,6 +1,6 @@
 import { z } from '@hono/zod-openapi';
 
-import { STORAGE_CONFIG } from '../../../config/storage';
+import { STORAGE_CONFIG } from '../../../services/storage';
 
 export const uploadCategorySchema = z.enum(['patient-photo', 'organization-logo', 'document']);
 export type UploadCategory = z.infer<typeof uploadCategorySchema>;

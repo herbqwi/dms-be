@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 
-import { auth, stripeClient } from '../src/config/auth';
+import { auth, stripeClient } from '../src/auth';
 import { SUBSCRIPTION } from '../src/config/constants';
 import { db } from '../src/db';
 import { member, organization, subscription, user } from '../src/db/schema';

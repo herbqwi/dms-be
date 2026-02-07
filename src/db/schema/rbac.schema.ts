@@ -48,10 +48,7 @@ export const rolePermission = pgTable(
       .notNull()
       .references(() => permission.id, { onDelete: 'cascade' }),
   },
-  (table) => [
-    unique('role_permission_unique').on(table.roleId, table.permissionId),
-    index('role_permission_role_idx').on(table.roleId),
-  ]
+  (table) => [unique('role_permission_unique').on(table.roleId, table.permissionId)]
 );
 
 export const memberPermission = pgTable(
@@ -68,10 +65,7 @@ export const memberPermission = pgTable(
       .references(() => permission.id, { onDelete: 'cascade' }),
     ...timestamps,
   },
-  (table) => [
-    unique('member_permission_unique').on(table.memberId, table.permissionId),
-    index('member_permission_member_idx').on(table.memberId),
-  ]
+  (table) => [unique('member_permission_unique').on(table.memberId, table.permissionId)]
 );
 
 export type Permission = typeof permission.$inferSelect;

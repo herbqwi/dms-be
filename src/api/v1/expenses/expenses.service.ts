@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { branch, expense, expenseItem, stockItem } from '../../../db/schema';
@@ -9,11 +9,7 @@ import {
   type PaginatedResponse,
 } from '../../../lib/pagination';
 import { checkExpenseAccess, ensureOrganizationAccess } from './expenses.helpers';
-import type {
-  CreateExpenseInput,
-  ExpenseQuery,
-  ExpenseResponse,
-} from './expenses.schema';
+import type { CreateExpenseInput, ExpenseQuery, ExpenseResponse } from './expenses.schema';
 
 export class ExpensesService {
   constructor(private db: Database) {}
@@ -67,7 +63,9 @@ export class ExpensesService {
         .where(whereClause),
     ]);
 
-    const serializedExpenses = expenses.map((row) => this.serializeExpense(row.expense, row.branchName));
+    const serializedExpenses = expenses.map((row) =>
+      this.serializeExpense(row.expense, row.branchName)
+    );
 
     return createPaginatedResponse(serializedExpenses, countResult[0]?.count ?? 0, page, limit);
   }
@@ -138,39 +136,52 @@ export class ExpensesService {
         throw new Error('Failed to create expense');
       }
 
-      const items = [];
+      let items: Array<{
+        id: string;
+        expenseId: string;
+        stockItemId: string;
+        stockItemName: string | undefined;
+        quantity: number;
+        unitPrice: number;
+        totalPrice: number;
+        createdAt: Date;
+        updatedAt: Date;
+      }> = [];
       if (input.items && input.items.length > 0) {
-        for (const item of input.items) {
-          const totalPrice = item.quantity * item.unitPrice;
-          const [newItem] = await tx
-            .insert(expenseItem)
-            .values({
+        const insertedItems = await tx
+          .insert(expenseItem)
+          .values(
+            input.items.map((item) => ({
               expenseId: newExpense.id,
               stockItemId: item.stockItemId,
               quantity: item.quantity,
               unitPrice: item.unitPrice,
-              totalPrice,
-            })
-            .returning();
+              totalPrice: item.quantity * item.unitPrice,
+            }))
+          )
+          .returning();
 
-          if (newItem) {
-            const stockData = await tx.query.stockItem.findFirst({
-              where: eq(stockItem.id, item.stockItemId),
-              columns: { name: true },
-            });
-            items.push({
-              id: newItem.id,
-              expenseId: newItem.expenseId,
-              stockItemId: newItem.stockItemId,
-              stockItemName: stockData?.name,
-              quantity: newItem.quantity,
-              unitPrice: newItem.unitPrice,
-              totalPrice: newItem.totalPrice,
-              createdAt: newItem.createdAt,
-              updatedAt: newItem.updatedAt,
-            });
-          }
-        }
+        const stockItemIds = [...new Set(insertedItems.map((i) => i.stockItemId))];
+        const stockNames =
+          stockItemIds.length > 0
+            ? await tx
+                .select({ id: stockItem.id, name: stockItem.name })
+                .from(stockItem)
+                .where(inArray(stockItem.id, stockItemIds))
+            : [];
+        const stockNameMap = new Map(stockNames.map((s) => [s.id, s.name]));
+
+        items = insertedItems.map((newItem) => ({
+          id: newItem.id,
+          expenseId: newItem.expenseId,
+          stockItemId: newItem.stockItemId,
+          stockItemName: stockNameMap.get(newItem.stockItemId),
+          quantity: newItem.quantity,
+          unitPrice: newItem.unitPrice,
+          totalPrice: newItem.totalPrice,
+          createdAt: newItem.createdAt,
+          updatedAt: newItem.updatedAt,
+        }));
       }
 
       let branchName: string | undefined;
@@ -194,11 +205,7 @@ export class ExpensesService {
     await this.db.delete(expense).where(eq(expense.id, expenseId));
   }
 
-  async getTotalExpenses(
-    organizationId: string,
-    startDate: Date,
-    endDate: Date
-  ): Promise<number> {
+  async getTotalExpenses(organizationId: string, startDate: Date, endDate: Date): Promise<number> {
     const [result] = await this.db
       .select({
         total: sql<number>`COALESCE(SUM(${expense.totalAmount}), 0)::integer`.as('total'),

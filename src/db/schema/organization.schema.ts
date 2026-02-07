@@ -1,4 +1,4 @@
-import { index, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { index, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core';
 
 import { user } from './auth.schema';
 
@@ -8,7 +8,11 @@ export const organization = pgTable('organization', {
   slug: text('slug').notNull().unique(),
   logo: text('logo'),
   metadata: text('metadata'),
-  createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { mode: 'date', withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { mode: 'date', withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
 });
 
 export const member = pgTable(
@@ -22,11 +26,11 @@ export const member = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
     role: text('role').notNull(),
-    createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { mode: 'date', withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    index('member_user_idx').on(table.userId),
     index('member_organization_idx').on(table.organizationId),
+    unique('member_user_org_unique').on(table.userId, table.organizationId),
   ]
 );
 
@@ -43,11 +47,11 @@ export const invitation = pgTable(
       .references(() => organization.id, { onDelete: 'cascade' }),
     role: text('role').notNull(),
     status: text('status').notNull(),
-    expiresAt: timestamp('expires_at', { mode: 'date' }).notNull(),
-    createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { mode: 'date', withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { mode: 'date', withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    index('invitation_organization_idx').on(table.organizationId),
+    index('invitation_org_status_idx').on(table.organizationId, table.status),
     index('invitation_email_idx').on(table.email),
   ]
 );

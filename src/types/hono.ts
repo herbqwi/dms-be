@@ -1,4 +1,4 @@
-import type { auth } from '../config/auth';
+import type { auth } from '../auth';
 import type { PermissionCache, PermissionSet } from '../lib/rbac';
 import type { SubscriptionInfo } from '../lib/subscription-limits';
 

@@ -91,11 +91,10 @@ export class AccountDeletionService {
       };
     }
     if (!body.newOwnerId) {
+      const clinicIds = ownedClinics.clinics.map((c) => c.id);
       await this.db.transaction(async (tx) => {
-        for (const clinic of ownedClinics.clinics) {
-          await tx.delete(subscription).where(eq(subscription.referenceId, clinic.id));
-          await tx.delete(organization).where(eq(organization.id, clinic.id));
-        }
+        await tx.delete(subscription).where(inArray(subscription.referenceId, clinicIds));
+        await tx.delete(organization).where(inArray(organization.id, clinicIds));
         await tx.delete(user).where(eq(user.id, userId));
       });
       return {
@@ -108,28 +107,47 @@ export class AccountDeletionService {
     if (body.newOwnerId === userId) {
       throw new BadRequestException('Cannot transfer ownership to yourself');
     }
-    const newOwnerUser = await this.db.select().from(user).where(eq(user.id, body.newOwnerId)).limit(1);
+    const newOwnerUser = await this.db
+      .select()
+      .from(user)
+      .where(eq(user.id, body.newOwnerId))
+      .limit(1);
     if (!newOwnerUser[0]) {
       throw new NotFoundException('New owner not found');
     }
+    const clinicIds = ownedClinics.clinics.map((c) => c.id);
     await this.db.transaction(async (tx) => {
-      for (const clinic of ownedClinics.clinics) {
-        const existingMembership = await tx
-          .select()
-          .from(member)
-          .where(and(eq(member.organizationId, clinic.id), eq(member.userId, body.newOwnerId!)))
-          .limit(1);
-        if (existingMembership[0]) {
-          await tx.update(member).set({ role: 'owner' }).where(eq(member.id, existingMembership[0].id));
-        } else {
-          await tx.insert(member).values({
+      const existingMemberships = await tx
+        .select({ id: member.id, organizationId: member.organizationId })
+        .from(member)
+        .where(and(inArray(member.organizationId, clinicIds), eq(member.userId, body.newOwnerId!)));
+
+      const existingOrgIds = new Set(existingMemberships.map((m) => m.organizationId));
+
+      if (existingMemberships.length > 0) {
+        await tx
+          .update(member)
+          .set({ role: 'owner' })
+          .where(
+            inArray(
+              member.id,
+              existingMemberships.map((m) => m.id)
+            )
+          );
+      }
+
+      const newOrgIds = clinicIds.filter((id) => !existingOrgIds.has(id));
+      if (newOrgIds.length > 0) {
+        await tx.insert(member).values(
+          newOrgIds.map((orgId) => ({
             id: crypto.randomUUID(),
             userId: body.newOwnerId!,
-            organizationId: clinic.id,
-            role: 'owner',
-          });
-        }
+            organizationId: orgId,
+            role: 'owner' as const,
+          }))
+        );
       }
+
       await tx.delete(user).where(eq(user.id, userId));
     });
     return {

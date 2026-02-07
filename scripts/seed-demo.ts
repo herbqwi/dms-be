@@ -1,13 +1,12 @@
 /* eslint-disable no-console */
 import { eq } from 'drizzle-orm';
 
-import { auth } from '../src/config/auth';
+import { auth } from '../src/auth';
 import { SYSTEM_ROLES } from '../src/config/constants';
 import { db } from '../src/db';
 import * as schema from '../src/db/schema';
 import {
   addMinutes,
-  daysFromNow,
   DEMO_BRANCHES,
   DEMO_DENTISTS,
   DEMO_PATIENTS,
@@ -22,14 +21,13 @@ import {
   randomPastDate,
   randomPaymentMethod,
   randomToothNumber,
-  randomWorkingHour,
   setTimeOnDate,
   TREATMENT_PLAN_TEMPLATES,
 } from './demo-data';
 
 const DEMO_ORG_ID = 'demo-organization';
 const DEMO_ORG_SLUG = 'demo-clinic';
-const DEMO_ORG_NAME = process.env.DEMO_ORG_NAME || 'عيادة الابتسامة التجريبية';
+const DEMO_ORG_NAME = process.env.DEMO_ORG_NAME || 'عيادة فلسطين لطب الأسنان';
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD || 'Demo123!';
 
 interface SeededData {
@@ -191,6 +189,8 @@ async function seedPatients() {
         phone: patientData.phone,
         address: patientData.address,
         city: patientData.city,
+        state: patientData.state,
+        country: patientData.country,
         notes: patientData.notes,
         primaryDentistId,
         organizationId: DEMO_ORG_ID,
@@ -695,24 +695,42 @@ async function clearDemoData() {
     return;
   }
 
+  // Delete audit logs and notifications first (no cascading dependencies)
+  await db.delete(schema.auditLog).where(eq(schema.auditLog.organizationId, DEMO_ORG_ID));
+  console.log('  ✓ Deleted audit logs');
+
+  await db.delete(schema.notification).where(eq(schema.notification.organizationId, DEMO_ORG_ID));
+  console.log('  ✓ Deleted notifications');
+
+  // Delete patient attachments
+  await db
+    .delete(schema.patientAttachment)
+    .where(eq(schema.patientAttachment.organizationId, DEMO_ORG_ID));
+  console.log('  ✓ Deleted patient attachments');
+
+  // Delete expenses (expense_items cascade from expense delete)
   await db.delete(schema.expense).where(eq(schema.expense.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted expenses');
 
+  // Delete branch stock before stock items and branches
   await db.delete(schema.branchStock);
   console.log('  ✓ Deleted branch stock');
 
   await db.delete(schema.stockItem).where(eq(schema.stockItem.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted stock items');
 
+  // Delete payments before invoices (payment_distributions cascade from payment delete)
   await db.delete(schema.payment).where(eq(schema.payment.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted payments');
 
   await db.delete(schema.invoice).where(eq(schema.invoice.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted invoices');
 
+  // Delete appointments before treatment plans
   await db.delete(schema.appointment).where(eq(schema.appointment.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted appointments');
 
+  // Delete treatment plans (treatment_procedures cascade from plan delete)
   await db.delete(schema.treatmentPlan).where(eq(schema.treatmentPlan.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted treatment plans');
 
@@ -728,16 +746,18 @@ async function clearDemoData() {
   await db.delete(schema.member).where(eq(schema.member.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted members');
 
+  // Delete demo users, their sessions, and accounts
   const demoUsers = await db.query.user.findMany({
     where: (users, { like }) => like(users.email, '%@demo.com'),
     columns: { id: true, email: true },
   });
 
   for (const demoUser of demoUsers) {
+    await db.delete(schema.session).where(eq(schema.session.userId, demoUser.id));
     await db.delete(schema.account).where(eq(schema.account.userId, demoUser.id));
     await db.delete(schema.user).where(eq(schema.user.id, demoUser.id));
   }
-  console.log(`  ✓ Deleted ${demoUsers.length} demo users and their accounts`);
+  console.log(`  ✓ Deleted ${demoUsers.length} demo users and their sessions/accounts`);
 
   await db.delete(schema.subscription).where(eq(schema.subscription.referenceId, DEMO_ORG_ID));
   console.log('  ✓ Deleted subscription');

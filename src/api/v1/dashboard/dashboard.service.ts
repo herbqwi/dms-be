@@ -47,19 +47,10 @@ export class DashboardService {
     const totalPatientsCount = totalPatients?.count ?? 0;
 
     let outstandingInvoicesResult = { total: 0, count: 0 };
+    let activeTreatmentPlansCount = 0;
     if (dentistId) {
-      const treatmentPlanIds = await this.db
-        .select({ id: treatmentPlan.id })
-        .from(treatmentPlan)
-        .where(
-          and(
-            eq(treatmentPlan.organizationId, organizationId),
-            eq(treatmentPlan.dentistId, dentistId)
-          )
-        );
-      const planIds = treatmentPlanIds.map((p) => p.id);
-      if (planIds.length > 0) {
-        const [invoiceStats] = await this.db
+      const [[invoiceStats], [activePlansResult]] = await Promise.all([
+        this.db
           .select({
             count: count(),
             total:
@@ -68,32 +59,30 @@ export class DashboardService {
               ),
           })
           .from(invoice)
+          .innerJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
           .where(
             and(
               eq(invoice.organizationId, organizationId),
-              inArray(invoice.treatmentPlanId, planIds),
+              eq(treatmentPlan.dentistId, dentistId),
               inArray(invoice.status, ['pending', 'partial', 'overdue'])
             )
-          );
-        outstandingInvoicesResult = {
-          total: Number(invoiceStats?.total ?? 0),
-          count: invoiceStats?.count ?? 0,
-        };
-      }
-    }
-    let activeTreatmentPlansCount = 0;
-    if (dentistId) {
-      const [result] = await this.db
-        .select({ count: count() })
-        .from(treatmentPlan)
-        .where(
-          and(
-            eq(treatmentPlan.organizationId, organizationId),
-            eq(treatmentPlan.dentistId, dentistId),
-            sql`${treatmentPlan.status} IN ('pending', 'in_progress')`
-          )
-        );
-      activeTreatmentPlansCount = result?.count ?? 0;
+          ),
+        this.db
+          .select({ count: count() })
+          .from(treatmentPlan)
+          .where(
+            and(
+              eq(treatmentPlan.organizationId, organizationId),
+              eq(treatmentPlan.dentistId, dentistId),
+              inArray(treatmentPlan.status, ['pending', 'in_progress'])
+            )
+          ),
+      ]);
+      outstandingInvoicesResult = {
+        total: Number(invoiceStats?.total ?? 0),
+        count: invoiceStats?.count ?? 0,
+      };
+      activeTreatmentPlansCount = activePlansResult?.count ?? 0;
     }
     return {
       newPatients: {
@@ -160,78 +149,42 @@ export class DashboardService {
 
     const now = new Date();
     const startDate = startOfDay(subDays(now, days - 1));
-    const endDate = startOfDay(now);
 
-    const appointmentsInRange = await this.db
-      .select({
-        patientId: appointment.patientId,
-        startTime: appointment.startTime,
-      })
-      .from(appointment)
-      .where(
-        and(
-          eq(appointment.organizationId, organizationId),
-          eq(appointment.dentistId, dentistId),
-          gte(appointment.startTime, startDate),
-          lt(appointment.startTime, addDays(endDate, 1))
-        )
-      );
+    const rows = await this.db.execute<{
+      date: string;
+      visitors: string;
+      returning: string;
+    }>(sql`
+      SELECT
+        d.dt::date::text AS date,
+        COUNT(DISTINCT a.patient_id)::integer AS visitors,
+        COUNT(DISTINCT a.patient_id) FILTER (
+          WHERE EXISTS (
+            SELECT 1 FROM appointment a2
+            WHERE a2.patient_id = a.patient_id
+              AND a2.organization_id = ${organizationId}
+              AND a2.dentist_id = ${dentistId}
+              AND a2.start_time < d.dt::timestamp with time zone
+          )
+        )::integer AS returning
+      FROM generate_series(
+        ${startDate}::timestamp with time zone,
+        ${subDays(now, 0)}::timestamp with time zone,
+        '1 day'::interval
+      ) d(dt)
+      LEFT JOIN appointment a
+        ON DATE(a.start_time) = d.dt::date
+        AND a.organization_id = ${organizationId}
+        AND a.dentist_id = ${dentistId}
+      GROUP BY d.dt
+      ORDER BY d.dt
+    `);
 
-    const appointmentsBeforeRange = await this.db
-      .select({
-        patientId: appointment.patientId,
-      })
-      .from(appointment)
-      .where(
-        and(
-          eq(appointment.organizationId, organizationId),
-          eq(appointment.dentistId, dentistId),
-          lt(appointment.startTime, startDate)
-        )
-      );
-
-    const patientsBeforeRange = new Set(appointmentsBeforeRange.map((a) => a.patientId));
-    const patientsByDate = new Map<string, Set<string>>();
-
-    const dateKeys: string[] = [];
-    for (let i = 0; i < days; i++) {
-      const date = subDays(now, days - 1 - i);
-      dateKeys.push(format(date, 'yyyy-MM-dd'));
-    }
-
-    for (const dateKey of dateKeys) {
-      patientsByDate.set(dateKey, new Set());
-    }
-
-    for (const apt of appointmentsInRange) {
-      const dateKey = format(apt.startTime, 'yyyy-MM-dd');
-      patientsByDate.get(dateKey)?.add(apt.patientId);
-    }
-
-    const result: VisitorStatsResponse['data'] = [];
-    const patientsSeenBefore = new Set(patientsBeforeRange);
-
-    for (const dateKey of dateKeys) {
-      const patientsToday = patientsByDate.get(dateKey) ?? new Set();
-      const visitors = patientsToday.size;
-
-      let returning = 0;
-      for (const patientId of patientsToday) {
-        if (patientsSeenBefore.has(patientId)) {
-          returning++;
-        }
-      }
-
-      result.push({
-        date: dateKey,
-        visitors,
-        returning,
-      });
-
-      for (const patientId of patientsToday) {
-        patientsSeenBefore.add(patientId);
-      }
-    }
+    const result: VisitorStatsResponse['data'] = rows.map((r) => ({
+      date: r.date,
+      visitors: Number(r.visitors),
+      returning: Number(r.returning),
+    }));
 
     return { data: result };
   }
@@ -269,11 +222,30 @@ export class DashboardService {
       return { data: [], total: 0, totalExpense: 0 };
     }
 
-    const [payments, expenses] = await Promise.all([
+    // PostgreSQL DATE_TRUNC('week', ...) uses Monday as week start (ISO 8601),
+    // but our periods use Sunday as week start (weekStartsOn: 0). Adjust with +1/-1 day shift.
+    const paymentTrunc =
+      period === 'weekly'
+        ? sql`DATE_TRUNC('week', ${payment.receivedAt} + INTERVAL '1 day') - INTERVAL '1 day'`
+        : sql`DATE_TRUNC('month', ${payment.receivedAt})`;
+    const paymentTruncGroup =
+      period === 'weekly'
+        ? sql`DATE_TRUNC('week', ${payment.receivedAt} + INTERVAL '1 day') - INTERVAL '1 day'`
+        : sql`DATE_TRUNC('month', ${payment.receivedAt})`;
+    const expenseTrunc =
+      period === 'weekly'
+        ? sql`DATE_TRUNC('week', ${expense.createdAt} + INTERVAL '1 day') - INTERVAL '1 day'`
+        : sql`DATE_TRUNC('month', ${expense.createdAt})`;
+    const expenseTruncGroup =
+      period === 'weekly'
+        ? sql`DATE_TRUNC('week', ${expense.createdAt} + INTERVAL '1 day') - INTERVAL '1 day'`
+        : sql`DATE_TRUNC('month', ${expense.createdAt})`;
+
+    const [paymentsByPeriod, expensesByPeriod] = await Promise.all([
       this.db
         .select({
-          amount: payment.amount,
-          receivedAt: payment.receivedAt,
+          periodStart: sql<string>`${paymentTrunc}`.as('period_start'),
+          amount: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer`.as('amount'),
         })
         .from(payment)
         .innerJoin(invoice, eq(payment.invoiceId, invoice.id))
@@ -284,11 +256,12 @@ export class DashboardService {
             gte(payment.receivedAt, startDate),
             lt(payment.receivedAt, addDays(endDate, 1))
           )
-        ),
+        )
+        .groupBy(paymentTruncGroup),
       this.db
         .select({
-          amount: expense.totalAmount,
-          createdAt: expense.createdAt,
+          periodStart: sql<string>`${expenseTrunc}`.as('period_start'),
+          amount: sql<number>`COALESCE(SUM(${expense.totalAmount}), 0)::integer`.as('amount'),
         })
         .from(expense)
         .where(
@@ -297,18 +270,28 @@ export class DashboardService {
             gte(expense.createdAt, startDate),
             lt(expense.createdAt, addDays(endDate, 1))
           )
-        ),
+        )
+        .groupBy(expenseTruncGroup),
     ]);
 
+    const paymentMap = new Map(
+      paymentsByPeriod.map((r) => [new Date(r.periodStart).getTime(), Number(r.amount)])
+    );
+    const expenseMap = new Map(
+      expensesByPeriod.map((r) => [new Date(r.periodStart).getTime(), Number(r.amount)])
+    );
+
+    let total = 0;
+    let totalExpense = 0;
     const data: CashFlowResponse['data'] = periods.map((p) => {
-      const periodPayments = payments.filter(
-        (pay) => pay.receivedAt >= p.start && pay.receivedAt <= p.end
-      );
-      const periodExpenses = expenses.filter(
-        (exp) => exp.createdAt >= p.start && exp.createdAt <= p.end
-      );
-      const amount = periodPayments.reduce((sum, pay) => sum + pay.amount, 0);
-      const expenseAmount = periodExpenses.reduce((sum, exp) => sum + exp.amount, 0);
+      const key =
+        period === 'weekly'
+          ? startOfWeek(p.start, { weekStartsOn: 0 }).getTime()
+          : startOfMonth(p.start).getTime();
+      const amount = paymentMap.get(key) ?? 0;
+      const expenseAmount = expenseMap.get(key) ?? 0;
+      total += amount;
+      totalExpense += expenseAmount;
       return {
         periodStart: format(p.start, 'yyyy-MM-dd'),
         periodEnd: format(p.end, 'yyyy-MM-dd'),
@@ -317,9 +300,6 @@ export class DashboardService {
         expense: expenseAmount,
       };
     });
-
-    const total = data.reduce((sum, d) => sum + d.amount, 0);
-    const totalExpense = data.reduce((sum, d) => sum + d.expense, 0);
 
     return { data, total, totalExpense };
   }
@@ -344,77 +324,44 @@ export class DashboardService {
       };
     }
 
-    const treatmentPlanIds = await this.db
-      .select({ id: treatmentPlan.id })
-      .from(treatmentPlan)
-      .where(
-        and(
-          eq(treatmentPlan.organizationId, organizationId),
-          eq(treatmentPlan.dentistId, dentistId)
-        )
-      );
-    const planIds = treatmentPlanIds.map((p) => p.id);
-
-    if (planIds.length === 0) {
-      return {
-        totalSales: 0,
-        totalPayments: 0,
-        totalUnpaid: 0,
-        period: {
-          start: 'all-time',
-          end: format(now, 'yyyy-MM-dd'),
-        },
-      };
-    }
-
-    const dentistInvoiceIds = await this.db
-      .select({ id: invoice.id })
-      .from(invoice)
-      .where(
-        and(
-          eq(invoice.organizationId, organizationId),
-          inArray(invoice.treatmentPlanId, planIds),
-          sql`${invoice.status} != 'cancelled'`
-        )
-      );
-    const invoiceIds = dentistInvoiceIds.map((i) => i.id);
-
-    let totalSales = 0;
-    let totalPayments = 0;
-
-    if (invoiceIds.length > 0) {
-      const [allTimePayments] = await this.db
+    const [[salesResult], [unpaidResult]] = await Promise.all([
+      this.db
         .select({
           totalAmount: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer`.as('totalAmount'),
           paymentCount: count(),
         })
         .from(payment)
-        .where(inArray(payment.invoiceId, invoiceIds));
-
-      totalSales = Number(allTimePayments?.totalAmount ?? 0);
-      totalPayments = allTimePayments?.paymentCount ?? 0;
-    }
-
-    const [unpaidStats] = await this.db
-      .select({
-        totalUnpaid:
-          sql<number>`GREATEST(COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0), 0)::integer`.as(
-            'totalUnpaid'
-          ),
-      })
-      .from(invoice)
-      .where(
-        and(
-          eq(invoice.organizationId, organizationId),
-          inArray(invoice.treatmentPlanId, planIds),
-          inArray(invoice.status, ['pending', 'partial', 'overdue'])
-        )
-      );
+        .innerJoin(invoice, eq(payment.invoiceId, invoice.id))
+        .innerJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
+        .where(
+          and(
+            eq(treatmentPlan.organizationId, organizationId),
+            eq(treatmentPlan.dentistId, dentistId),
+            sql`${invoice.status} != 'cancelled'`
+          )
+        ),
+      this.db
+        .select({
+          totalUnpaid:
+            sql<number>`GREATEST(COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0), 0)::integer`.as(
+              'totalUnpaid'
+            ),
+        })
+        .from(invoice)
+        .innerJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
+        .where(
+          and(
+            eq(invoice.organizationId, organizationId),
+            eq(treatmentPlan.dentistId, dentistId),
+            inArray(invoice.status, ['pending', 'partial', 'overdue'])
+          )
+        ),
+    ]);
 
     return {
-      totalSales,
-      totalPayments,
-      totalUnpaid: Number(unpaidStats?.totalUnpaid ?? 0),
+      totalSales: Number(salesResult?.totalAmount ?? 0),
+      totalPayments: salesResult?.paymentCount ?? 0,
+      totalUnpaid: Number(unpaidResult?.totalUnpaid ?? 0),
       period: {
         start: 'all-time',
         end: format(now, 'yyyy-MM-dd'),

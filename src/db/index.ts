@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 
 import { DATABASE } from '../config/constants';
@@ -90,6 +91,29 @@ logger.info('Database pool configured', {
   idleTimeout: DATABASE.IDLE_TIMEOUT,
   connectTimeout: DATABASE.CONNECT_TIMEOUT,
 });
+
+export async function bootstrapDatabase(): Promise<void> {
+  try {
+    await db.execute(sql`CREATE EXTENSION IF NOT EXISTS pgcrypto`);
+  } catch (error) {
+    logger.warn('Could not ensure pgcrypto extension', error);
+  }
+
+  try {
+    await migrate(db, { migrationsFolder: './src/db/migrations' });
+  } catch (error) {
+    logger.error('Migration failed:', error);
+    process.exit(1);
+  }
+
+  const health = await checkDatabaseHealth();
+  if (!health.connected) {
+    logger.error('Cannot start server: Database connection failed');
+    logger.error(`Error: ${health.error}`);
+    process.exit(1);
+  }
+  logger.info(`Database connected (latency: ${health.latency}ms)`);
+}
 
 export async function closeDatabaseConnection(): Promise<void> {
   try {

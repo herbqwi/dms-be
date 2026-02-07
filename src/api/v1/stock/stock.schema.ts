@@ -18,14 +18,14 @@ export function computeStockStatus(quantity: number, lowStockThreshold: number):
 }
 
 export const branchStockInputSchema = z.object({
-  branchId: z.string().uuid(),
+  branchId: z.uuid(),
   quantity: z.number().int().min(0),
 });
 
 export const createStockItemSchema = z.object({
   name: sanitizedString(1, 255),
   category: z.string().max(100).optional().nullable(),
-  imageUrl: z.string().url().optional().nullable(),
+  imageUrl: z.url().optional().nullable(),
   sku: z.string().max(50).optional().nullable(),
   vendor: z.string().max(255).optional().nullable(),
   description: z.string().max(2000).optional().nullable(),
@@ -38,9 +38,9 @@ export const createStockItemSchema = z.object({
 export const updateStockItemSchema = createStockItemSchema.partial().omit({ branchStocks: true });
 
 export const branchStockResponseSchema = z.object({
-  id: z.string().uuid(),
-  stockItemId: z.string().uuid(),
-  branchId: z.string().uuid(),
+  id: z.uuid(),
+  stockItemId: z.uuid(),
+  branchId: z.uuid(),
   branchName: z.string().optional(),
   quantity: z.number().int(),
   status: z.enum(stockStatusValues),
@@ -48,7 +48,7 @@ export const branchStockResponseSchema = z.object({
 });
 
 export const stockItemResponseSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   organizationId: z.string(),
   name: z.string(),
   category: z.string().nullish(),
@@ -87,7 +87,7 @@ export const stockItemQuerySchema = z.object({
   category: z.string().optional(),
   vendor: z.string().optional(),
   status: z.enum(stockStatusValues).optional(),
-  branchId: z.string().uuid().optional(),
+  branchId: z.uuid().optional(),
   sortBy: createSortBySchema(stockSortByValues),
   sortOrder: sortOrderSchema,
 });
@@ -97,16 +97,16 @@ export const updateBranchStockSchema = z.object({
 });
 
 export const addBranchStockSchema = z.object({
-  branchId: z.string().uuid(),
+  branchId: z.uuid(),
   quantity: z.number().int().min(0).default(0),
 });
 
 export const bulkRestockSchema = z.object({
-  branchId: z.string().uuid(),
+  branchId: z.uuid(),
   items: z
     .array(
       z.object({
-        stockItemId: z.string().uuid(),
+        stockItemId: z.uuid(),
         quantity: z.number().int().min(1),
       })
     )
@@ -118,8 +118,8 @@ export const bulkRestockSchema = z.object({
 export const bulkRestockResponseSchema = z.object({
   success: z.boolean(),
   updatedCount: z.number().int(),
-  branchId: z.string().uuid(),
-  expenseId: z.string().uuid().optional(),
+  branchId: z.uuid(),
+  expenseId: z.uuid().optional(),
 });
 
 export const categoriesResponseSchema = z.object({

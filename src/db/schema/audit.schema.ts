@@ -1,5 +1,8 @@
 import { index, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
+import { user } from './auth.schema';
+import { organization } from './organization.schema';
+
 export const auditActionEnum = pgEnum('audit_action', [
   'create',
   'update',
@@ -14,8 +17,10 @@ export const auditLog = pgTable(
   'audit_log',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    organizationId: text('organization_id'),
-    userId: text('user_id'),
+    organizationId: text('organization_id').references(() => organization.id, {
+      onDelete: 'set null',
+    }),
+    userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
     action: auditActionEnum('action').notNull(),
     entityType: text('entity_type').notNull(),
     entityId: text('entity_id'),

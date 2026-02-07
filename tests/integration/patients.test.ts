@@ -274,7 +274,7 @@ describe('Patients API', () => {
         status: 'completed',
       });
 
-      const inactivePatient = await createTestPatient(db, organizationId, {
+      await createTestPatient(db, organizationId, {
         firstName: 'StatusInactive',
         lastName: 'Patient',
         isActive: false,

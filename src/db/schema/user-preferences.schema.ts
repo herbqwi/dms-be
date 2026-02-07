@@ -1,6 +1,7 @@
-import { json, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { jsonb, pgTable, text } from 'drizzle-orm/pg-core';
 
 import { user } from './auth.schema';
+import { timestamps } from './helpers';
 
 export interface TableColumnPreference {
   columnId: string;
@@ -25,10 +26,9 @@ export const userPreferences = pgTable('user_preferences', {
   fontSize: text('font_size').notNull().default('medium'),
   primaryColor: text('primary_color').notNull().default('#2e6acd'),
   theme: text('theme').notNull().default('light'),
-  starredColors: json('starred_colors').$type<string[]>().notNull().default([]),
-  tablePreferences: json('table_preferences').$type<TablePreferences>().notNull().default({}),
-  createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
-  updatedAt: timestamp('updated_at', { mode: 'date' }).notNull().defaultNow(),
+  starredColors: jsonb('starred_colors').$type<string[]>().notNull().default([]),
+  tablePreferences: jsonb('table_preferences').$type<TablePreferences>().notNull().default({}),
+  ...timestamps,
 });
 
 export type UserPreferences = typeof userPreferences.$inferSelect;

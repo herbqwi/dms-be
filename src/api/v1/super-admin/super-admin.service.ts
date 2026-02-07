@@ -14,7 +14,7 @@ import { invoice, patient, payment } from '../../../db/schema';
 import { user } from '../../../db/schema/auth.schema';
 import { subscription } from '../../../db/schema/auth.schema';
 import { member, organization } from '../../../db/schema/organization.schema';
-import { BadRequestException,NotFoundException } from '../../../lib/exceptions';
+import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import type {
   ChangeSubscriptionRequest,
   ChangeSubscriptionResponse,
@@ -37,36 +37,28 @@ export class SuperAdminService {
   constructor(private db: Database) {}
 
   async getStats(): Promise<SuperAdminStatsResponse> {
-    const [totalUsersResult] = await this.db
-      .select({ count: count() })
-      .from(user);
-
-    const [freeTrialUsersResult] = await this.db
-      .select({ count: count() })
-      .from(subscription)
-      .where(
-        and(
-          eq(subscription.status, 'trialing'),
-          sql`${subscription.trialEnd} > NOW()`
-        )
-      );
-
-    const [totalPatientsResult] = await this.db
-      .select({ count: count() })
-      .from(patient);
-
-    const [totalCashResult] = await this.db
-      .select({
-        total: sql<number>`COALESCE(SUM(${invoice.paidAmount}), 0)::integer`.as('total'),
-      })
-      .from(invoice)
-      .where(sql`${invoice.status} != 'cancelled'`);
+    const [result] = await this.db.execute<{
+      total_users: number;
+      free_trial_users: number;
+      total_patients: number;
+      total_cash: number;
+    }>(sql`
+      SELECT
+        (SELECT COUNT(*)::integer FROM ${user}) AS total_users,
+        (SELECT COUNT(*)::integer FROM ${subscription}
+          WHERE ${subscription.status} = 'trialing' AND ${subscription.trialEnd} > NOW()
+        ) AS free_trial_users,
+        (SELECT COUNT(*)::integer FROM ${patient}) AS total_patients,
+        COALESCE((SELECT SUM(${invoice.paidAmount})::integer FROM ${invoice}
+          WHERE ${invoice.status} != 'cancelled'
+        ), 0) AS total_cash
+    `);
 
     return {
-      totalUsers: totalUsersResult?.count ?? 0,
-      freeTrialUsers: freeTrialUsersResult?.count ?? 0,
-      totalPatients: totalPatientsResult?.count ?? 0,
-      totalCashManaged: Number(totalCashResult?.total ?? 0),
+      totalUsers: Number(result?.total_users ?? 0),
+      freeTrialUsers: Number(result?.free_trial_users ?? 0),
+      totalPatients: Number(result?.total_patients ?? 0),
+      totalCashManaged: Number(result?.total_cash ?? 0),
     };
   }
 
@@ -103,9 +95,12 @@ export class SuperAdminService {
       return { data: [], total: 0 };
     }
 
-    const users = await this.db
+    const truncExpr = period === 'weekly' ? 'week' : 'month';
+
+    const groupedUsers = await this.db
       .select({
-        createdAt: user.createdAt,
+        periodStart: sql<string>`DATE_TRUNC(${truncExpr}, ${user.createdAt})`.as('period_start'),
+        count: count(),
       })
       .from(user)
       .where(
@@ -113,21 +108,26 @@ export class SuperAdminService {
           sql`${user.createdAt} >= ${startDate}`,
           sql`${user.createdAt} <= ${addDays(endDate, 1)}`
         )
-      );
+      )
+      .groupBy(sql`DATE_TRUNC(${truncExpr}, ${user.createdAt})`);
 
+    const countMap = new Map(groupedUsers.map((r) => [new Date(r.periodStart).getTime(), r.count]));
+
+    let total = 0;
     const data = periods.map((p) => {
-      const periodUsers = users.filter(
-        (u) => u.createdAt >= p.start && u.createdAt <= p.end
-      );
+      const key =
+        period === 'weekly'
+          ? startOfWeek(p.start, { weekStartsOn: 0 }).getTime()
+          : startOfMonth(p.start).getTime();
+      const periodCount = countMap.get(key) ?? 0;
+      total += periodCount;
       return {
         periodStart: format(p.start, 'yyyy-MM-dd'),
         periodEnd: format(p.end, 'yyyy-MM-dd'),
         label: p.label,
-        count: periodUsers.length,
+        count: periodCount,
       };
     });
-
-    const total = data.reduce((sum, d) => sum + d.count, 0);
 
     return { data, total };
   }
@@ -137,51 +137,41 @@ export class SuperAdminService {
     const offset = (page - 1) * limit;
 
     const whereConditions = search
-      ? or(
-          ilike(user.name, `%${search}%`),
-          ilike(user.email, `%${search}%`)
-        )
+      ? or(ilike(user.name, `%${search}%`), ilike(user.email, `%${search}%`))
       : undefined;
 
-    const [totalResult] = await this.db
-      .select({ count: count() })
-      .from(user)
-      .where(whereConditions);
-
-    const total = totalResult?.count ?? 0;
-    const totalPages = Math.ceil(total / limit);
-
-    const usersResult = await this.db
+    const clinicsCountSq = this.db
       .select({
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        image: user.image,
-        isSuperAdmin: user.isSuperAdmin,
-        emailVerified: user.emailVerified,
-        createdAt: user.createdAt,
+        userId: member.userId,
+        clinicsCount: count().as('clinics_count'),
       })
-      .from(user)
-      .where(whereConditions)
-      .orderBy(sql`${user.createdAt} DESC`)
-      .limit(limit)
-      .offset(offset);
+      .from(member)
+      .groupBy(member.userId)
+      .as('clinics_count_sq');
 
-    const userIds = usersResult.map((u) => u.id);
+    const [usersResult, totalResult] = await Promise.all([
+      this.db
+        .select({
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          image: user.image,
+          isSuperAdmin: user.isSuperAdmin,
+          emailVerified: user.emailVerified,
+          createdAt: user.createdAt,
+          clinicsCount: clinicsCountSq.clinicsCount,
+        })
+        .from(user)
+        .leftJoin(clinicsCountSq, eq(clinicsCountSq.userId, user.id))
+        .where(whereConditions)
+        .orderBy(sql`${user.createdAt} DESC`)
+        .limit(limit)
+        .offset(offset),
+      this.db.select({ count: count() }).from(user).where(whereConditions),
+    ]);
 
-    const clinicsCounts =
-      userIds.length > 0
-        ? await this.db
-            .select({
-              userId: member.userId,
-              count: count(),
-            })
-            .from(member)
-            .where(sql`${member.userId} IN ${userIds}`)
-            .groupBy(member.userId)
-        : [];
-
-    const clinicsCountMap = new Map(clinicsCounts.map((c) => [c.userId, c.count]));
+    const total = totalResult[0]?.count ?? 0;
+    const totalPages = Math.ceil(total / limit);
 
     const data: UserItem[] = usersResult.map((u) => ({
       id: u.id,
@@ -190,7 +180,7 @@ export class SuperAdminService {
       image: u.image,
       isSuperAdmin: u.isSuperAdmin,
       emailVerified: u.emailVerified,
-      clinicsCount: clinicsCountMap.get(u.id) ?? 0,
+      clinicsCount: Number(u.clinicsCount ?? 0),
       createdAt: format(u.createdAt, 'yyyy-MM-dd'),
     }));
 
@@ -232,10 +222,7 @@ export class SuperAdminService {
 
     const newStatus = !existingUser.isSuperAdmin;
 
-    await this.db
-      .update(user)
-      .set({ isSuperAdmin: newStatus })
-      .where(eq(user.id, userId));
+    await this.db.update(user).set({ isSuperAdmin: newStatus }).where(eq(user.id, userId));
 
     return {
       id: userId,
@@ -248,119 +235,81 @@ export class SuperAdminService {
     const offset = (page - 1) * limit;
 
     const whereConditions = search
-      ? or(
-          ilike(organization.name, `%${search}%`),
-          ilike(organization.slug, `%${search}%`)
-        )
+      ? or(ilike(organization.name, `%${search}%`), ilike(organization.slug, `%${search}%`))
       : undefined;
 
-    const [totalResult] = await this.db
-      .select({ count: count() })
-      .from(organization)
-      .where(whereConditions);
+    const ownerSq = this.db
+      .select({
+        organizationId: member.organizationId,
+        ownerName: user.name,
+        ownerEmail: user.email,
+      })
+      .from(member)
+      .innerJoin(user, eq(member.userId, user.id))
+      .where(eq(member.role, 'owner'))
+      .as('owner_sq');
 
-    const total = totalResult?.count ?? 0;
+    const membersSq = this.db
+      .select({
+        organizationId: member.organizationId,
+        membersCount: count().as('members_count'),
+      })
+      .from(member)
+      .groupBy(member.organizationId)
+      .as('members_sq');
+
+    const patientsSq = this.db
+      .select({
+        organizationId: patient.organizationId,
+        patientsCount: count().as('patients_count'),
+      })
+      .from(patient)
+      .groupBy(patient.organizationId)
+      .as('patients_sq');
+
+    const [clinicsResult, totalResult] = await Promise.all([
+      this.db
+        .select({
+          id: organization.id,
+          name: organization.name,
+          slug: organization.slug,
+          logo: organization.logo,
+          createdAt: organization.createdAt,
+          ownerName: ownerSq.ownerName,
+          ownerEmail: ownerSq.ownerEmail,
+          subscriptionPlan: subscription.plan,
+          subscriptionStatus: subscription.status,
+          membersCount: membersSq.membersCount,
+          patientsCount: patientsSq.patientsCount,
+        })
+        .from(organization)
+        .leftJoin(ownerSq, eq(ownerSq.organizationId, organization.id))
+        .leftJoin(subscription, eq(subscription.referenceId, organization.id))
+        .leftJoin(membersSq, eq(membersSq.organizationId, organization.id))
+        .leftJoin(patientsSq, eq(patientsSq.organizationId, organization.id))
+        .where(whereConditions)
+        .orderBy(sql`${organization.createdAt} DESC`)
+        .limit(limit)
+        .offset(offset),
+      this.db.select({ count: count() }).from(organization).where(whereConditions),
+    ]);
+
+    const total = totalResult[0]?.count ?? 0;
     const totalPages = Math.ceil(total / limit);
 
-    const clinicsResult = await this.db
-      .select({
-        id: organization.id,
-        name: organization.name,
-        slug: organization.slug,
-        logo: organization.logo,
-        createdAt: organization.createdAt,
-      })
-      .from(organization)
-      .where(whereConditions)
-      .orderBy(sql`${organization.createdAt} DESC`)
-      .limit(limit)
-      .offset(offset);
-
-    const clinicIds = clinicsResult.map((c) => c.id);
-
-    const ownerMembers =
-      clinicIds.length > 0
-        ? await this.db
-            .select({
-              organizationId: member.organizationId,
-              userName: user.name,
-              userEmail: user.email,
-            })
-            .from(member)
-            .innerJoin(user, eq(member.userId, user.id))
-            .where(
-              and(
-                sql`${member.organizationId} IN ${clinicIds}`,
-                eq(member.role, 'owner')
-              )
-            )
-        : [];
-
-    const ownerMap = new Map(
-      ownerMembers.map((o) => [o.organizationId, { name: o.userName, email: o.userEmail }])
-    );
-
-    const membersCounts =
-      clinicIds.length > 0
-        ? await this.db
-            .select({
-              organizationId: member.organizationId,
-              count: count(),
-            })
-            .from(member)
-            .where(sql`${member.organizationId} IN ${clinicIds}`)
-            .groupBy(member.organizationId)
-        : [];
-
-    const membersCountMap = new Map(membersCounts.map((m) => [m.organizationId, m.count]));
-
-    const patientsCounts =
-      clinicIds.length > 0
-        ? await this.db
-            .select({
-              organizationId: patient.organizationId,
-              count: count(),
-            })
-            .from(patient)
-            .where(sql`${patient.organizationId} IN ${clinicIds}`)
-            .groupBy(patient.organizationId)
-        : [];
-
-    const patientsCountMap = new Map(patientsCounts.map((p) => [p.organizationId, p.count]));
-
-    const subscriptions =
-      clinicIds.length > 0
-        ? await this.db
-            .select({
-              referenceId: subscription.referenceId,
-              plan: subscription.plan,
-              status: subscription.status,
-            })
-            .from(subscription)
-            .where(sql`${subscription.referenceId} IN ${clinicIds}`)
-        : [];
-
-    const subscriptionMap = new Map(
-      subscriptions.map((s) => [s.referenceId, { plan: s.plan, status: s.status }])
-    );
-
-    const data: ClinicItem[] = clinicsResult.map((c) => {
-      const owner = ownerMap.get(c.id);
-      const sub = subscriptionMap.get(c.id);
-      return {
-        id: c.id,
-        name: c.name,
-        slug: c.slug,
-        logo: c.logo,
-        ownerName: owner?.name ?? 'Unknown',
-        ownerEmail: owner?.email ?? '',
-        subscriptionPlan: sub?.plan ?? null,
-        subscriptionStatus: sub?.status ?? null,
-        membersCount: membersCountMap.get(c.id) ?? 0,
-        patientsCount: patientsCountMap.get(c.id) ?? 0,
-        createdAt: format(c.createdAt, 'yyyy-MM-dd'),
-      };
-    });
+    const data: ClinicItem[] = clinicsResult.map((c) => ({
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      logo: c.logo,
+      ownerName: c.ownerName ?? 'Unknown',
+      ownerEmail: c.ownerEmail ?? '',
+      subscriptionPlan: c.subscriptionPlan ?? null,
+      subscriptionStatus: c.subscriptionStatus ?? null,
+      membersCount: Number(c.membersCount ?? 0),
+      patientsCount: Number(c.patientsCount ?? 0),
+      createdAt: format(c.createdAt, 'yyyy-MM-dd'),
+    }));
 
     return {
       data,
@@ -425,15 +374,10 @@ export class SuperAdminService {
     const { page, limit, clinicId, search } = query;
     const offset = (page - 1) * limit;
 
-    const baseConditions = clinicId
-      ? eq(invoice.organizationId, clinicId)
-      : undefined;
+    const baseConditions = clinicId ? eq(invoice.organizationId, clinicId) : undefined;
 
     const searchConditions = search
-      ? or(
-          ilike(payment.paymentNumber, `%${search}%`),
-          ilike(payment.reference, `%${search}%`)
-        )
+      ? or(ilike(payment.paymentNumber, `%${search}%`), ilike(payment.reference, `%${search}%`))
       : undefined;
 
     const whereConditions =
@@ -461,46 +405,19 @@ export class SuperAdminService {
         invoiceId: payment.invoiceId,
         invoiceNumber: invoice.invoiceNumber,
         organizationId: invoice.organizationId,
-        patientId: invoice.patientId,
+        clinicName: organization.name,
+        patientName: sql<string>`TRIM(CONCAT(${patient.firstName}, ' ', ${patient.lastName}))`.as(
+          'patient_name'
+        ),
       })
       .from(payment)
       .innerJoin(invoice, eq(payment.invoiceId, invoice.id))
+      .leftJoin(organization, eq(invoice.organizationId, organization.id))
+      .leftJoin(patient, eq(invoice.patientId, patient.id))
       .where(whereConditions)
       .orderBy(sql`${payment.receivedAt} DESC`)
       .limit(limit)
       .offset(offset);
-
-    const organizationIds = [...new Set(paymentsResult.map((p) => p.organizationId))];
-    const patientIds = [...new Set(paymentsResult.map((p) => p.patientId))];
-
-    const organizations =
-      organizationIds.length > 0
-        ? await this.db
-            .select({
-              id: organization.id,
-              name: organization.name,
-            })
-            .from(organization)
-            .where(sql`${organization.id} IN ${organizationIds}`)
-        : [];
-
-    const organizationMap = new Map(organizations.map((o) => [o.id, o.name]));
-
-    const patients =
-      patientIds.length > 0
-        ? await this.db
-            .select({
-              id: patient.id,
-              firstName: patient.firstName,
-              lastName: patient.lastName,
-            })
-            .from(patient)
-            .where(sql`${patient.id} IN ${patientIds}`)
-        : [];
-
-    const patientMap = new Map(
-      patients.map((p) => [p.id, `${p.firstName} ${p.lastName}`])
-    );
 
     const data: PaymentItem[] = paymentsResult.map((p) => ({
       id: p.id,
@@ -510,8 +427,8 @@ export class SuperAdminService {
       reference: p.reference,
       receivedAt: format(p.receivedAt, 'yyyy-MM-dd HH:mm:ss'),
       invoiceNumber: p.invoiceNumber,
-      patientName: patientMap.get(p.patientId) ?? 'Unknown',
-      clinicName: organizationMap.get(p.organizationId) ?? 'Unknown',
+      patientName: p.patientName ?? 'Unknown',
+      clinicName: p.clinicName ?? 'Unknown',
       clinicId: p.organizationId,
     }));
 

@@ -301,8 +301,8 @@ export const updateBranchStockRoute = createRoute({
   description: 'Updates quantity and/or status for a specific branch',
   request: {
     params: z.object({
-      stockItemId: z.string().uuid(),
-      branchId: z.string().uuid(),
+      stockItemId: z.uuid(),
+      branchId: z.uuid(),
     }),
     body: {
       content: {

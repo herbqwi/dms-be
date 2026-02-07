@@ -45,13 +45,16 @@ export const appointment = pgTable(
     ...timestamps,
   },
   (table) => [
-    index('appointment_organization_idx').on(table.organizationId),
-    index('appointment_patient_idx').on(table.patientId),
-    index('appointment_dentist_idx').on(table.dentistId),
+    index('appointment_org_start_time_idx').on(table.organizationId, table.startTime),
+    index('appointment_org_dentist_start_idx').on(
+      table.organizationId,
+      table.dentistId,
+      table.startTime
+    ),
+    index('appointment_org_patient_idx').on(table.organizationId, table.patientId),
+    index('appointment_org_status_idx').on(table.organizationId, table.status),
     index('appointment_branch_idx').on(table.branchId),
     index('appointment_procedure_idx').on(table.procedureId),
-    index('appointment_start_time_idx').on(table.startTime),
-    index('appointment_status_idx').on(table.status),
   ]
 );
 
