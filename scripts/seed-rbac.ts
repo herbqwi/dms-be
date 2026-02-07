@@ -77,7 +77,7 @@ const roleDescriptions: Record<string, string> = {
   [SYSTEM_ROLES.RECEPTIONIST]: 'Front desk staff with appointment and patient access',
 };
 
-async function seedPermissions() {
+export async function seedPermissions() {
   console.log('🔐 Seeding permissions...');
 
   const permissionDefs = generatePermissionDefinitions();
@@ -103,7 +103,7 @@ async function seedPermissions() {
   console.log(`✓ Seeded ${permissionDefs.length} permissions\n`);
 }
 
-async function seedSystemRoles() {
+export async function seedSystemRoles() {
   console.log('👥 Seeding system roles...');
 
   for (const roleName of Object.values(SYSTEM_ROLES)) {
@@ -127,7 +127,7 @@ async function seedSystemRoles() {
   console.log(`✓ Seeded ${Object.values(SYSTEM_ROLES).length} system roles\n`);
 }
 
-async function assignPermissionsToRoles() {
+export async function assignPermissionsToRoles() {
   console.log('🔗 Assigning permissions to roles...');
 
   for (const [roleName, permissions] of Object.entries(DEFAULT_ROLE_PERMISSIONS)) {
@@ -198,4 +198,6 @@ async function main() {
   process.exit(0);
 }
 
-main();
+if (import.meta.main) {
+  main();
+}

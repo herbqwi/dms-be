@@ -24,6 +24,7 @@ import {
   setTimeOnDate,
   TREATMENT_PLAN_TEMPLATES,
 } from './demo-data';
+import { assignPermissionsToRoles, seedPermissions, seedSystemRoles } from './seed-rbac';
 
 const DEMO_ORG_ID = 'demo-organization';
 const DEMO_ORG_SLUG = 'demo-clinic';
@@ -789,6 +790,12 @@ async function main() {
       console.log('   Example: bun run scripts/seed-demo.ts --clear\n');
       process.exit(1);
     }
+
+    // Ensure permissions and system roles exist (idempotent)
+    console.log('🔐 Ensuring RBAC (permissions & roles) are seeded...\n');
+    await seedPermissions();
+    await seedSystemRoles();
+    await assignPermissionsToRoles();
 
     await seedOrganization();
     await seedBranches();
