@@ -1,4 +1,4 @@
-import { eq, getTableColumns } from 'drizzle-orm';
+import { and, eq, getTableColumns, isNull } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { dentist, user } from '../../../db/schema';
@@ -10,7 +10,7 @@ export { ensureOrganizationAccess };
 
 export const checkDentistAccess = createAccessChecker('Dentist', async (db, dentistId) =>
   db.query.dentist.findFirst({
-    where: (d, { eq }) => eq(d.id, dentistId),
+    where: (d, { and, eq, isNull }) => and(eq(d.id, dentistId), isNull(d.deletedAt)),
     columns: { id: true, organizationId: true },
   })
 );
@@ -31,7 +31,7 @@ export const fetchDentistWithUser = async (
     })
     .from(dentist)
     .innerJoin(user, eq(dentist.userId, user.id))
-    .where(eq(dentist.id, dentistId))
+    .where(and(eq(dentist.id, dentistId), isNull(dentist.deletedAt)))
     .limit(1);
 
   if (!result) {

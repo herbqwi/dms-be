@@ -5,7 +5,7 @@ export { ensureOrganizationAccess };
 
 export const checkPatientAccess = createAccessChecker('Patient', async (db, patientId) =>
   db.query.patient.findFirst({
-    where: (p, { eq }) => eq(p.id, patientId),
+    where: (p, { and, eq }) => and(eq(p.id, patientId), eq(p.isActive, true)),
     columns: { id: true, organizationId: true },
   })
 );

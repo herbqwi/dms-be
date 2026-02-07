@@ -4,6 +4,7 @@ import { branchesRoutes } from './branches';
 import { dashboardRoutes } from './dashboard';
 import { dentistsRoutes } from './dentists';
 import { expensesRoutes } from './expenses';
+import { exportsRoutes } from './exports';
 import { healthRoutes } from './health';
 import { invoicesRoutes } from './invoices';
 import { notificationsRoutes } from './notifications';
@@ -16,6 +17,7 @@ import { subscriptionRoutes } from './subscription';
 import { superAdminRoutes } from './super-admin';
 import { treasuryRoutes } from './treasury';
 import { treatmentPlansRoutes } from './treatment-plans';
+import { treatmentsRoutes } from './treatments';
 import type { FeatureModule, PublicFeatureModule } from './types';
 import { uploadsRoutes } from './uploads';
 import { userPreferencesRoutes } from './user-preferences';
@@ -61,6 +63,12 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'treatment-plans',
     path: '/treatment-plans',
     routes: treatmentPlansRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'treatments',
+    path: '/treatments',
+    routes: treatmentsRoutes,
     requiresAuth: true,
   },
   {
@@ -127,6 +135,12 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'expenses',
     path: '/expenses',
     routes: expensesRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'exports',
+    path: '/exports',
+    routes: exportsRoutes,
     requiresAuth: true,
   },
   {

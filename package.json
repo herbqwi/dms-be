@@ -45,6 +45,7 @@
     "@better-auth/stripe": "^1.4.7",
     "@hono/swagger-ui": "^0.5.2",
     "@hono/zod-openapi": "^1.1.5",
+    "@sentry/bun": "^10.38.0",
     "better-auth": "^1.4.6",
     "date-fns": "^4.1.0",
     "drizzle-orm": "^0.44.7",
@@ -52,7 +53,8 @@
     "hono-rate-limiter": "^0.4.2",
     "postgres": "^3.4.7",
     "sharp": "^0.34.5",
-    "stripe": "^20.0.0"
+    "stripe": "^20.0.0",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@hono/node-server": "^1.19.7",

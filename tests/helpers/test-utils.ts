@@ -4,6 +4,7 @@ import { appointmentsRoutes } from '../../src/api/v1/appointments';
 import { branchesRoutes } from '../../src/api/v1/branches';
 import { dashboardRoutes } from '../../src/api/v1/dashboard';
 import { dentistsRoutes } from '../../src/api/v1/dentists';
+import { exportsRoutes } from '../../src/api/v1/exports';
 import { invoicesRoutes } from '../../src/api/v1/invoices';
 import { organizationsRoutes } from '../../src/api/v1/organizations';
 import { patientsRoutes } from '../../src/api/v1/patients';
@@ -11,6 +12,7 @@ import { rolesRoutes } from '../../src/api/v1/roles';
 import { subscriptionRoutes } from '../../src/api/v1/subscription';
 import { treasuryRoutes } from '../../src/api/v1/treasury';
 import { treatmentPlansRoutes } from '../../src/api/v1/treatment-plans';
+import { treatmentsRoutes } from '../../src/api/v1/treatments';
 import type { Database } from '../../src/db';
 import { createPermissionCache, getUserPermissionsCached } from '../../src/lib/rbac';
 import { createSubscriptionCache } from '../../src/lib/subscription-limits';
@@ -63,10 +65,11 @@ export const testRoute = async <T = unknown>(
 }> => {
   const req = createTestRequest(method, path, options);
   const res = await app.fetch(req);
+  const resClone = res.clone();
 
   let body: T;
   try {
-    body = (await res.json()) as T;
+    body = (await resClone.json()) as T;
   } catch {
     body = (await res.text()) as T;
   }
@@ -152,10 +155,12 @@ export const createTestApp = (db: Database, options: TestAppOptions = {}) => {
   app.route('/invoices', invoicesRoutes(db));
   app.route('/organizations', organizationsRoutes(db));
   app.route('/treatment-plans', treatmentPlansRoutes(db));
+  app.route('/treatments', treatmentsRoutes(db));
   app.route('/subscription', subscriptionRoutes(db));
   app.route('/roles', rolesRoutes(db));
   app.route('/dashboard', dashboardRoutes(db));
   app.route('/treasury', treasuryRoutes(db));
+  app.route('/exports', exportsRoutes(db));
 
   app.onError(errorHandler);
   app.notFound(notFoundHandler);

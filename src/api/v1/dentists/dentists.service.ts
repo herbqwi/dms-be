@@ -1,4 +1,18 @@
-import { and, asc, between, count, desc, eq, getTableColumns, gt, ilike, notInArray, or } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  between,
+  count,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  ilike,
+  isNotNull,
+  isNull,
+  notInArray,
+  or,
+} from 'drizzle-orm';
 
 import type { auth as authType } from '../../../config/auth';
 import type { Database } from '../../../db';
@@ -11,6 +25,7 @@ import {
 } from '../../../lib/pagination';
 import { pickDefinedFields } from '../../../lib/schema-helpers';
 import { checkSubscriptionLimit, type SubscriptionCache } from '../../../lib/subscription-limits';
+import { archiveDentistProfile } from './dentists.archive';
 import {
   checkDentistAccess,
   ensureOrganizationAccess,
@@ -33,7 +48,7 @@ export class DentistsService {
     organizationId: string,
     query: DentistQueryFilters
   ): ReturnType<typeof and> {
-    const conditions = [eq(dentist.organizationId, organizationId)];
+    const conditions = [eq(dentist.organizationId, organizationId), isNull(dentist.deletedAt)];
 
     if (query.specialization) {
       conditions.push(ilike(dentist.specialization, `%${query.specialization}%`));
@@ -48,10 +63,18 @@ export class DentistsService {
     const baseWhereClause = and(...conditions);
 
     if (query.search) {
-      return and(
-        baseWhereClause,
-        or(ilike(user.name, `%${query.search}%`), ilike(user.email, `%${query.search}%`))
-      );
+      const searchTerms = query.search
+        .trim()
+        .split(/\s+/)
+        .filter((term) => term.length > 0);
+
+      if (searchTerms.length > 0) {
+        const searchConditions = searchTerms.map((term) =>
+          or(ilike(user.name, `%${term}%`), ilike(user.email, `%${term}%`))
+        );
+
+        return and(baseWhereClause, ...searchConditions);
+      }
     }
 
     return baseWhereClause;
@@ -63,9 +86,53 @@ export class DentistsService {
     cache?: SubscriptionCache
   ): Promise<DentistResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
+
+    const existingActiveDentist = await this.db.query.dentist.findFirst({
+      where: and(
+        eq(dentist.userId, input.userId),
+        eq(dentist.organizationId, organizationId),
+        isNull(dentist.deletedAt)
+      ),
+      columns: { id: true },
+    });
+
+    if (existingActiveDentist) {
+      return fetchDentistWithUser(this.db, existingActiveDentist.id);
+    }
+
     await checkSubscriptionLimit(this.db, organizationId, 'dentists', cache);
 
-    const newDentist = await this.db.transaction(async (tx) => {
+    const createdOrRestoredDentist = await this.db.transaction(async (tx) => {
+      const archivedDentist = await tx.query.dentist.findFirst({
+        where: and(
+          eq(dentist.userId, input.userId),
+          eq(dentist.organizationId, organizationId),
+          isNotNull(dentist.deletedAt)
+        ),
+        columns: { id: true },
+        orderBy: (d, { desc: descOp }) => [descOp(d.deletedAt)],
+      });
+
+      if (archivedDentist) {
+        const [restoredDentist] = await tx
+          .update(dentist)
+          .set({
+            licenseNumber: input.licenseNumber || null,
+            specialization: input.specialization || null,
+            phone: input.phone || null,
+            bio: input.bio || null,
+            deletedAt: null,
+          })
+          .where(eq(dentist.id, archivedDentist.id))
+          .returning();
+
+        if (!restoredDentist) {
+          throw new BadRequestException('Failed to restore dentist');
+        }
+
+        return restoredDentist;
+      }
+
       const [insertedDentist] = await tx
         .insert(dentist)
         .values({
@@ -85,7 +152,7 @@ export class DentistsService {
       return insertedDentist;
     });
 
-    return fetchDentistWithUser(this.db, newDentist.id);
+    return fetchDentistWithUser(this.db, createdOrRestoredDentist.id);
   }
 
   async getDentists(
@@ -153,10 +220,18 @@ export class DentistsService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
-    const baseCondition = eq(dentist.organizationId, organizationId);
-    const searchCondition = query.search
-      ? and(baseCondition, ilike(user.name, `%${query.search}%`))
-      : baseCondition;
+    const baseCondition = and(eq(dentist.organizationId, organizationId), isNull(dentist.deletedAt));
+    const searchTerms = query.search
+      ? query.search
+          .trim()
+          .split(/\s+/)
+          .filter((term) => term.length > 0)
+      : [];
+    const searchConditions = searchTerms.map((term) =>
+      or(ilike(user.name, `%${term}%`), ilike(user.email, `%${term}%`))
+    );
+    const searchCondition =
+      searchConditions.length > 0 ? and(baseCondition, ...searchConditions) : baseCondition;
 
     const [dentistsWithUsers, totalResult] = await Promise.all([
       this.db
@@ -268,8 +343,31 @@ export class DentistsService {
   }
 
   async deleteDentist(activeOrganizationId: string | null, dentistId: string): Promise<void> {
-    await checkDentistAccess(this.db, dentistId, activeOrganizationId);
-    await this.db.delete(dentist).where(eq(dentist.id, dentistId));
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    await checkDentistAccess(this.db, dentistId, organizationId);
+
+    await this.db.transaction(async (tx) => {
+      await archiveDentistProfile(tx, organizationId, dentistId);
+    });
+  }
+
+  async restoreDentist(
+    activeOrganizationId: string | null,
+    dentistId: string
+  ): Promise<DentistResponse> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+
+    const [restoredDentist] = await this.db
+      .update(dentist)
+      .set({ deletedAt: null })
+      .where(and(eq(dentist.id, dentistId), eq(dentist.organizationId, organizationId)))
+      .returning({ id: dentist.id });
+
+    if (!restoredDentist) {
+      throw new NotFoundException('Dentist not found');
+    }
+
+    return fetchDentistWithUser(this.db, restoredDentist.id);
   }
 
   async getEligibleMembers(activeOrganizationId: string | null): Promise<EligibleMember[]> {
@@ -277,7 +375,7 @@ export class DentistsService {
     const existingDentistUserIds = this.db
       .select({ userId: dentist.userId })
       .from(dentist)
-      .where(eq(dentist.organizationId, organizationId));
+      .where(and(eq(dentist.organizationId, organizationId), isNull(dentist.deletedAt)));
     const membersResult = await this.db
       .select({
         memberId: member.id,
@@ -308,7 +406,6 @@ export class DentistsService {
     cache?: SubscriptionCache
   ): Promise<DentistResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
-    await checkSubscriptionLimit(this.db, organizationId, 'dentists', cache);
     const memberRecord = await this.db.query.member.findFirst({
       where: and(eq(member.id, memberId), eq(member.organizationId, organizationId)),
     });
@@ -320,17 +417,21 @@ export class DentistsService {
         headers: new Headers(),
         body: { memberId, role: 'dentist', organizationId },
       });
-      const newDentist = await this.db.query.dentist.findFirst({
+      const activeDentist = await this.db.query.dentist.findFirst({
         where: and(
           eq(dentist.userId, memberRecord.userId),
-          eq(dentist.organizationId, organizationId)
+          eq(dentist.organizationId, organizationId),
+          isNull(dentist.deletedAt)
         ),
       });
-      if (!newDentist) {
-        throw new BadRequestException('Failed to create dentist record');
+
+      if (activeDentist) {
+        return fetchDentistWithUser(this.db, activeDentist.id);
       }
-      return fetchDentistWithUser(this.db, newDentist.id);
+
+      return this.createDentist(organizationId, { userId: memberRecord.userId }, cache);
     }
+
     return this.createDentist(organizationId, { userId: memberRecord.userId }, cache);
   }
 }

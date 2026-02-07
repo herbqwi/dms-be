@@ -288,6 +288,34 @@
       "when": 1770196275071,
       "tag": "0040_unusual_slyde",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1770462000000,
+      "tag": "0041_ensure_patient_active_column",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1770548400000,
+      "tag": "0042_add_export_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1770552000000,
+      "tag": "0043_create_treatments",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1770642000000,
+      "tag": "0044_add_treatment_price",
+      "breakpoints": true
     }
   ]
 }

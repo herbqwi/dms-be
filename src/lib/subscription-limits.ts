@@ -1,4 +1,4 @@
-import { and, count, eq } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull } from 'drizzle-orm';
 
 import { SUBSCRIPTION } from '../config/constants';
 import type { Database } from '../db';
@@ -191,9 +191,23 @@ export const getCurrentUsage = async (
   const [branchCount, dentistCount, patientCount, appointmentCount, memberCount] =
     await Promise.all([
       db.select({ count: count() }).from(branch).where(eq(branch.organizationId, organizationId)),
-      db.select({ count: count() }).from(dentist).where(eq(dentist.organizationId, organizationId)),
-      db.select({ count: count() }).from(patient).where(eq(patient.organizationId, organizationId)),
-      db.select({ count: count() }).from(appointment).where(eq(appointment.organizationId, organizationId)),
+      db
+        .select({ count: count() })
+        .from(dentist)
+        .where(and(eq(dentist.organizationId, organizationId), isNull(dentist.deletedAt))),
+      db
+        .select({ count: count() })
+        .from(patient)
+        .where(and(eq(patient.organizationId, organizationId), eq(patient.isActive, true))),
+      db
+        .select({ count: count() })
+        .from(appointment)
+        .where(
+          and(
+            eq(appointment.organizationId, organizationId),
+            inArray(appointment.status, ['scheduled', 'confirmed', 'in_progress'])
+          )
+        ),
       db.select({ count: count() }).from(member).where(eq(member.organizationId, organizationId)),
     ]);
 

@@ -27,11 +27,25 @@ export const uploadImageInputSchema = z.object({
 export type UploadImageInput = z.infer<typeof uploadImageInputSchema>;
 
 export const presignedUploadInputSchema = z.object({
-  category: uploadCategorySchema,
+  category: z.literal('document'),
   fileName: z.string().min(1).max(100),
-  contentType: z.enum(STORAGE_CONFIG.ALLOWED_IMAGE_TYPES),
+  contentType: z.string().min(1).max(255),
   entityId: z.uuid().optional(),
-});
+}).or(
+  z.object({
+    category: z.literal('patient-photo'),
+    fileName: z.string().min(1).max(100),
+    contentType: z.enum(STORAGE_CONFIG.ALLOWED_IMAGE_TYPES),
+    entityId: z.uuid().optional(),
+  })
+).or(
+  z.object({
+    category: z.literal('organization-logo'),
+    fileName: z.string().min(1).max(100),
+    contentType: z.enum(STORAGE_CONFIG.ALLOWED_IMAGE_TYPES),
+    entityId: z.uuid().optional(),
+  })
+);
 
 export type PresignedUploadInput = z.infer<typeof presignedUploadInputSchema>;
 

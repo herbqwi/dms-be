@@ -124,13 +124,15 @@ export const deleteBranchRoute = createRoute({
   method: 'delete',
   path: '/{branchId}',
   tags: ['Branches'],
-  summary: 'Delete a branch',
+  summary: 'Archive a branch',
+  description:
+    'Archives a branch, hard-deletes only future treatment plans in that branch, and keeps historical treatment plans as read-only records',
   request: {
     params: branchIdParam,
   },
   responses: {
     204: {
-      description: 'Branch deleted successfully',
+      description: 'Branch archived successfully',
     },
     401: commonErrorResponses[401],
     403: commonErrorResponses[403],

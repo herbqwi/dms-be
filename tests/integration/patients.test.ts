@@ -6,8 +6,11 @@ import * as schema from '../../src/db/schema';
 import { createTestDb, type TestDatabase } from '../helpers/test-db';
 import {
   createFullTestContext,
+  createTestAppointment,
   createTestDentist,
   createTestPatient,
+  createTestProcedure,
+  createTestTreatment,
   createTestTreatmentPlan,
 } from '../helpers/test-factories';
 import type { ErrorResponse, PaginatedResponse, PatientResponse } from '../helpers/test-types';
@@ -274,7 +277,7 @@ describe('Patients API', () => {
         status: 'completed',
       });
 
-      const inactivePatient = await createTestPatient(db, organizationId, {
+      await createTestPatient(db, organizationId, {
         firstName: 'StatusInactive',
         lastName: 'Patient',
         isActive: false,
@@ -383,6 +386,24 @@ describe('Patients API', () => {
         expect(data[0]).toHaveProperty('lastName');
       }
     });
+
+    test('should support space-separated name search terms', async () => {
+      await createTestPatient(db, organizationId, {
+        firstName: 'Ahmad',
+        lastName: 'Mohd',
+      });
+      const app = createTestApp(db, { userId, organizationId });
+
+      const response = await testRoute(app, 'GET', '/patients/summary', {
+        query: { search: 'Ahmad Mohd' },
+      });
+
+      expect(response.status).toBe(200);
+      const data = (response.body as { data: { firstName: string; lastName: string }[] }).data;
+      expect(data.some((item) => item.firstName === 'Ahmad' && item.lastName === 'Mohd')).toBe(
+        true
+      );
+    });
   });
 
   describe('GET /patients/:patientId - Get patient', () => {
@@ -469,11 +490,36 @@ describe('Patients API', () => {
   });
 
   describe('DELETE /patients/:patientId - Delete patient', () => {
-    test('should delete patient', async () => {
+    test('should archive patient, delete only future appointments, and support restore', async () => {
       const testPatient = await createTestPatient(db, organizationId, {
         firstName: 'Delete',
         lastName: 'Me',
       });
+      const testDentist = await createTestDentist(db, organizationId);
+      const pastStart = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const futureStart = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const pastAppointment = await createTestAppointment(
+        db,
+        organizationId,
+        testPatient.id,
+        testDentist.id,
+        {
+          startTime: pastStart,
+          endTime: new Date(pastStart.getTime() + 60 * 60 * 1000),
+          status: 'completed',
+        }
+      );
+      const futureAppointment = await createTestAppointment(
+        db,
+        organizationId,
+        testPatient.id,
+        testDentist.id,
+        {
+          startTime: futureStart,
+          endTime: new Date(futureStart.getTime() + 60 * 60 * 1000),
+          status: 'scheduled',
+        }
+      );
 
       const app = createTestApp(db, { userId, organizationId });
 
@@ -483,6 +529,31 @@ describe('Patients API', () => {
 
       const getResponse = await testRoute(app, 'GET', `/patients/${testPatient.id}`);
       expect(getResponse.status).toBe(404);
+
+      const [patientRecord, pastAppointmentRecord, futureAppointmentRecord] = await Promise.all([
+        db.query.patient.findFirst({
+          where: (p, { eq: eqOp }) => eqOp(p.id, testPatient.id),
+          columns: { isActive: true },
+        }),
+        db.query.appointment.findFirst({
+          where: (appt, { eq: eqOp }) => eqOp(appt.id, pastAppointment.id),
+          columns: { id: true },
+        }),
+        db.query.appointment.findFirst({
+          where: (appt, { eq: eqOp }) => eqOp(appt.id, futureAppointment.id),
+          columns: { id: true },
+        }),
+      ]);
+
+      expect(patientRecord?.isActive).toBe(false);
+      expect(pastAppointmentRecord).toBeTruthy();
+      expect(futureAppointmentRecord).toBeUndefined();
+
+      const restoreResponse = await testRoute(app, 'POST', `/patients/${testPatient.id}/restore`);
+      expect(restoreResponse.status).toBe(200);
+
+      const restoredGetResponse = await testRoute(app, 'GET', `/patients/${testPatient.id}`);
+      expect(restoredGetResponse.status).toBe(200);
     });
 
     test('should return 404 for non-existent patient', async () => {
@@ -492,6 +563,60 @@ describe('Patients API', () => {
       const response = await testRoute(app, 'DELETE', `/patients/${fakeId}`);
 
       expect(response.status).toBe(404);
+    });
+  });
+
+  describe('GET /patients/:patientId/tooth-history', () => {
+    test('should return treatment metadata for tooth history entries', async () => {
+      const patientRecord = await createTestPatient(db, organizationId, {
+        firstName: 'History',
+        lastName: 'Patient',
+      });
+      const dentistRecord = await createTestDentist(db, organizationId);
+      const treatmentRecord = await createTestTreatment(db, organizationId, {
+        name: 'Canal Therapy',
+        code: 'CANAL',
+        color: '#2563EB',
+        isActive: true,
+      });
+      const planRecord = await createTestTreatmentPlan(
+        db,
+        organizationId,
+        patientRecord.id,
+        dentistRecord.id,
+        { title: 'History Plan' }
+      );
+
+      await createTestProcedure(db, planRecord.id, {
+        name: 'History Procedure',
+        status: 'completed',
+        teethData: {
+          '11': {
+            toothNumber: 11,
+            status: 'warning',
+            comment: 'Needs follow-up',
+            treatmentIds: [treatmentRecord.id],
+          },
+        },
+      });
+
+      const app = createTestApp(db, { userId, organizationId });
+      const response = await testRoute<{
+        data: Array<{
+          toothNumber: number;
+          treatments: Array<{ id: string; color: string; isActive: boolean }>;
+        }>;
+      }>(app, 'GET', `/patients/${patientRecord.id}/tooth-history`);
+
+      expect(response.status).toBe(200);
+      expect(response.body.data.length).toBeGreaterThan(0);
+      expect(response.body.data[0]?.toothNumber).toBe(11);
+      expect(response.body.data[0]?.treatments.length).toBe(1);
+      expect(response.body.data[0]?.treatments[0]).toMatchObject({
+        id: treatmentRecord.id,
+        color: '#2563EB',
+        isActive: true,
+      });
     });
   });
 });

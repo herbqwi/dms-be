@@ -7,7 +7,6 @@ import { db } from '../src/db';
 import * as schema from '../src/db/schema';
 import {
   addMinutes,
-  daysFromNow,
   DEMO_BRANCHES,
   DEMO_DENTISTS,
   DEMO_PATIENTS,
@@ -22,7 +21,6 @@ import {
   randomPastDate,
   randomPaymentMethod,
   randomToothNumber,
-  randomWorkingHour,
   setTimeOnDate,
   TREATMENT_PLAN_TEMPLATES,
 } from './demo-data';

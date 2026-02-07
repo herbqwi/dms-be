@@ -4,10 +4,12 @@ import { and, asc, count, desc, eq, inArray, type SQL, sql, sum } from 'drizzle-
 import type { Database } from '../../../db';
 import {
   appointment,
+  branch,
   dentist,
   invoice,
   patient,
   paymentDistribution,
+  treatment,
   treatmentPlan,
   treatmentProcedure,
   user,
@@ -29,6 +31,7 @@ import {
   checkTreatmentPlanAccess,
   ensureOrganizationAccess,
   fetchTreatmentPlanWithRelations,
+  getTreatmentPlanReadOnlyReasons,
   recalculateAndUpdateEstimatedCost,
   syncLinkedInvoicesTotalAmount,
 } from './treatment-plans.helpers';
@@ -45,6 +48,91 @@ import type {
 const DEFAULT_APPOINTMENT_DURATION_MINUTES = 30;
 
 type DbOrTx = Database | Parameters<Parameters<Database['transaction']>[0]>[0];
+
+type ProcedureToothData = {
+  toothNumber: number;
+  status: 'healthy' | 'warning' | 'danger';
+  comment?: string | null;
+  treatmentIds?: string[];
+};
+
+type ProcedureTeethData = Record<string, ProcedureToothData>;
+
+const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const collectTreatmentIdsFromTeethData = (teethData: unknown): string[] => {
+  if (!isObjectRecord(teethData)) {
+    return [];
+  }
+
+  const treatmentIds = new Set<string>();
+  for (const toothEntry of Object.values(teethData)) {
+    if (!isObjectRecord(toothEntry)) {
+      continue;
+    }
+    const ids = toothEntry.treatmentIds;
+    if (!Array.isArray(ids)) {
+      continue;
+    }
+    for (const id of ids) {
+      if (typeof id === 'string' && id.length > 0) {
+        treatmentIds.add(id);
+      }
+    }
+  }
+
+  return [...treatmentIds];
+};
+
+async function validateTreatmentAssignments(
+  db: DbOrTx,
+  organizationId: string,
+  nextTeethData: unknown,
+  previousTeethData?: unknown
+): Promise<void> {
+  const nextTreatmentIds = collectTreatmentIdsFromTeethData(nextTeethData);
+  if (nextTreatmentIds.length === 0) {
+    return;
+  }
+
+  const existingTreatments = await db
+    .select({
+      id: treatment.id,
+      isActive: treatment.isActive,
+    })
+    .from(treatment)
+    .where(
+      and(
+        eq(treatment.organizationId, organizationId),
+        inArray(treatment.id, nextTreatmentIds)
+      )
+    );
+
+  if (existingTreatments.length !== nextTreatmentIds.length) {
+    throw new BadRequestException(
+      'One or more treatments are invalid for this organization',
+      'INVALID_TREATMENT_ASSIGNMENT'
+    );
+  }
+
+  const existingById = new Map(existingTreatments.map((item) => [item.id, item]));
+  const previousIds = new Set(collectTreatmentIdsFromTeethData(previousTeethData));
+
+  for (const treatmentId of nextTreatmentIds) {
+    const treatmentRow = existingById.get(treatmentId);
+    if (!treatmentRow) {
+      continue;
+    }
+
+    if (!treatmentRow.isActive && !previousIds.has(treatmentId)) {
+      throw new BadRequestException(
+        'Inactive treatments cannot be newly assigned',
+        'INACTIVE_TREATMENT_ASSIGNMENT'
+      );
+    }
+  }
+}
 
 async function createAppointmentForProcedure(
   db: DbOrTx,
@@ -83,11 +171,79 @@ async function deleteAppointmentForProcedure(db: DbOrTx, procedureId: string): P
 export class TreatmentPlansService {
   constructor(private db: Database) {}
 
+  private async assertBranchIsActive(
+    organizationId: string,
+    branchId: string | null | undefined
+  ): Promise<void> {
+    if (!branchId) {
+      return;
+    }
+
+    const branchRecord = await this.db.query.branch.findFirst({
+      where: and(eq(branch.id, branchId), eq(branch.organizationId, organizationId)),
+      columns: { id: true, isActive: true },
+    });
+
+    if (!branchRecord) {
+      throw new BadRequestException('Branch not found in this organization', 'BRANCH_NOT_FOUND');
+    }
+
+    if (!branchRecord.isActive) {
+      throw new BadRequestException(
+        'Cannot modify treatment plan because branch is archived',
+        'BRANCH_ARCHIVED'
+      );
+    }
+  }
+
+  private async getTreatmentPlanState(treatmentPlanId: string): Promise<{
+    branchId: string | null;
+    branchIsActive: boolean | null;
+  }> {
+    const [planState] = await this.db
+      .select({
+        branchId: treatmentPlan.branchId,
+        branchIsActive: branch.isActive,
+      })
+      .from(treatmentPlan)
+      .leftJoin(branch, eq(treatmentPlan.branchId, branch.id))
+      .where(eq(treatmentPlan.id, treatmentPlanId))
+      .limit(1);
+
+    if (!planState) {
+      throw new BadRequestException('Treatment plan not found');
+    }
+
+    return {
+      branchId: planState.branchId,
+      branchIsActive: planState.branchIsActive,
+    };
+  }
+
+  private async assertTreatmentPlanWritable(treatmentPlanId: string): Promise<void> {
+    const planState = await this.getTreatmentPlanState(treatmentPlanId);
+    const readOnlyReasons = getTreatmentPlanReadOnlyReasons(
+      planState.branchId,
+      planState.branchIsActive
+    );
+
+    if (readOnlyReasons.length > 0) {
+      throw new BadRequestException(
+        'Cannot modify a read-only treatment plan',
+        'TREATMENT_PLAN_READ_ONLY',
+        {
+          reasons: readOnlyReasons,
+        }
+      );
+    }
+  }
+
   async createTreatmentPlan(
     activeOrganizationId: string | null,
     input: CreateTreatmentPlanInput
   ): Promise<TreatmentPlanResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    await this.assertBranchIsActive(organizationId, input.branchId);
 
     const proceduresTotalCost =
       input.procedures?.reduce((sum, proc) => sum + (proc.cost || 0), 0) ?? 0;
@@ -95,6 +251,16 @@ export class TreatmentPlansService {
       input.procedures && input.procedures.length > 0
         ? proceduresTotalCost
         : input.estimatedCost || 0;
+
+    if (input.procedures?.length) {
+      for (const procedureInput of input.procedures) {
+        await validateTreatmentAssignments(
+          this.db,
+          organizationId,
+          procedureInput.teethData as ProcedureTeethData | null | undefined
+        );
+      }
+    }
 
     const newPlan = await this.db.transaction(async (tx) => {
       const [plan] = await tx
@@ -219,12 +385,16 @@ export class TreatmentPlansService {
             id: user.id,
             name: user.name,
           },
+          branch: {
+            isActive: branch.isActive,
+          },
           totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
         })
         .from(treatmentPlan)
         .innerJoin(patient, eq(treatmentPlan.patientId, patient.id))
         .innerJoin(dentist, eq(treatmentPlan.dentistId, dentist.id))
         .innerJoin(user, eq(dentist.userId, user.id))
+        .leftJoin(branch, eq(treatmentPlan.branchId, branch.id))
         .leftJoin(invoice, eq(invoice.treatmentPlanId, treatmentPlan.id))
         .where(whereClause)
         .groupBy(
@@ -234,7 +404,8 @@ export class TreatmentPlansService {
           patient.lastName,
           dentist.id,
           user.id,
-          user.name
+          user.name,
+          branch.isActive
         )
         .orderBy(sortDir(orderByField))
         .limit(limit)
@@ -307,17 +478,26 @@ export class TreatmentPlansService {
       }
     }
 
-    const serializedPlans = plansWithRelations.map((row) => ({
-      ...row.treatmentPlan,
-      totalPaid: Number(row.totalPaid),
-      patient: row.patient,
-      dentist: {
-        id: row.dentist.id,
-        user: row.user,
-      },
-      procedures: includeProcedures ? (proceduresMap.get(row.treatmentPlan.id) ?? []) : undefined,
-      invoice: invoicesMap.get(row.treatmentPlan.id) ?? null,
-    }));
+    const serializedPlans = plansWithRelations.map((row) => {
+      const readOnlyReasons = getTreatmentPlanReadOnlyReasons(
+        row.treatmentPlan.branchId,
+        row.branch?.isActive
+      );
+
+      return {
+        ...row.treatmentPlan,
+        totalPaid: Number(row.totalPaid),
+        patient: row.patient,
+        dentist: {
+          id: row.dentist.id,
+          user: row.user,
+        },
+        procedures: includeProcedures ? (proceduresMap.get(row.treatmentPlan.id) ?? []) : undefined,
+        invoice: invoicesMap.get(row.treatmentPlan.id) ?? null,
+        isReadOnly: readOnlyReasons.length > 0,
+        readOnlyReasons,
+      };
+    });
 
     const total = totalResult[0]?.count ?? 0;
 
@@ -338,6 +518,9 @@ export class TreatmentPlansService {
     input: UpdateTreatmentPlanInput
   ): Promise<TreatmentPlanResponse> {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
+    await this.assertTreatmentPlanWritable(treatmentPlanId);
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    await this.assertBranchIsActive(organizationId, input.branchId);
 
     if (input.status !== undefined) {
       const currentPlan = await this.db.query.treatmentPlan.findFirst({
@@ -383,6 +566,7 @@ export class TreatmentPlansService {
     treatmentPlanId: string
   ): Promise<void> {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
+    await this.assertTreatmentPlanWritable(treatmentPlanId);
 
     await this.db.transaction(async (tx) => {
       const linkedInvoice = await tx.query.invoice.findFirst({
@@ -414,6 +598,13 @@ export class TreatmentPlansService {
   ): Promise<ProcedureResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
+    await this.assertTreatmentPlanWritable(treatmentPlanId);
+
+    await validateTreatmentAssignments(
+      this.db,
+      organizationId,
+      input.teethData as ProcedureTeethData | null | undefined
+    );
 
     return this.db.transaction(async (tx) => {
       const [planDetails] = await tx
@@ -494,6 +685,7 @@ export class TreatmentPlansService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
     await checkProcedureAccess(this.db, procedureId, treatmentPlanId);
+    await this.assertTreatmentPlanWritable(treatmentPlanId);
 
     const nullableFields: (keyof UpdateProcedureInput)[] = [
       'description',
@@ -517,6 +709,23 @@ export class TreatmentPlansService {
 
       if (!planDetails) {
         throw new BadRequestException('Treatment plan not found');
+      }
+
+      if ('teethData' in input) {
+        const [existingProcedure] = await tx
+          .select({
+            teethData: treatmentProcedure.teethData,
+          })
+          .from(treatmentProcedure)
+          .where(eq(treatmentProcedure.id, procedureId))
+          .limit(1);
+
+        await validateTreatmentAssignments(
+          tx,
+          organizationId,
+          input.teethData as ProcedureTeethData | null | undefined,
+          existingProcedure?.teethData
+        );
       }
 
       const [updatedProcedure] = await tx
@@ -596,6 +805,7 @@ export class TreatmentPlansService {
   ): Promise<void> {
     await checkTreatmentPlanAccess(this.db, treatmentPlanId, activeOrganizationId);
     await checkProcedureAccess(this.db, procedureId, treatmentPlanId);
+    await this.assertTreatmentPlanWritable(treatmentPlanId);
 
     await this.db.transaction(async (tx) => {
       await deleteAppointmentForProcedure(tx, procedureId);

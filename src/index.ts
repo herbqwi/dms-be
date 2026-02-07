@@ -16,15 +16,29 @@ import { auth } from './config/auth';
 import { RATE_LIMIT } from './config/constants';
 import { env } from './config/env';
 import { logger, requestLogger } from './config/logger';
+import {
+  addSentryRequestContext,
+  clearSentryUserContext,
+  initSentry,
+  setSentryUserContext,
+  setupSentryErrorHandler,
+  trackJourneyRequestEnd,
+  trackJourneyRequestStart,
+} from './config/sentry';
 import { checkDatabaseHealth, closeDatabaseConnection, db } from './db';
 import { validationHook } from './lib/openapi-hook';
+import { startExportJobRunner, stopExportJobRunner } from './lib/exports/runner';
 import { startScheduledJobs, stopScheduledJobs } from './lib/scheduled-jobs';
 import { errorHandler, notFoundHandler } from './middlewares/error-handler';
 import type { AppVariables } from './types/hono';
 
+initSentry();
+
 const app = new OpenAPIHono<{ Variables: AppVariables }>({
   defaultHook: validationHook,
 });
+
+setupSentryErrorHandler(app);
 
 app.use(
   '*',
@@ -37,6 +51,29 @@ app.use(
 app.use('*', requestId());
 app.use('*', timing());
 app.use('*', requestLogger());
+app.use('*', async (c, next) => {
+  const startedAt = performance.now();
+  const method = c.req.method;
+  const path = c.req.path;
+  const requestId = c.req.header('x-request-id') || undefined;
+  const userAgent = c.req.header('user-agent') || undefined;
+
+  addSentryRequestContext(c);
+  trackJourneyRequestStart({ method, path, requestId, userAgent });
+
+  try {
+    await next();
+  } finally {
+    trackJourneyRequestEnd({
+      method,
+      path,
+      requestId,
+      userAgent,
+      status: c.res.status,
+      durationMs: Math.round(performance.now() - startedAt),
+    });
+  }
+});
 
 if (env.NODE_ENV === 'production' && (!env.CORS_ORIGIN || env.CORS_ORIGIN === '*')) {
   logger.warn('⚠️  CORS is set to wildcard (*) in production - this is a security risk!');
@@ -85,6 +122,7 @@ app.use('*', async (c, next) => {
   const session = await auth.api.getSession({ headers: c.req.raw.headers });
 
   if (!session) {
+    clearSentryUserContext();
     c.set('user', null);
     c.set('session', null);
     c.set('activeOrganizationId', null);
@@ -97,8 +135,16 @@ app.use('*', async (c, next) => {
   const sessionData = session.session as typeof session.session & {
     activeOrganizationId?: string | null | undefined;
   };
+  const activeOrganizationId = sessionData.activeOrganizationId || null;
 
-  c.set('activeOrganizationId', sessionData.activeOrganizationId || null);
+  c.set('activeOrganizationId', activeOrganizationId);
+
+  setSentryUserContext({
+    id: session.user.id,
+    email: session.user.email,
+    name: session.user.name,
+    activeOrganizationId,
+  });
 
   return next();
 });
@@ -160,6 +206,7 @@ const server = Bun.serve({
 logger.info(`Server running at http://${host}:${port}`);
 
 startScheduledJobs(db);
+await startExportJobRunner(db);
 
 const SHUTDOWN_TIMEOUT = 30000;
 
@@ -176,6 +223,7 @@ const shutdown = async (signal: string) => {
     logger.info('Server stopped accepting new connections');
 
     stopScheduledJobs();
+    stopExportJobRunner();
 
     await closeDatabaseConnection();
 

@@ -49,20 +49,38 @@ describe('Dashboard API', () => {
       const response = await testRoute(app, 'GET', '/dashboard/stats');
 
       expect(response.status).toBe(200);
-      expect(response.body).toHaveProperty('newPatients');
+      expect(response.body).toHaveProperty('revenue');
       expect(response.body).toHaveProperty('outstandingInvoices');
       expect(response.body).toHaveProperty('activeTreatmentPlans');
     });
 
-    test('should count new patients this week', async () => {
-      await createTestPatient(db, organizationId);
+    test('should return revenue for current dentist payments', async () => {
+      const patient = await createTestPatient(db, organizationId);
+      const treatmentPlan = await createTestTreatmentPlan(
+        db,
+        organizationId,
+        patient.id,
+        dentistId
+      );
+      const invoice = await createTestInvoice(db, organizationId, patient.id, {
+        treatmentPlanId: treatmentPlan.id,
+        totalAmount: 7500,
+        paidAmount: 0,
+        status: 'pending',
+      });
+      await createTestPayment(db, invoice.id, {
+        amount: 7500,
+        organizationId,
+      });
+
       const app = createTestApp(db, { userId, organizationId });
 
       const response = await testRoute(app, 'GET', '/dashboard/stats');
 
       expect(response.status).toBe(200);
-      const body = response.body as { newPatients: { count: number } };
-      expect(body.newPatients.count).toBeGreaterThanOrEqual(1);
+      const body = response.body as { revenue: { total: number; paymentsCount: number } };
+      expect(body.revenue.total).toBeGreaterThanOrEqual(7500);
+      expect(body.revenue.paymentsCount).toBeGreaterThanOrEqual(1);
     });
 
     test('should count outstanding invoices for current dentist', async () => {

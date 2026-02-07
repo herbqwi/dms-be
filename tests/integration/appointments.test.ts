@@ -47,7 +47,7 @@ describe('Appointments API', () => {
     test('should create appointment with valid data', async () => {
       const app = createTestApp(db, { userId, organizationId });
 
-      const startTime = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const startTime = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
       const endTime = new Date(startTime.getTime() + 60 * 60 * 1000);
 
       const response = await testRoute(app, 'POST', '/appointments', {
@@ -70,7 +70,7 @@ describe('Appointments API', () => {
     test('should create appointment with title', async () => {
       const app = createTestApp(db, { userId, organizationId });
 
-      const startTime = new Date(Date.now() + 48 * 60 * 60 * 1000);
+      const startTime = new Date(Date.now() + 31 * 24 * 60 * 60 * 1000);
       const endTime = new Date(startTime.getTime() + 60 * 60 * 1000);
 
       const response = await testRoute(app, 'POST', '/appointments', {
@@ -357,8 +357,97 @@ describe('Appointments API', () => {
     });
   });
 
+  describe('Read-only appointment behavior', () => {
+    test('should mark appointment as read-only when dentist is archived', async () => {
+      const readOnlyPatient = await createTestPatient(db, organizationId);
+      const readOnlyDentist = await createTestDentist(db, organizationId);
+      const pastStart = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const readOnlyAppointment = await createTestAppointment(
+        db,
+        organizationId,
+        readOnlyPatient.id,
+        readOnlyDentist.id,
+        {
+          startTime: pastStart,
+          endTime: new Date(pastStart.getTime() + 60 * 60 * 1000),
+          status: 'completed',
+        }
+      );
+
+      const app = createTestApp(db, { userId, organizationId });
+      const archiveDentistResponse = await testRoute(
+        app,
+        'DELETE',
+        `/dentists/${readOnlyDentist.id}`
+      );
+      expect(archiveDentistResponse.status).toBe(204);
+
+      const detailResponse = await testRoute(
+        app,
+        'GET',
+        `/appointments/${readOnlyAppointment.id}`
+      );
+      expect(detailResponse.status).toBe(200);
+      expect(detailResponse.body).toHaveProperty('isReadOnly', true);
+      expect(detailResponse.body).toHaveProperty('readOnlyReasons');
+      expect(
+        (detailResponse.body as { readOnlyReasons: string[] }).readOnlyReasons
+      ).toContain('DENTIST_ARCHIVED');
+
+      const updateResponse = await testRoute(
+        app,
+        'PATCH',
+        `/appointments/${readOnlyAppointment.id}`,
+        { body: { notes: 'Should be blocked' } }
+      );
+      expect(updateResponse.status).toBe(400);
+
+      const deleteResponse = await testRoute(
+        app,
+        'DELETE',
+        `/appointments/${readOnlyAppointment.id}`
+      );
+      expect(deleteResponse.status).toBe(400);
+    });
+
+    test('should keep historical appointments visible when patient is archived', async () => {
+      const archivedPatient = await createTestPatient(db, organizationId);
+      const activeDentist = await createTestDentist(db, organizationId);
+      const pastStart = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+      const archivedPatientAppointment = await createTestAppointment(
+        db,
+        organizationId,
+        archivedPatient.id,
+        activeDentist.id,
+        {
+          startTime: pastStart,
+          endTime: new Date(pastStart.getTime() + 60 * 60 * 1000),
+          status: 'completed',
+        }
+      );
+
+      const app = createTestApp(db, { userId, organizationId });
+      const archivePatientResponse = await testRoute(
+        app,
+        'DELETE',
+        `/patients/${archivedPatient.id}`
+      );
+      expect(archivePatientResponse.status).toBe(204);
+
+      const listResponse = await testRoute(app, 'GET', '/appointments', {
+        query: { page: '1', limit: '100' },
+      });
+      expect(listResponse.status).toBe(200);
+      const data = (listResponse.body as { data: { id: string; isReadOnly: boolean; readOnlyReasons: string[] }[] }).data;
+      const appointmentItem = data.find((item) => item.id === archivedPatientAppointment.id);
+      expect(appointmentItem).toBeTruthy();
+      expect(appointmentItem?.isReadOnly).toBe(true);
+      expect(appointmentItem?.readOnlyReasons).toContain('PATIENT_ARCHIVED');
+    });
+  });
+
   describe('DELETE /appointments/:appointmentId - Delete appointment', () => {
-    test('should delete appointment', async () => {
+    test('should soft delete appointment by setting status to cancelled', async () => {
       const testAppointment = await createTestAppointment(
         db,
         organizationId,
@@ -373,7 +462,8 @@ describe('Appointments API', () => {
       expect(response.status).toBe(204);
 
       const getResponse = await testRoute(app, 'GET', `/appointments/${testAppointment.id}`);
-      expect(getResponse.status).toBe(404);
+      expect(getResponse.status).toBe(200);
+      expect(getResponse.body).toHaveProperty('status', 'cancelled');
     });
 
     test('should return 404 for non-existent appointment', async () => {

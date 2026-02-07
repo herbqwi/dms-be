@@ -17,7 +17,6 @@ import {
   dentist,
   expense,
   invoice,
-  patient,
   payment,
   treatmentPlan,
 } from '../../../db/schema';
@@ -38,15 +37,10 @@ export class DashboardService {
       where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
     });
     const dentistId = currentDentist?.id;
-
-    const [totalPatients] = await this.db
-      .select({ count: count() })
-      .from(patient)
-      .where(eq(patient.organizationId, organizationId));
-
-    const totalPatientsCount = totalPatients?.count ?? 0;
-
+    let revenueResult = { total: 0, paymentsCount: 0 };
     let outstandingInvoicesResult = { total: 0, count: 0 };
+    let activeTreatmentPlansCount = 0;
+
     if (dentistId) {
       const treatmentPlanIds = await this.db
         .select({ id: treatmentPlan.id })
@@ -59,30 +53,52 @@ export class DashboardService {
         );
       const planIds = treatmentPlanIds.map((p) => p.id);
       if (planIds.length > 0) {
-        const [invoiceStats] = await this.db
-          .select({
-            count: count(),
-            total:
-              sql<number>`GREATEST(COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0), 0)::integer`.as(
-                'total'
-              ),
-          })
-          .from(invoice)
-          .where(
-            and(
-              eq(invoice.organizationId, organizationId),
-              inArray(invoice.treatmentPlanId, planIds),
-              inArray(invoice.status, ['pending', 'partial', 'overdue'])
-            )
-          );
+        const [revenueRows, invoiceRows] = await Promise.all([
+          this.db
+            .select({
+              total: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer`.as('total'),
+              paymentsCount: count(),
+            })
+            .from(payment)
+            .innerJoin(invoice, eq(payment.invoiceId, invoice.id))
+            .where(
+              and(
+                eq(invoice.organizationId, organizationId),
+                inArray(invoice.treatmentPlanId, planIds),
+                sql`${invoice.status} != 'cancelled'`
+              )
+            ),
+          this.db
+            .select({
+              count: count(),
+              total:
+                sql<number>`GREATEST(COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0), 0)::integer`.as(
+                  'total'
+                ),
+            })
+            .from(invoice)
+            .where(
+              and(
+                eq(invoice.organizationId, organizationId),
+                inArray(invoice.treatmentPlanId, planIds),
+                inArray(invoice.status, ['pending', 'partial', 'overdue'])
+              )
+            ),
+        ]);
+        const revenueStats = revenueRows[0];
+        const invoiceStats = invoiceRows[0];
+
+        revenueResult = {
+          total: Number(revenueStats?.total ?? 0),
+          paymentsCount: revenueStats?.paymentsCount ?? 0,
+        };
+
         outstandingInvoicesResult = {
           total: Number(invoiceStats?.total ?? 0),
           count: invoiceStats?.count ?? 0,
         };
       }
-    }
-    let activeTreatmentPlansCount = 0;
-    if (dentistId) {
+
       const [result] = await this.db
         .select({ count: count() })
         .from(treatmentPlan)
@@ -96,11 +112,7 @@ export class DashboardService {
       activeTreatmentPlansCount = result?.count ?? 0;
     }
     return {
-      newPatients: {
-        count: totalPatientsCount,
-        change: 0,
-        changePercent: 0,
-      },
+      revenue: revenueResult,
       outstandingInvoices: outstandingInvoicesResult,
       activeTreatmentPlans: {
         count: activeTreatmentPlansCount,

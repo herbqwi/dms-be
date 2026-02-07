@@ -11,6 +11,7 @@ export const notificationTypeSchema = z.enum([
   'first_patient',
   'appointment_assigned',
   'permission_changed',
+  'export_ready',
 ]);
 
 export const notificationResponseSchema = z.object({

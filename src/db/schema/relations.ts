@@ -6,6 +6,7 @@ import { account, session, user } from './auth.schema';
 import { branch } from './branches.schema';
 import { dentist } from './dentists.schema';
 import { expense, expenseItem } from './expenses.schema';
+import { exportJob } from './exports.schema';
 import { invoice, payment, paymentDistribution } from './invoices.schema';
 import { notification } from './notifications.schema';
 import { invitation, member, organization } from './organization.schema';
@@ -15,6 +16,7 @@ import { patient } from './patients.schema';
 import { memberPermission, permission, role, rolePermission } from './rbac.schema';
 import { branchStock, procedureStockItem, stockItem } from './stock.schema';
 import { treatmentPlan, treatmentProcedure } from './treatment-plans.schema';
+import { treatment } from './treatments.schema';
 import { userPreferences } from './user-preferences.schema';
 
 export const userRelations = relations(user, ({ one, many }) => ({
@@ -23,6 +25,7 @@ export const userRelations = relations(user, ({ one, many }) => ({
   members: many(member),
   dentistProfiles: many(dentist),
   notifications: many(notification),
+  exportJobsCreated: many(exportJob),
   preferences: one(userPreferences),
 }));
 
@@ -53,6 +56,8 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   notifications: many(notification),
   stockItems: many(stockItem),
   expenses: many(expense),
+  treatments: many(treatment),
+  exportJobs: many(exportJob),
 }));
 
 export const memberRelations = relations(member, ({ one, many }) => ({
@@ -87,6 +92,7 @@ export const branchRelations = relations(branch, ({ one, many }) => ({
   branchStocks: many(branchStock),
   procedureStockItems: many(procedureStockItem),
   expenses: many(expense),
+  exportJobs: many(exportJob),
 }));
 
 export const patientRelations = relations(patient, ({ one, many }) => ({
@@ -272,6 +278,21 @@ export const notificationRelations = relations(notification, ({ one }) => ({
   }),
 }));
 
+export const exportJobRelations = relations(exportJob, ({ one }) => ({
+  organization: one(organization, {
+    fields: [exportJob.organizationId],
+    references: [organization.id],
+  }),
+  createdByUser: one(user, {
+    fields: [exportJob.createdByUserId],
+    references: [user.id],
+  }),
+  branch: one(branch, {
+    fields: [exportJob.branchId],
+    references: [branch.id],
+  }),
+}));
+
 export const auditLogRelations = relations(auditLog, ({ one }) => ({
   user: one(user, {
     fields: [auditLog.userId],
@@ -298,6 +319,13 @@ export const stockItemRelations = relations(stockItem, ({ one, many }) => ({
   branchStocks: many(branchStock),
   procedureStockItems: many(procedureStockItem),
   expenseItems: many(expenseItem),
+}));
+
+export const treatmentRelations = relations(treatment, ({ one }) => ({
+  organization: one(organization, {
+    fields: [treatment.organizationId],
+    references: [organization.id],
+  }),
 }));
 
 export const branchStockRelations = relations(branchStock, ({ one }) => ({

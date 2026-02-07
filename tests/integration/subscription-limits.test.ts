@@ -170,6 +170,35 @@ describe('Subscription Limits Enforcement', () => {
     expect(body.error?.message).toContain('Dentist limit reached');
   });
 
+  test('STARTER: archived dentists should not count toward dentist limit', async () => {
+    const { organizationId, userId } = contexts.starter!;
+    const app = createTestApp(db, { userId, organizationId });
+
+    const dentistToArchive = await db.query.dentist.findFirst({
+      where: (d, { and, eq, isNull }) =>
+        and(eq(d.organizationId, organizationId), isNull(d.deletedAt)),
+      columns: { id: true },
+    });
+    expect(dentistToArchive).toBeTruthy();
+
+    const archiveResponse = await testRoute(
+      app,
+      'DELETE',
+      `/dentists/${dentistToArchive!.id}`
+    );
+    expect(archiveResponse.status).toBe(204);
+
+    const newUser = await createTestUser(db);
+    const createResponse = await testRoute(app, 'POST', '/dentists', {
+      body: {
+        userId: newUser.id,
+        licenseNumber: 'RESTORED-SLOT',
+      },
+    });
+
+    expect(createResponse.status).toBe(201);
+  });
+
   test('STARTER: should enforce patient limit when reached', async () => {
     const { organizationId, userId, subscriptionId } = contexts.starter!;
 
@@ -205,6 +234,33 @@ describe('Subscription Limits Enforcement', () => {
     expect(response.status).toBe(403);
     const body = response.body as { error?: { message?: string } };
     expect(body.error?.message).toContain('Patient limit reached');
+  });
+
+  test('STARTER: archived patients should not count toward patient limit', async () => {
+    const { organizationId, userId } = contexts.starter!;
+    const app = createTestApp(db, { userId, organizationId });
+
+    const activePatient = await db.query.patient.findFirst({
+      where: (p, { and, eq }) =>
+        and(eq(p.organizationId, organizationId), eq(p.isActive, true)),
+      columns: { id: true },
+    });
+    expect(activePatient).toBeTruthy();
+
+    const archiveResponse = await testRoute(
+      app,
+      'DELETE',
+      `/patients/${activePatient!.id}`
+    );
+    expect(archiveResponse.status).toBe(204);
+
+    const createResponse = await testRoute(app, 'POST', '/patients', {
+      body: {
+        firstName: 'Archive',
+        lastName: 'FreedSlot',
+      },
+    });
+    expect(createResponse.status).toBe(201);
   });
 
   test('PROFESSIONAL: should allow creating up to 3 branches', async () => {

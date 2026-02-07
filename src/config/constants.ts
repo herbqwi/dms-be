@@ -219,6 +219,16 @@ export const TREATMENT_PLAN = {
   NOTES_MAX_LENGTH: 2000,
 } as const;
 
+export const TREATMENT = {
+  NAME_MIN_LENGTH: 1,
+  NAME_MAX_LENGTH: 255,
+  CODE_MAX_LENGTH: 64,
+  DESCRIPTION_MAX_LENGTH: 1000,
+  COLOR_REGEX: /^#[0-9A-Fa-f]{6}$/,
+  PRICE_MIN: 0,
+  PRICE_MAX: 1_000_000,
+} as const;
+
 export const INVOICE = {
   TITLE_MIN_LENGTH: 1,
   TITLE_MAX_LENGTH: 255,

@@ -106,10 +106,19 @@ export const toothHistoryQuerySchema = z.object({
   toothNumber: z.coerce.number().int().min(11).max(48).optional(),
 });
 
+export const toothHistoryTreatmentSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  code: z.string().nullish(),
+  color: z.string(),
+  isActive: z.boolean(),
+});
+
 export const toothHistoryItemSchema = z.object({
   toothNumber: z.number().int(),
   status: z.enum(['healthy', 'warning', 'danger']),
   comment: z.string().nullish(),
+  treatments: z.array(toothHistoryTreatmentSchema),
   procedureName: z.string(),
   procedureId: z.uuid(),
   treatmentPlanId: z.uuid(),

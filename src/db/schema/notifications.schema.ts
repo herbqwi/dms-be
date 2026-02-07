@@ -10,6 +10,7 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   'first_patient',
   'appointment_assigned',
   'permission_changed',
+  'export_ready',
 ]);
 
 export const notification = pgTable(

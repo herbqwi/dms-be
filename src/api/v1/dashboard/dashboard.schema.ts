@@ -1,10 +1,9 @@
 import { z } from '@hono/zod-openapi';
 
 export const kpiStatsResponseSchema = z.object({
-  newPatients: z.object({
-    count: z.number().int(),
-    change: z.number().int(),
-    changePercent: z.number(),
+  revenue: z.object({
+    total: z.number().int(),
+    paymentsCount: z.number().int(),
   }),
   outstandingInvoices: z.object({
     total: z.number().int(),

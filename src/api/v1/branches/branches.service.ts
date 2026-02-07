@@ -1,8 +1,8 @@
-import { and, asc, count, desc, eq, ilike, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 
 import { ERROR_MESSAGES } from '../../../config/constants';
 import type { Database } from '../../../db';
-import { branch } from '../../../db/schema';
+import { appointment, branch, treatmentPlan } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -25,6 +25,72 @@ import type {
 
 export class BranchesService {
   constructor(private db: Database) {}
+
+  private async deleteFutureTreatmentPlansForBranch(
+    tx: Parameters<Parameters<Database['transaction']>[0]>[0],
+    organizationId: string,
+    branchId: string
+  ): Promise<void> {
+    const hasFutureActivity = sql`(
+      EXISTS (
+        SELECT 1
+        FROM "appointment" a
+        WHERE a."treatment_plan_id" = ${treatmentPlan.id}
+          AND a."start_time" > NOW()
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM "treatment_procedure" p
+        WHERE p."treatment_plan_id" = ${treatmentPlan.id}
+          AND p."scheduled_at" > NOW()
+      )
+    )`;
+
+    const hasPastOrCurrentActivity = sql`(
+      EXISTS (
+        SELECT 1
+        FROM "appointment" a
+        WHERE a."treatment_plan_id" = ${treatmentPlan.id}
+          AND a."start_time" <= NOW()
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM "treatment_procedure" p
+        WHERE p."treatment_plan_id" = ${treatmentPlan.id}
+          AND p."scheduled_at" <= NOW()
+      )
+    )`;
+
+    const plansToDelete = await tx
+      .select({ id: treatmentPlan.id })
+      .from(treatmentPlan)
+      .where(
+        and(
+          eq(treatmentPlan.organizationId, organizationId),
+          eq(treatmentPlan.branchId, branchId),
+          or(hasFutureActivity, inArray(treatmentPlan.status, ['pending', 'in_progress'])),
+          sql`NOT ${hasPastOrCurrentActivity}`
+        )
+      );
+
+    const planIds = plansToDelete.map((plan) => plan.id);
+    if (planIds.length === 0) {
+      return;
+    }
+
+    await tx
+      .delete(appointment)
+      .where(
+        and(
+          eq(appointment.organizationId, organizationId),
+          inArray(appointment.treatmentPlanId, planIds)
+        )
+      );
+
+    await tx
+      .delete(treatmentPlan)
+      .where(and(eq(treatmentPlan.organizationId, organizationId), inArray(treatmentPlan.id, planIds)));
+  }
 
   async createBranch(
     activeOrganizationId: string | null,
@@ -173,22 +239,27 @@ export class BranchesService {
   }
 
   async deleteBranch(activeOrganizationId: string | null, branchId: string): Promise<void> {
-    await checkBranchAccess(this.db, branchId, activeOrganizationId);
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    await checkBranchAccess(this.db, branchId, organizationId);
 
     const existingBranch = await this.db.query.branch.findFirst({
-      where: (branches, { eq }) => eq(branches.id, branchId),
+      where: and(eq(branch.id, branchId), eq(branch.organizationId, organizationId)),
     });
 
     if (!existingBranch) {
       throw new NotFoundException('Branch not found');
     }
 
-    if (existingBranch.isMain) {
+    if (existingBranch.isMain && existingBranch.isActive) {
       const [mainBranchCountResult] = await this.db
         .select({ count: count() })
         .from(branch)
         .where(
-          and(eq(branch.organizationId, existingBranch.organizationId), eq(branch.isMain, true))
+          and(
+            eq(branch.organizationId, existingBranch.organizationId),
+            eq(branch.isMain, true),
+            eq(branch.isActive, true)
+          )
         );
 
       const mainBranchCount = mainBranchCountResult?.count ?? 0;
@@ -197,6 +268,13 @@ export class BranchesService {
       }
     }
 
-    await this.db.delete(branch).where(eq(branch.id, branchId));
+    await this.db.transaction(async (tx) => {
+      await this.deleteFutureTreatmentPlansForBranch(tx, organizationId, branchId);
+
+      await tx
+        .update(branch)
+        .set({ isActive: false })
+        .where(and(eq(branch.id, branchId), eq(branch.organizationId, organizationId)));
+    });
   }
 }

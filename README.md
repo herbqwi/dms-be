@@ -18,6 +18,25 @@ bun install
 
 Copy `.env.example` to `.env` and configure the required variables.
 
+## Sentry Monitoring
+
+Sentry is integrated for backend request journey tracking, user-context tagging, and server error capture.
+
+- Request journey breadcrumbs are recorded for each API call (method, path, status, and duration).
+- Authenticated user and active organization are attached to Sentry scope.
+- Health-check routes are excluded from tracing noise.
+- Sentry is disabled automatically when `SENTRY_DSN` is empty.
+
+```env
+SENTRY_DSN=
+SENTRY_ENVIRONMENT=
+SENTRY_RELEASE=
+SENTRY_TRACES_SAMPLE_RATE=
+SENTRY_MAX_BREADCRUMBS=
+SENTRY_DEBUG=
+SENTRY_SEND_DEFAULT_PII=
+```
+
 ## Stripe Configuration
 
 The subscription system uses Stripe for payment processing. Proper webhook configuration is **critical** for subscription status updates.

@@ -19,7 +19,7 @@ export const getKpiStatsRoute = createRoute({
   tags,
   summary: 'Get KPI statistics',
   description:
-    'Returns KPI metrics including new patients (weekly), outstanding invoices, and active treatment plans for the current dentist',
+    'Returns KPI metrics including revenue, outstanding invoices, and active treatment plans for the current dentist',
   responses: {
     200: {
       description: 'KPI statistics',

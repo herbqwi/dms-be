@@ -184,6 +184,30 @@ export const createTestProcedure = async (
   return procedure!;
 };
 
+export const createTestTreatment = async (
+  db: TestDatabase,
+  organizationId: string,
+  overrides?: Partial<schema.NewTreatment>
+) => {
+  const id = uniqueId();
+  const [createdTreatment] = await db
+    .insert(schema.treatment)
+    .values({
+      organizationId,
+      name: overrides?.name || `Treatment ${id}`,
+      code: overrides?.code || `TR-${id}`,
+      description: overrides?.description ?? null,
+      color: overrides?.color || '#3B82F6',
+      price: overrides?.price ?? 0,
+      sortOrder: overrides?.sortOrder ?? 0,
+      isActive: overrides?.isActive ?? true,
+      ...overrides,
+    })
+    .returning();
+
+  return createdTreatment!;
+};
+
 export const createTestInvoice = async (
   db: TestDatabase,
   organizationId: string,

@@ -1,10 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Sql } from 'postgres';
 
 import * as schema from '../../src/db/schema';
 import { createTestDb, type TestDatabase } from '../helpers/test-db';
-import { createFullTestContext, createTestBranch } from '../helpers/test-factories';
+import {
+  createFullTestContext,
+  createTestAppointment,
+  createTestBranch,
+  createTestDentist,
+  createTestPatient,
+  createTestTreatmentPlan,
+} from '../helpers/test-factories';
 import type { BranchResponse, ErrorResponse, PaginatedResponse } from '../helpers/test-types';
 import { createTestApp, testRoute } from '../helpers/test-utils';
 
@@ -379,12 +386,74 @@ describe('Branches API', () => {
   });
 
   describe('DELETE /branches/:branchId - Delete branch', () => {
-    test('should delete branch', async () => {
+    test('should archive branch and delete only fully future treatment plans', async () => {
       const testBranch = await createTestBranch(db, organizationId, {
         name: 'Delete Test Branch',
         code: 'DELETE-TEST',
         isMain: false,
       });
+      const testPatient = await createTestPatient(db, organizationId);
+      const testDentist = await createTestDentist(db, organizationId);
+
+      const historicalPlan = await createTestTreatmentPlan(
+        db,
+        organizationId,
+        testPatient.id,
+        testDentist.id,
+        {
+          branchId: testBranch.id,
+          title: 'Historical Plan',
+        }
+      );
+      await createTestAppointment(
+        db,
+        organizationId,
+        testPatient.id,
+        testDentist.id,
+        {
+          treatmentPlanId: historicalPlan.id,
+          branchId: testBranch.id,
+          startTime: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+          endTime: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000 + 60 * 60 * 1000),
+          status: 'completed',
+        }
+      );
+
+      const futurePlan = await createTestTreatmentPlan(
+        db,
+        organizationId,
+        testPatient.id,
+        testDentist.id,
+        {
+          branchId: testBranch.id,
+          title: 'Future Plan',
+        }
+      );
+      await createTestAppointment(
+        db,
+        organizationId,
+        testPatient.id,
+        testDentist.id,
+        {
+          treatmentPlanId: futurePlan.id,
+          branchId: testBranch.id,
+          startTime: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000),
+          endTime: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000 + 60 * 60 * 1000),
+          status: 'scheduled',
+        }
+      );
+
+      const unscheduledFuturePlan = await createTestTreatmentPlan(
+        db,
+        organizationId,
+        testPatient.id,
+        testDentist.id,
+        {
+          branchId: testBranch.id,
+          title: 'Unscheduled Future Plan',
+          status: 'pending',
+        }
+      );
 
       const app = createTestApp(db, { userId, organizationId });
 
@@ -393,7 +462,53 @@ describe('Branches API', () => {
       expect(response.status).toBe(204);
 
       const getResponse = await testRoute(app, 'GET', `/branches/${testBranch.id}`);
-      expect(getResponse.status).toBe(404);
+      expect(getResponse.status).toBe(200);
+      expect(getResponse.body).toHaveProperty('isActive', false);
+
+      const deletedFuturePlan = await db.query.treatmentPlan.findFirst({
+        where: and(
+          eq(schema.treatmentPlan.id, futurePlan.id),
+          eq(schema.treatmentPlan.organizationId, organizationId)
+        ),
+      });
+      expect(deletedFuturePlan).toBeUndefined();
+
+      const deletedUnscheduledFuturePlan = await db.query.treatmentPlan.findFirst({
+        where: and(
+          eq(schema.treatmentPlan.id, unscheduledFuturePlan.id),
+          eq(schema.treatmentPlan.organizationId, organizationId)
+        ),
+      });
+      expect(deletedUnscheduledFuturePlan).toBeUndefined();
+
+      const retainedHistoricalPlan = await db.query.treatmentPlan.findFirst({
+        where: and(
+          eq(schema.treatmentPlan.id, historicalPlan.id),
+          eq(schema.treatmentPlan.organizationId, organizationId)
+        ),
+      });
+      expect(retainedHistoricalPlan).toBeDefined();
+
+      const historicalPlanResponse = await testRoute(
+        app,
+        'GET',
+        `/treatment-plans/${historicalPlan.id}`
+      );
+      expect(historicalPlanResponse.status).toBe(200);
+      expect(historicalPlanResponse.body).toHaveProperty('isReadOnly', true);
+      expect(
+        (historicalPlanResponse.body as { readOnlyReasons: string[] }).readOnlyReasons
+      ).toContain('BRANCH_ARCHIVED');
+
+      const updateHistoricalPlanResponse = await testRoute(
+        app,
+        'PATCH',
+        `/treatment-plans/${historicalPlan.id}`,
+        {
+          body: { title: 'Should be blocked' },
+        }
+      );
+      expect(updateHistoricalPlanResponse.status).toBe(400);
     });
 
     test('should return 404 for non-existent branch', async () => {

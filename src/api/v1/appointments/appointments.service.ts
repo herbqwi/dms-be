@@ -14,6 +14,7 @@ import {
   checkAppointmentAccess,
   ensureOrganizationAccess,
   fetchAppointmentWithRelations,
+  getAppointmentReadOnlyReasons,
 } from './appointments.helpers';
 import type {
   AppointmentQueryFilters,
@@ -34,6 +35,83 @@ const NON_CONFLICTING_STATUSES = ['cancelled', 'completed', 'no_show'] as const;
 
 export class AppointmentsService {
   constructor(private db: Database) {}
+
+  private async assertAppointmentReferencesAreActive(
+    organizationId: string,
+    patientId: string,
+    dentistId: string
+  ): Promise<void> {
+    const [patientRecord, dentistRecord] = await Promise.all([
+      this.db.query.patient.findFirst({
+        where: and(eq(patient.id, patientId), eq(patient.organizationId, organizationId)),
+        columns: { id: true, isActive: true },
+      }),
+      this.db.query.dentist.findFirst({
+        where: and(eq(dentist.id, dentistId), eq(dentist.organizationId, organizationId)),
+        columns: { id: true, deletedAt: true },
+      }),
+    ]);
+
+    if (!patientRecord) {
+      throw new BadRequestException('Patient not found in this organization', 'PATIENT_NOT_FOUND');
+    }
+
+    if (!dentistRecord) {
+      throw new BadRequestException('Dentist not found in this organization', 'DENTIST_NOT_FOUND');
+    }
+
+    if (!patientRecord.isActive) {
+      throw new BadRequestException(
+        'Cannot modify appointment because patient is archived',
+        'PATIENT_ARCHIVED'
+      );
+    }
+
+    if (dentistRecord.deletedAt) {
+      throw new BadRequestException(
+        'Cannot modify appointment because dentist is archived',
+        'DENTIST_ARCHIVED'
+      );
+    }
+  }
+
+  private async getAppointmentState(appointmentId: string): Promise<{
+    patientId: string;
+    startTime: Date;
+    endTime: Date;
+    dentistId: string;
+    readOnlyReasons: ReturnType<typeof getAppointmentReadOnlyReasons>;
+  }> {
+    const [appointmentRecord] = await this.db
+      .select({
+        patientId: appointment.patientId,
+        startTime: appointment.startTime,
+        endTime: appointment.endTime,
+        dentistId: appointment.dentistId,
+        patientIsActive: patient.isActive,
+        dentistDeletedAt: dentist.deletedAt,
+      })
+      .from(appointment)
+      .innerJoin(patient, eq(appointment.patientId, patient.id))
+      .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
+      .where(eq(appointment.id, appointmentId))
+      .limit(1);
+
+    if (!appointmentRecord) {
+      throw new BadRequestException('Appointment not found');
+    }
+
+    return {
+      patientId: appointmentRecord.patientId,
+      startTime: appointmentRecord.startTime,
+      endTime: appointmentRecord.endTime,
+      dentistId: appointmentRecord.dentistId,
+      readOnlyReasons: getAppointmentReadOnlyReasons(
+        appointmentRecord.dentistDeletedAt,
+        appointmentRecord.patientIsActive
+      ),
+    };
+  }
 
   private async checkTimeConflict(
     organizationId: string,
@@ -171,6 +249,12 @@ export class AppointmentsService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkSubscriptionLimit(this.db, organizationId, 'appointments', cache);
 
+    await this.assertAppointmentReferencesAreActive(
+      organizationId,
+      input.patientId,
+      input.dentistId
+    );
+
     await this.checkTimeConflict(
       organizationId,
       input.dentistId,
@@ -253,10 +337,6 @@ export class AppointmentsService {
       conditions.push(inArray(appointment.status, ['scheduled', 'confirmed', 'in_progress']));
     }
 
-    if (!query.patientId) {
-      conditions.push(eq(patient.isActive, true));
-    }
-
     const whereClause = and(...conditions);
 
     const [results, totalResult] = await Promise.all([
@@ -268,11 +348,13 @@ export class AppointmentsService {
             firstName: patient.firstName,
             lastName: patient.lastName,
             photoUrl: patient.photoUrl,
+            isActive: patient.isActive,
           },
           dentist: {
             id: dentist.id,
             userId: dentist.userId,
             specialization: dentist.specialization,
+            deletedAt: dentist.deletedAt,
           },
           user: {
             id: user.id,
@@ -324,16 +406,29 @@ export class AppointmentsService {
       const invoiceData = row.appointment.treatmentPlanId
         ? invoiceMap.get(row.appointment.treatmentPlanId)
         : null;
+      const readOnlyReasons = getAppointmentReadOnlyReasons(
+        row.dentist.deletedAt,
+        row.patient.isActive
+      );
 
       return {
         ...row.appointment,
-        patient: row.patient,
+        patient: {
+          id: row.patient.id,
+          firstName: row.patient.firstName,
+          lastName: row.patient.lastName,
+          photoUrl: row.patient.photoUrl,
+        },
         dentist: {
-          ...row.dentist,
+          id: row.dentist.id,
+          userId: row.dentist.userId,
+          specialization: row.dentist.specialization,
           user: row.user,
         },
         invoiceId: invoiceData?.id ?? null,
         invoiceStatus: (invoiceData?.status as AppointmentResponse['invoiceStatus']) ?? null,
+        isReadOnly: readOnlyReasons.length > 0,
+        readOnlyReasons,
       };
     });
 
@@ -356,18 +451,25 @@ export class AppointmentsService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkAppointmentAccess(this.db, appointmentId, activeOrganizationId);
 
-    const existingAppointment = await this.db.query.appointment.findFirst({
-      where: (appt, { eq: eqOp }) => eqOp(appt.id, appointmentId),
-      columns: { startTime: true, endTime: true, dentistId: true },
-    });
+    const existingAppointment = await this.getAppointmentState(appointmentId);
 
-    if (!existingAppointment) {
-      throw new BadRequestException('Appointment not found');
+    if (existingAppointment.readOnlyReasons.length > 0) {
+      throw new BadRequestException('Cannot update a read-only appointment', 'APPOINTMENT_READ_ONLY', {
+        reasons: existingAppointment.readOnlyReasons,
+      });
     }
 
     const newStartTime = input.startTime ?? existingAppointment.startTime;
     const newEndTime = input.endTime ?? existingAppointment.endTime;
     const newDentistId = input.dentistId ?? existingAppointment.dentistId;
+
+    if (input.dentistId !== undefined) {
+      await this.assertAppointmentReferencesAreActive(
+        organizationId,
+        existingAppointment.patientId,
+        input.dentistId
+      );
+    }
 
     if (newEndTime <= newStartTime) {
       throw new BadRequestException('End time must be after start time');
@@ -422,6 +524,17 @@ export class AppointmentsService {
     appointmentId: string
   ): Promise<void> {
     await checkAppointmentAccess(this.db, appointmentId, activeOrganizationId);
-    await this.db.delete(appointment).where(eq(appointment.id, appointmentId));
+
+    const existingAppointment = await this.getAppointmentState(appointmentId);
+    if (existingAppointment.readOnlyReasons.length > 0) {
+      throw new BadRequestException('Cannot update a read-only appointment', 'APPOINTMENT_READ_ONLY', {
+        reasons: existingAppointment.readOnlyReasons,
+      });
+    }
+
+    await this.db
+      .update(appointment)
+      .set({ status: 'cancelled' })
+      .where(eq(appointment.id, appointmentId));
   }
 }

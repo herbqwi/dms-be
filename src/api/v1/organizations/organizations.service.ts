@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, ne, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, isNull, ne, or } from 'drizzle-orm';
 
 import { sendEmail } from '../../../config/email';
 import { getOwnershipTransferOtpTemplate } from '../../../config/email-templates';
@@ -11,6 +11,7 @@ import {
   ownershipTransferOtp,
   user,
 } from '../../../db/schema';
+import { archiveDentistProfile } from '../dentists/dentists.archive';
 import {
   BadRequestException,
   ForbiddenException,
@@ -245,9 +246,19 @@ export class OrganizationsService {
       throw new ForbiddenException('Admins cannot remove other admins');
     }
     await this.db.transaction(async (tx) => {
-      await tx
-        .delete(dentist)
-        .where(and(eq(dentist.userId, target.userId), eq(dentist.organizationId, organizationId)));
+      const activeDentistProfile = await tx.query.dentist.findFirst({
+        where: and(
+          eq(dentist.userId, target.userId),
+          eq(dentist.organizationId, organizationId),
+          isNull(dentist.deletedAt)
+        ),
+        columns: { id: true },
+      });
+
+      if (activeDentistProfile) {
+        await archiveDentistProfile(tx, organizationId, activeDentistProfile.id);
+      }
+
       await tx.delete(member).where(eq(member.id, memberId));
     });
     return { success: true, removedUserId: target.userId };

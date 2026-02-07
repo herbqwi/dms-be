@@ -17,6 +17,7 @@ import {
   getDentistsSummaryRoute,
   getEligibleMembersRoute,
   promoteMemberRoute,
+  restoreDentistRoute,
   updateDentistRoute,
 } from './dentists.openapi';
 import { DentistsService } from './dentists.service';
@@ -123,6 +124,16 @@ export const dentistsRoutes = (db: Database) => {
     await dentistsService.deleteDentist(organizationId, dentistId);
 
     return c.body(null, 204);
+  });
+
+  app.openapi(restoreDentistRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.DENTISTS_UPDATE);
+    const params = c.req.valid('param');
+    const dentistId = requireParam(params, 'dentistId');
+
+    const restoredDentist = await dentistsService.restoreDentist(organizationId, dentistId);
+
+    return c.json(restoredDentist, 200);
   });
 
   return app;

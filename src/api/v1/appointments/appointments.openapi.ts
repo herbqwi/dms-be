@@ -64,7 +64,7 @@ export const getAppointmentsRoute = createRoute({
   tags,
   summary: 'List appointments',
   description:
-    'Retrieves a paginated list of appointments with optional filters for patient, dentist, status, and date range',
+    'Retrieves a paginated list of appointments with optional filters, including read-only metadata for archived references',
   request: {
     query: paginationQuerySchema.extend(appointmentQuerySchema.shape),
   },
@@ -177,14 +177,14 @@ export const deleteAppointmentRoute = createRoute({
   method: 'delete',
   path: '/{appointmentId}',
   tags,
-  summary: 'Delete appointment',
-  description: 'Deletes an appointment record',
+  summary: 'Cancel appointment',
+  description: 'Soft deletes an appointment by setting its status to cancelled',
   request: {
     params: createUuidParamSchema('appointmentId'),
   },
   responses: {
     204: {
-      description: 'Appointment deleted successfully',
+      description: 'Appointment cancelled successfully',
     },
     400: {
       description: 'No active organization selected',

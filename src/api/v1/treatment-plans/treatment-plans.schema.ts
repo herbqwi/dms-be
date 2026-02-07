@@ -25,10 +25,12 @@ export const treatmentPlanStatusSchema = z.enum([
   'cancelled',
 ]);
 export const procedureStatusSchema = z.enum(['pending', 'in_progress', 'completed', 'cancelled']);
+export const treatmentPlanReadOnlyReasonSchema = z.enum(['BRANCH_ARCHIVED']);
 const procedureToothDataSchema = z.object({
   toothNumber: z.number(),
   status: z.enum(['healthy', 'warning', 'danger']),
   comment: sanitizedString(undefined, PROCEDURE.NOTES_MAX_LENGTH).optional().nullable(),
+  treatmentIds: z.array(z.uuid()).optional(),
 });
 
 export const createProcedureSchema = z.object({
@@ -143,6 +145,8 @@ export const treatmentPlanResponseSchema = z.object({
       status: invoiceStatusSchema,
     })
     .nullish(),
+  isReadOnly: z.boolean(),
+  readOnlyReasons: z.array(treatmentPlanReadOnlyReasonSchema),
   ...timestampsSchema,
 });
 
@@ -210,5 +214,6 @@ export type CreateTreatmentPlanInput = z.infer<typeof createTreatmentPlanSchema>
 export type UpdateTreatmentPlanInput = z.infer<typeof updateTreatmentPlanSchema>;
 export type ProcedureResponse = z.infer<typeof procedureResponseSchema>;
 export type TreatmentPlanResponse = z.infer<typeof treatmentPlanResponseSchema>;
+export type TreatmentPlanReadOnlyReason = z.infer<typeof treatmentPlanReadOnlyReasonSchema>;
 export type AssignProcedureStockInput = z.infer<typeof assignProcedureStockSchema>;
 export type ProcedureStockItemResponse = z.infer<typeof procedureStockItemResponseSchema>;

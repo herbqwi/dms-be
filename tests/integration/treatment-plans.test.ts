@@ -6,9 +6,11 @@ import * as schema from '../../src/db/schema';
 import { createTestDb, type TestDatabase } from '../helpers/test-db';
 import {
   createFullTestContext,
+  createTestBranch,
   createTestDentist,
   createTestPatient,
   createTestProcedure,
+  createTestTreatment,
   createTestTreatmentPlan,
 } from '../helpers/test-factories';
 import { createTestApp, testRoute } from '../helpers/test-utils';
@@ -290,6 +292,38 @@ describe('Treatment Plans API', () => {
 
       expect(response.status).toBe(404);
     });
+
+    test('should block updating treatment plan when branch is archived', async () => {
+      const unique = Date.now();
+      const blockedBranch = await createTestBranch(db, organizationId, {
+        name: `Blocked Branch ${unique}`,
+        code: `BLK-${unique}`,
+        isMain: false,
+        isActive: true,
+      });
+      const blockedPlan = await createTestTreatmentPlan(
+        db,
+        organizationId,
+        testPatientId,
+        testDentistId,
+        {
+          title: 'Blocked Plan',
+          branchId: blockedBranch.id,
+        }
+      );
+
+      await db
+        .update(schema.branch)
+        .set({ isActive: false })
+        .where(eq(schema.branch.id, blockedBranch.id));
+
+      const app = createTestApp(db, { userId, organizationId });
+      const response = await testRoute(app, 'PATCH', `/treatment-plans/${blockedPlan.id}`, {
+        body: { title: 'Should be blocked' },
+      });
+
+      expect(response.status).toBe(400);
+    });
   });
 
   describe('DELETE /treatment-plans/:treatmentPlanId - Delete treatment plan', () => {
@@ -320,6 +354,46 @@ describe('Treatment Plans API', () => {
       const response = await testRoute(app, 'DELETE', `/treatment-plans/${fakeId}`);
 
       expect(response.status).toBe(404);
+    });
+
+    test('should block adding procedure when treatment plan is read-only', async () => {
+      const unique = Date.now();
+      const blockedBranch = await createTestBranch(db, organizationId, {
+        name: `Readonly Branch ${unique}`,
+        code: `RDO-${unique}`,
+        isMain: false,
+        isActive: true,
+      });
+      const blockedPlan = await createTestTreatmentPlan(
+        db,
+        organizationId,
+        testPatientId,
+        testDentistId,
+        {
+          title: 'Readonly Procedure Plan',
+          branchId: blockedBranch.id,
+        }
+      );
+
+      await db
+        .update(schema.branch)
+        .set({ isActive: false })
+        .where(eq(schema.branch.id, blockedBranch.id));
+
+      const app = createTestApp(db, { userId, organizationId });
+      const response = await testRoute(
+        app,
+        'POST',
+        `/treatment-plans/${blockedPlan.id}/procedures`,
+        {
+          body: {
+            name: 'Blocked Procedure',
+            cost: 1000,
+          },
+        }
+      );
+
+      expect(response.status).toBe(400);
     });
   });
 
@@ -479,6 +553,229 @@ describe('Treatment Plans API', () => {
       );
 
       expect(response.status).toBe(404);
+    });
+  });
+
+  describe('Treatment assignments in teeth data', () => {
+    test('should create procedure with active treatment IDs', async () => {
+      const activeTreatment = await createTestTreatment(db, organizationId, {
+        name: 'Active Composite',
+        code: 'ACTIVE-COMP',
+        color: '#10B981',
+        isActive: true,
+      });
+
+      const app = createTestApp(db, { userId, organizationId });
+
+      const response = await testRoute(app, 'POST', '/treatment-plans', {
+        body: {
+          patientId: testPatientId,
+          dentistId: testDentistId,
+          title: 'Plan With Active Treatment',
+          procedures: [
+            {
+              name: 'Procedure With Treatment',
+              teethData: {
+                '16': {
+                  toothNumber: 16,
+                  status: 'warning',
+                  treatmentIds: [activeTreatment.id],
+                },
+              },
+            },
+          ],
+        },
+      });
+
+      expect(response.status).toBe(201);
+    });
+
+    test('should reject inactive treatment assignment on create', async () => {
+      const inactiveTreatment = await createTestTreatment(db, organizationId, {
+        name: 'Inactive Crown',
+        code: 'INACTIVE-CRN',
+        color: '#EF4444',
+        isActive: false,
+      });
+
+      const app = createTestApp(db, { userId, organizationId });
+
+      const response = await testRoute(app, 'POST', '/treatment-plans', {
+        body: {
+          patientId: testPatientId,
+          dentistId: testDentistId,
+          title: 'Plan With Inactive Treatment',
+          procedures: [
+            {
+              name: 'Invalid Procedure',
+              teethData: {
+                '17': {
+                  toothNumber: 17,
+                  status: 'danger',
+                  treatmentIds: [inactiveTreatment.id],
+                },
+              },
+            },
+          ],
+        },
+      });
+
+      expect(response.status).toBe(400);
+    });
+
+    test('should reject inactive treatment assignment on add procedure', async () => {
+      const inactiveTreatment = await createTestTreatment(db, organizationId, {
+        name: 'Inactive Veneer',
+        code: 'INACTIVE-VEN',
+        color: '#F59E0B',
+        isActive: false,
+      });
+      const plan = await createTestTreatmentPlan(db, organizationId, testPatientId, testDentistId, {
+        title: 'Add Procedure Validation Plan',
+      });
+
+      const app = createTestApp(db, { userId, organizationId });
+      const response = await testRoute(
+        app,
+        'POST',
+        `/treatment-plans/${plan.id}/procedures`,
+        {
+          body: {
+            name: 'Should Fail',
+            teethData: {
+              '21': {
+                toothNumber: 21,
+                status: 'warning',
+                treatmentIds: [inactiveTreatment.id],
+              },
+            },
+          },
+        }
+      );
+
+      expect(response.status).toBe(400);
+    });
+
+    test('should allow retaining previously-assigned inactive treatment on update', async () => {
+      const treatmentToDeactivate = await createTestTreatment(db, organizationId, {
+        name: 'Temporary Bridge',
+        code: 'TMP-BRIDGE',
+        color: '#6366F1',
+        isActive: true,
+      });
+      const plan = await createTestTreatmentPlan(db, organizationId, testPatientId, testDentistId, {
+        title: 'Retain Inactive Treatment Plan',
+      });
+      const procedure = await createTestProcedure(db, plan.id, {
+        name: 'Bridge Procedure',
+        teethData: {
+          '24': {
+            toothNumber: 24,
+            status: 'warning',
+            treatmentIds: [treatmentToDeactivate.id],
+          },
+        },
+      });
+
+      await db
+        .update(schema.treatment)
+        .set({ isActive: false })
+        .where(eq(schema.treatment.id, treatmentToDeactivate.id));
+
+      const app = createTestApp(db, { userId, organizationId });
+      const response = await testRoute(
+        app,
+        'PATCH',
+        `/treatment-plans/${plan.id}/procedures/${procedure.id}`,
+        {
+          body: {
+            teethData: {
+              '24': {
+                toothNumber: 24,
+                status: 'danger',
+                treatmentIds: [treatmentToDeactivate.id],
+              },
+            },
+          },
+        }
+      );
+
+      expect(response.status).toBe(200);
+    });
+
+    test('should reject newly adding an inactive treatment on update', async () => {
+      const activeTreatment = await createTestTreatment(db, organizationId, {
+        name: 'Base Filling',
+        code: 'BASE-FILL',
+        color: '#0EA5E9',
+        isActive: true,
+      });
+      const laterInactiveTreatment = await createTestTreatment(db, organizationId, {
+        name: 'Legacy Inlay',
+        code: 'LEGACY-INLAY',
+        color: '#8B5CF6',
+        isActive: true,
+      });
+      const plan = await createTestTreatmentPlan(db, organizationId, testPatientId, testDentistId, {
+        title: 'Add Inactive On Update Plan',
+      });
+      const procedure = await createTestProcedure(db, plan.id, {
+        name: 'Inlay Procedure',
+        teethData: {
+          '25': {
+            toothNumber: 25,
+            status: 'warning',
+            treatmentIds: [activeTreatment.id],
+          },
+        },
+      });
+
+      await db
+        .update(schema.treatment)
+        .set({ isActive: false })
+        .where(eq(schema.treatment.id, laterInactiveTreatment.id));
+
+      const app = createTestApp(db, { userId, organizationId });
+      const response = await testRoute(
+        app,
+        'PATCH',
+        `/treatment-plans/${plan.id}/procedures/${procedure.id}`,
+        {
+          body: {
+            teethData: {
+              '25': {
+                toothNumber: 25,
+                status: 'warning',
+                treatmentIds: [activeTreatment.id, laterInactiveTreatment.id],
+              },
+            },
+          },
+        }
+      );
+
+      expect(response.status).toBe(400);
+    });
+
+    test('should reject creating treatment plan in archived branch', async () => {
+      const unique = Date.now();
+      const archivedBranch = await createTestBranch(db, organizationId, {
+        name: `Archived Branch ${unique}`,
+        code: `ARCH-${unique}`,
+        isMain: false,
+        isActive: false,
+      });
+
+      const app = createTestApp(db, { userId, organizationId });
+      const response = await testRoute(app, 'POST', '/treatment-plans', {
+        body: {
+          patientId: testPatientId,
+          dentistId: testDentistId,
+          branchId: archivedBranch.id,
+          title: 'Should fail on archived branch',
+        },
+      });
+
+      expect(response.status).toBe(400);
     });
   });
 });

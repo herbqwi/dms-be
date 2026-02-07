@@ -3,6 +3,7 @@ import { and, eq, inArray, sql, sum } from 'drizzle-orm';
 import type { Database } from '../../../db';
 import {
   appointment,
+  branch,
   dentist,
   invoice,
   patient,
@@ -14,9 +15,25 @@ import {
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
 import type { AppointmentStatus } from '../appointments/appointments.schema';
-import type { TreatmentPlanResponse } from './treatment-plans.schema';
+import type {
+  TreatmentPlanReadOnlyReason,
+  TreatmentPlanResponse,
+} from './treatment-plans.schema';
 
 export { ensureOrganizationAccess };
+
+export const getTreatmentPlanReadOnlyReasons = (
+  branchId: string | null,
+  branchIsActive: boolean | null | undefined
+): TreatmentPlanReadOnlyReason[] => {
+  if (!branchId) {
+    return [];
+  }
+  if (branchIsActive === false) {
+    return ['BRANCH_ARCHIVED'];
+  }
+  return [];
+};
 
 export const checkTreatmentPlanAccess = createAccessChecker(
   'Treatment plan',
@@ -63,12 +80,16 @@ export const fetchTreatmentPlanWithRelations = async (
           id: user.id,
           name: user.name,
         },
+        branch: {
+          isActive: branch.isActive,
+        },
         totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
       })
       .from(treatmentPlan)
       .innerJoin(patient, eq(treatmentPlan.patientId, patient.id))
       .innerJoin(dentist, eq(treatmentPlan.dentistId, dentist.id))
       .innerJoin(user, eq(dentist.userId, user.id))
+      .leftJoin(branch, eq(treatmentPlan.branchId, branch.id))
       .leftJoin(invoice, eq(invoice.treatmentPlanId, treatmentPlan.id))
       .where(eq(treatmentPlan.id, treatmentPlanId))
       .groupBy(
@@ -78,7 +99,8 @@ export const fetchTreatmentPlanWithRelations = async (
         patient.lastName,
         dentist.id,
         user.id,
-        user.name
+        user.name,
+        branch.isActive
       )
       .limit(1),
     db.query.treatmentProcedure.findMany({
@@ -96,6 +118,10 @@ export const fetchTreatmentPlanWithRelations = async (
   if (!row) {
     throw new NotFoundException('Treatment plan not found');
   }
+  const readOnlyReasons = getTreatmentPlanReadOnlyReasons(
+    row.treatmentPlan.branchId,
+    row.branch?.isActive
+  );
 
   const procedureIds = procedures.map((p) => p.id);
   const procedureDentistIds = [
@@ -193,6 +219,8 @@ export const fetchTreatmentPlanWithRelations = async (
     },
     procedures: proceduresWithAppointments,
     invoice: linkedInvoice ?? null,
+    isReadOnly: readOnlyReasons.length > 0,
+    readOnlyReasons,
   };
 };
 

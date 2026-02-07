@@ -14,6 +14,13 @@ const envSchema = z.object({
       message: 'CORS_ORIGIN must not be wildcard in production',
     }),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  SENTRY_DSN: z.string().optional(),
+  SENTRY_ENVIRONMENT: z.string().optional(),
+  SENTRY_RELEASE: z.string().optional(),
+  SENTRY_TRACES_SAMPLE_RATE: z.string().optional(),
+  SENTRY_MAX_BREADCRUMBS: z.string().optional(),
+  SENTRY_DEBUG: z.string().optional(),
+  SENTRY_SEND_DEFAULT_PII: z.string().optional(),
   DATABASE_URL: z.string().min(1),
   BETTER_AUTH_SECRET: z
     .string()
@@ -52,6 +59,7 @@ const envSchema = z.object({
   AWS_S3_BUCKET: z.string().optional(),
   AWS_S3_ENDPOINT: z.string().optional(),
   AWS_CLOUDFRONT_URL: z.string().optional(),
+  EXPORTS_DIR: z.string().default('./storage/exports'),
 });
 
 const parseEnv = () => {

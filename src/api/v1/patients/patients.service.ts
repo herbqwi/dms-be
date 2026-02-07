@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, or, sql, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
@@ -6,11 +6,14 @@ import {
   dentist,
   invoice,
   patient,
+  treatment,
   treatmentPlan,
   treatmentProcedure,
   user,
 } from '../../../db/schema';
+import { deleteFutureAppointmentsForPatient } from '../../../lib/appointment-archival';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
+import { buildSearchCondition } from '../../../lib/filters';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -98,15 +101,16 @@ export class PatientsService {
     const conditions = [eq(patient.organizationId, organizationId)];
 
     if (query.search) {
-      conditions.push(
-        or(
-          ilike(patient.firstName, `%${query.search}%`),
-          ilike(patient.lastName, `%${query.search}%`),
-          ilike(patient.email, `%${query.search}%`),
-          ilike(patient.phone, `%${query.search}%`),
-          ilike(patient.customId, `%${query.search}%`)
-        )!
-      );
+      const searchCondition = buildSearchCondition(query.search, [
+        patient.firstName,
+        patient.lastName,
+        patient.email,
+        patient.phone,
+        patient.customId,
+      ]);
+      if (searchCondition) {
+        conditions.push(searchCondition);
+      }
     }
 
     if (query.primaryDentistId) {
@@ -225,13 +229,14 @@ export class PatientsService {
     const conditions = [eq(patient.organizationId, organizationId)];
 
     if (query.search) {
-      conditions.push(
-        or(
-          ilike(patient.firstName, `%${query.search}%`),
-          ilike(patient.lastName, `%${query.search}%`),
-          ilike(patient.customId, `%${query.search}%`)
-        )!
-      );
+      const searchCondition = buildSearchCondition(query.search, [
+        patient.firstName,
+        patient.lastName,
+        patient.customId,
+      ]);
+      if (searchCondition) {
+        conditions.push(searchCondition);
+      }
     }
 
     if (query.primaryDentistId) {
@@ -463,8 +468,59 @@ export class PatientsService {
   }
 
   async deletePatient(activeOrganizationId: string | null, patientId: string): Promise<void> {
-    await checkPatientAccess(this.db, patientId, activeOrganizationId);
-    await this.db.delete(patient).where(eq(patient.id, patientId));
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    await checkPatientAccess(this.db, patientId, organizationId);
+
+    await this.db.transaction(async (tx) => {
+      await deleteFutureAppointmentsForPatient(tx, organizationId, patientId);
+
+      await tx
+        .update(patient)
+        .set({ isActive: false })
+        .where(and(eq(patient.id, patientId), eq(patient.organizationId, organizationId)));
+    });
+  }
+
+  async restorePatient(
+    activeOrganizationId: string | null,
+    patientId: string
+  ): Promise<PatientResponse> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+
+    const [updatedPatient] = await this.db
+      .update(patient)
+      .set({ isActive: true })
+      .where(and(eq(patient.id, patientId), eq(patient.organizationId, organizationId)))
+      .returning();
+
+    if (!updatedPatient) {
+      throw new NotFoundException('Patient not found');
+    }
+
+    const [[financialData], [treatmentData]] = await Promise.all([
+      this.db
+        .select({
+          totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
+          totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as(
+            'total_invoiced'
+          ),
+        })
+        .from(invoice)
+        .where(and(eq(invoice.patientId, patientId), sql`${invoice.status} != 'cancelled'`)),
+      this.db
+        .select({ title: treatmentPlan.title })
+        .from(treatmentPlan)
+        .where(eq(treatmentPlan.patientId, patientId))
+        .orderBy(desc(treatmentPlan.createdAt))
+        .limit(1),
+    ]);
+
+    return {
+      ...this.serializePatient(updatedPatient),
+      totalPaid: Number(financialData?.totalPaid ?? 0),
+      totalUnpaid: Number(financialData?.totalInvoiced ?? 0) - Number(financialData?.totalPaid ?? 0),
+      lastTreatmentTitle: treatmentData?.title ?? null,
+    };
   }
 
   async getToothHistory(
@@ -472,7 +528,8 @@ export class PatientsService {
     patientId: string,
     query: ToothHistoryQuery
   ): Promise<{ data: ToothHistoryItem[] }> {
-    await checkPatientAccess(this.db, patientId, activeOrganizationId);
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+    await checkPatientAccess(this.db, patientId, organizationId);
 
     const procedures = await this.db
       .select({
@@ -497,12 +554,71 @@ export class PatientsService {
 
     const toothHistory: ToothHistoryItem[] = [];
 
+    const allTreatmentIds = new Set<string>();
+    for (const proc of procedures) {
+      const teethData = proc.teethData as
+        | Record<
+            string,
+            {
+              toothNumber: number;
+              status: 'healthy' | 'warning' | 'danger';
+              comment?: string | null;
+              treatmentIds?: string[];
+            }
+          >
+        | null;
+
+      if (!teethData) {
+        continue;
+      }
+
+      for (const toothInfo of Object.values(teethData)) {
+        for (const treatmentId of toothInfo.treatmentIds ?? []) {
+          if (treatmentId) {
+            allTreatmentIds.add(treatmentId);
+          }
+        }
+      }
+    }
+
+    const treatmentMetadataMap = new Map<
+      string,
+      { id: string; name: string; code: string | null; color: string; isActive: boolean }
+    >();
+    const treatmentIds = [...allTreatmentIds];
+    if (treatmentIds.length > 0) {
+      const treatmentRows = await this.db
+        .select({
+          id: treatment.id,
+          name: treatment.name,
+          code: treatment.code,
+          color: treatment.color,
+          isActive: treatment.isActive,
+        })
+        .from(treatment)
+        .where(
+          and(
+            eq(treatment.organizationId, organizationId),
+            inArray(treatment.id, treatmentIds)
+          )
+        );
+
+      for (const row of treatmentRows) {
+        treatmentMetadataMap.set(row.id, row);
+      }
+    }
+
     for (const proc of procedures) {
       if (!proc.teethData) continue;
 
       const teethData = proc.teethData as Record<
         string,
-        { toothNumber: number; status: 'healthy' | 'warning' | 'danger'; comment?: string | null }
+        {
+          toothNumber: number;
+          status: 'healthy' | 'warning' | 'danger';
+          comment?: string | null;
+          treatmentIds?: string[];
+        }
       >;
 
       for (const [, toothInfo] of Object.entries(teethData)) {
@@ -510,10 +626,25 @@ export class PatientsService {
           continue;
         }
 
+        const treatments = (toothInfo.treatmentIds ?? [])
+          .map((treatmentId) => treatmentMetadataMap.get(treatmentId))
+          .filter(
+            (
+              treatmentInfo
+            ): treatmentInfo is {
+              id: string;
+              name: string;
+              code: string | null;
+              color: string;
+              isActive: boolean;
+            } => Boolean(treatmentInfo)
+          );
+
         toothHistory.push({
           toothNumber: toothInfo.toothNumber,
           status: toothInfo.status,
           comment: toothInfo.comment ?? null,
+          treatments,
           procedureName: proc.procedureName,
           procedureId: proc.procedureId,
           treatmentPlanId: proc.treatmentPlanId,

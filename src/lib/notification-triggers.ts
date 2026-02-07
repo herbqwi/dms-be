@@ -28,6 +28,14 @@ interface AppointmentNotificationData {
   assignedByUserName: string;
 }
 
+interface ExportReadyNotificationData {
+  exportId: string;
+  entityType: 'payments' | 'invoices';
+  format: 'csv' | 'xlsx';
+  fileName: string;
+  rowCount: number;
+}
+
 export async function triggerInvoiceCreatedNotification(
   db: Database,
   userId: string,
@@ -242,6 +250,41 @@ export async function triggerPermissionChangedNotificationByUserId(
     logger.error('[Notification] Failed to trigger permission_changed notification', {
       userId,
       organizationId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+export async function triggerExportReadyNotification(
+  db: Database,
+  userId: string,
+  organizationId: string,
+  data: ExportReadyNotificationData
+): Promise<void> {
+  try {
+    const service = new NotificationsService(db);
+
+    const notification = await service.createNotification({
+      userId,
+      organizationId,
+      type: 'export_ready',
+      titleKey: 'notifications.types.exportReady.title',
+      descriptionKey: 'notifications.types.exportReady.description',
+      metadata: {
+        exportId: data.exportId,
+        entityType: data.entityType,
+        format: data.format,
+        fileName: data.fileName,
+        rowCount: data.rowCount,
+      },
+    });
+
+    await sseManager.broadcast(userId, organizationId, notification);
+  } catch (error) {
+    logger.error('[Notification] Failed to trigger export_ready notification', {
+      userId,
+      organizationId,
+      exportId: data.exportId,
       error: error instanceof Error ? error.message : String(error),
     });
   }

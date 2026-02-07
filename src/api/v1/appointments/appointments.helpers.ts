@@ -4,9 +4,23 @@ import type { Database } from '../../../db';
 import { appointment, dentist, patient, user } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
-import type { AppointmentResponse } from './appointments.schema';
+import type { AppointmentReadOnlyReason, AppointmentResponse } from './appointments.schema';
 
 export { ensureOrganizationAccess };
+
+export const getAppointmentReadOnlyReasons = (
+  dentistDeletedAt: Date | null,
+  patientIsActive: boolean
+): AppointmentReadOnlyReason[] => {
+  const reasons: AppointmentReadOnlyReason[] = [];
+  if (dentistDeletedAt) {
+    reasons.push('DENTIST_ARCHIVED');
+  }
+  if (!patientIsActive) {
+    reasons.push('PATIENT_ARCHIVED');
+  }
+  return reasons;
+};
 
 export const checkAppointmentAccess = createAccessChecker(
   'Appointment',
@@ -29,11 +43,13 @@ export const fetchAppointmentWithRelations = async (
         firstName: patient.firstName,
         lastName: patient.lastName,
         photoUrl: patient.photoUrl,
+        isActive: patient.isActive,
       },
       dentist: {
         id: dentist.id,
         userId: dentist.userId,
         specialization: dentist.specialization,
+        deletedAt: dentist.deletedAt,
       },
       user: {
         id: user.id,
@@ -66,14 +82,28 @@ export const fetchAppointmentWithRelations = async (
     }
   }
 
+  const readOnlyReasons = getAppointmentReadOnlyReasons(
+    result.dentist.deletedAt,
+    result.patient.isActive
+  );
+
   return {
     ...result.appointment,
-    patient: result.patient,
+    patient: {
+      id: result.patient.id,
+      firstName: result.patient.firstName,
+      lastName: result.patient.lastName,
+      photoUrl: result.patient.photoUrl,
+    },
     dentist: {
-      ...result.dentist,
+      id: result.dentist.id,
+      userId: result.dentist.userId,
+      specialization: result.dentist.specialization,
       user: result.user,
     },
     invoiceId: invoiceData?.id ?? null,
     invoiceStatus: (invoiceData?.status as AppointmentResponse['invoiceStatus']) ?? null,
+    isReadOnly: readOnlyReasons.length > 0,
+    readOnlyReasons,
   };
 };

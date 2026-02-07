@@ -246,14 +246,14 @@ export const deleteDentistRoute = createRoute({
   method: 'delete',
   path: '/{dentistId}',
   tags,
-  summary: 'Delete dentist profile',
-  description: 'Deletes a dentist profile',
+  summary: 'Archive dentist profile',
+  description: 'Archives a dentist profile and hard-deletes only future appointments',
   request: {
     params: createUuidParamSchema('dentistId'),
   },
   responses: {
     204: {
-      description: 'Dentist profile deleted successfully',
+      description: 'Dentist profile archived successfully',
     },
     400: {
       description: 'No active organization selected',
@@ -266,6 +266,40 @@ export const deleteDentistRoute = createRoute({
     403: {
       description: 'Access denied',
       content: { 'application/json': { schema: forbiddenErrorSchema } },
+    },
+    404: {
+      description: 'Dentist not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const restoreDentistRoute = createRoute({
+  method: 'post',
+  path: '/{dentistId}/restore',
+  tags,
+  summary: 'Restore dentist profile',
+  description: 'Restores an archived dentist profile',
+  request: {
+    params: createUuidParamSchema('dentistId'),
+  },
+  responses: {
+    200: {
+      description: 'Dentist profile restored successfully',
+      content: {
+        'application/json': {
+          schema: dentistResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'No active organization selected',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
     },
     404: {
       description: 'Dentist not found',

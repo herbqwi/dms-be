@@ -22,7 +22,12 @@ export const procedureStatusEnum = pgEnum('procedure_status', [
 
 type ProcedureTeethData = Record<
   string,
-  { toothNumber: number; status: 'healthy' | 'warning' | 'danger'; comment?: string | null }
+  {
+    toothNumber: number;
+    status: 'healthy' | 'warning' | 'danger';
+    comment?: string | null;
+    treatmentIds?: string[];
+  }
 >;
 
 export const treatmentPlan = pgTable(

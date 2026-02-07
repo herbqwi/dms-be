@@ -218,14 +218,14 @@ export const deletePatientRoute = createRoute({
   method: 'delete',
   path: '/{patientId}',
   tags,
-  summary: 'Delete patient',
-  description: 'Deletes a patient record',
+  summary: 'Archive patient',
+  description: 'Archives a patient record and hard-deletes only future appointments',
   request: {
     params: createUuidParamSchema('patientId'),
   },
   responses: {
     204: {
-      description: 'Patient deleted successfully',
+      description: 'Patient archived successfully',
     },
     400: {
       description: 'No active organization selected',
@@ -238,6 +238,40 @@ export const deletePatientRoute = createRoute({
     403: {
       description: 'Access denied',
       content: { 'application/json': { schema: forbiddenErrorSchema } },
+    },
+    404: {
+      description: 'Patient not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const restorePatientRoute = createRoute({
+  method: 'post',
+  path: '/{patientId}/restore',
+  tags,
+  summary: 'Restore patient',
+  description: 'Restores an archived patient record',
+  request: {
+    params: createUuidParamSchema('patientId'),
+  },
+  responses: {
+    200: {
+      description: 'Patient restored successfully',
+      content: {
+        'application/json': {
+          schema: patientResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'No active organization selected',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
     },
     404: {
       description: 'Patient not found',

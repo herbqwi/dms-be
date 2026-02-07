@@ -71,6 +71,11 @@ export const invoiceStatusSchema = z.enum([
   'cancelled',
 ]);
 
+export const appointmentReadOnlyReasonSchema = z.enum([
+  'DENTIST_ARCHIVED',
+  'PATIENT_ARCHIVED',
+]);
+
 export const appointmentResponseSchema = z.object({
   id: z.uuid(),
   patientId: z.uuid(),
@@ -107,6 +112,8 @@ export const appointmentResponseSchema = z.object({
     .optional(),
   invoiceId: z.uuid().nullish(),
   invoiceStatus: invoiceStatusSchema.nullish(),
+  isReadOnly: z.boolean(),
+  readOnlyReasons: z.array(appointmentReadOnlyReasonSchema),
   ...timestampsSchema,
 });
 
@@ -147,5 +154,6 @@ export type AppointmentStatus = z.infer<typeof appointmentStatusSchema>;
 export type CreateAppointmentInput = z.infer<typeof createAppointmentSchema>;
 export type UpdateAppointmentInput = z.infer<typeof updateAppointmentSchema>;
 export type AppointmentResponse = z.infer<typeof appointmentResponseSchema>;
+export type AppointmentReadOnlyReason = z.infer<typeof appointmentReadOnlyReasonSchema>;
 export type CheckConflictInput = z.infer<typeof checkConflictSchema>;
 export type CheckConflictResponse = z.infer<typeof checkConflictResponseSchema>;
