@@ -54,6 +54,7 @@ import type {
   InvoiceQueryFilters,
   InvoiceResponse,
   InvoiceStatus,
+  InvoiceTreatmentResponse,
   PaymentResponse,
   UpdateInvoiceInput,
 } from './invoices.schema';
@@ -188,6 +189,7 @@ export class InvoicesService {
     const paymentsMap: Map<string, PaymentResponse[]> = new Map();
     const appointmentsMap: Map<string, InvoiceAppointmentResponse[]> = new Map();
     const durationMap: Map<string, number> = new Map();
+    const treatmentsMap: Map<string, InvoiceTreatmentResponse[]> = new Map();
 
     if (includePayments && invoiceIds.length > 0) {
       const allPayments = await this.db.query.payment.findMany({
@@ -255,6 +257,32 @@ export class InvoicesService {
       }
     }
 
+    if (visitIds.length > 0) {
+      const allTreatments = await this.db
+        .select({
+          id: toothTreatment.id,
+          visitId: toothTreatment.visitId,
+          treatmentName: treatment.name,
+          toothNumber: toothTreatment.toothNumber,
+          priceOverride: toothTreatment.priceOverride,
+          catalogPrice: treatment.price,
+        })
+        .from(toothTreatment)
+        .innerJoin(treatment, eq(toothTreatment.treatmentId, treatment.id))
+        .where(inArray(toothTreatment.visitId, visitIds));
+
+      for (const t of allTreatments) {
+        const existing = treatmentsMap.get(t.visitId) ?? [];
+        existing.push({
+          id: t.id,
+          treatmentName: t.treatmentName,
+          toothNumber: t.toothNumber,
+          effectivePrice: t.priceOverride ?? t.catalogPrice,
+        });
+        treatmentsMap.set(t.visitId, existing);
+      }
+    }
+
     const serializedInvoices = invoicesWithRelations.map((row) => {
       const vId = row.invoice.visitId;
       const paidAmount = Number(row.paidAmount);
@@ -269,6 +297,7 @@ export class InvoicesService {
           includeAppointments && vId
             ? (appointmentsMap.get(vId) ?? [])
             : undefined,
+        treatments: vId ? (treatmentsMap.get(vId) ?? []) : undefined,
         totalDurationMinutes:
           includeAppointments && vId
             ? (durationMap.get(vId) ?? 0)

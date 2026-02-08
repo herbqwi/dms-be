@@ -172,6 +172,7 @@ async function seedUsersAndDentists() {
         phone: dentistData.phone,
         bio: dentistData.bio,
         commissionRate: dentistData.commissionRate,
+        color: dentistData.color,
       })
       .returning();
 

@@ -1,3 +1,0 @@
-ALTER TABLE "treatment_procedure" ADD COLUMN "dentist_id" uuid;--> statement-breakpoint
-ALTER TABLE "treatment_procedure" ADD CONSTRAINT "treatment_procedure_dentist_id_dentist_id_fk" FOREIGN KEY ("dentist_id") REFERENCES "public"."dentist"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "treatment_procedure_dentist_idx" ON "treatment_procedure" USING btree ("dentist_id");

@@ -1,9 +1,10 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { emailOTP, openAPI, twoFactor } from 'better-auth/plugins';
 import { eq } from 'drizzle-orm';
 
+import { ERROR_CODES } from '../config/constants';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
 import { db } from '../db';
@@ -16,6 +17,18 @@ import {
 } from '../services/email-templates';
 import { createOrganizationPlugin } from './auth-organization';
 import { createStripePlugin, stripeClient } from './auth-stripe';
+
+const sendEmailSafe = async (to: string, subject: string, html: string): Promise<void> => {
+  try {
+    await sendEmail(to, subject, html);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    logger.error('Email delivery failed in auth flow', { to, subject, error: message });
+    throw new APIError('INTERNAL_SERVER_ERROR', {
+      message: ERROR_CODES.EMAIL_DELIVERY_FAILED,
+    });
+  }
+};
 
 export { stripeClient };
 
@@ -58,7 +71,7 @@ export const auth = betterAuth({
         url,
         user.image || undefined
       );
-      await sendEmail(user.email, 'Verify Your Email - Naab', emailTemplate);
+      await sendEmailSafe(user.email, 'Verify Your Email - Naab', emailTemplate);
     },
   },
   socialProviders: {
@@ -132,7 +145,7 @@ export const auth = betterAuth({
           'email-verification': 'Verify Your Email - Naab',
           'forget-password': 'Reset Your Password - Naab',
         };
-        await sendEmail(email, subjectMap[type], emailTemplate);
+        await sendEmailSafe(email, subjectMap[type], emailTemplate);
       },
     }),
     twoFactor({
@@ -144,7 +157,7 @@ export const auth = betterAuth({
             otp,
             user.image || undefined
           );
-          await sendEmail(user.email, 'Two-Factor Authentication Code - Naab', emailTemplate);
+          await sendEmailSafe(user.email, 'Two-Factor Authentication Code - Naab', emailTemplate);
         },
       },
     }),

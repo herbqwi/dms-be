@@ -18,6 +18,7 @@ import {
 import type { auth as authType } from '../../../auth';
 import type { Database } from '../../../db';
 import { appointment, dentist, member, patient, user, visit } from '../../../db/schema';
+import { DENTIST } from '../../../config/constants';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -41,6 +42,10 @@ import type {
   EligibleMember,
   UpdateDentistInput,
 } from './dentists.schema';
+
+function generateRandomDentistColor(): string {
+  return DENTIST.COLORS[Math.floor(Math.random() * DENTIST.COLORS.length)];
+}
 
 export class DentistsService {
   constructor(private db: Database) {}
@@ -116,6 +121,7 @@ export class DentistsService {
             specialization: input.specialization || null,
             phone: input.phone || null,
             bio: input.bio || null,
+            color: generateRandomDentistColor(),
             deletedAt: null,
           })
           .where(eq(dentist.id, archivedDentist.id))
@@ -136,6 +142,7 @@ export class DentistsService {
           specialization: input.specialization || null,
           phone: input.phone || null,
           bio: input.bio || null,
+          color: generateRandomDentistColor(),
         })
         .returning();
 
@@ -282,6 +289,7 @@ export class DentistsService {
           memberId: dentist.memberId,
           userId: member.userId,
           specialization: dentist.specialization,
+          color: dentist.color,
           user: {
             id: user.id,
             name: user.name,

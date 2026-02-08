@@ -87,6 +87,7 @@ export const ERROR_CODES = {
   TWO_FACTOR_NOT_ENABLED: 'TWO_FACTOR_NOT_ENABLED',
   INVALID_TOTP_CODE: 'INVALID_TOTP_CODE',
   INVALID_BACKUP_CODE: 'INVALID_BACKUP_CODE',
+  EMAIL_DELIVERY_FAILED: 'EMAIL_DELIVERY_FAILED',
 } as const;
 
 export const PAGINATION = {
@@ -203,6 +204,18 @@ export const DENTIST = {
   SPECIALIZATION_MAX_LENGTH: 100,
   PHONE_MAX_LENGTH: 20,
   BIO_MAX_LENGTH: 2000,
+  COLORS: [
+    '#4f46e5',
+    '#059669',
+    '#d97706',
+    '#dc2626',
+    '#7c3aed',
+    '#0891b2',
+    '#be185d',
+    '#16a34a',
+    '#ea580c',
+    '#2563eb',
+  ],
 } as const;
 
 export const APPOINTMENT = {

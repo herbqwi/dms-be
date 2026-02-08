@@ -145,6 +145,7 @@ export const patientDentistSchema = z.object({
   id: z.uuid(),
   userId: z.string(),
   specialization: z.string().nullish(),
+  color: z.string(),
   user: z
     .object({
       id: z.string(),

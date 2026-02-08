@@ -1,13 +1,15 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { dentist, member, toothTreatment, treatment, visit } from '../../../db/schema';
+import { dentist, invoice, member, toothTreatment, treatment, visit } from '../../../db/schema';
 import { user } from '../../../db/schema/auth.schema';
 import { ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
+import { generateInvoiceNumber } from '../invoices/invoices.helpers';
 import type {
   AddToothTreatmentInput,
   CreateVisitInput,
+  SyncVisitInvoicesInput,
   ToothHistoryItem,
   ToothTreatmentResponse,
   UpdateToothTreatmentInput,
@@ -461,6 +463,59 @@ export class VisitsService {
     }
 
     await this.db.delete(toothTreatment).where(eq(toothTreatment.id, toothTreatmentId));
+  }
+
+  async syncVisitInvoices(
+    organizationId: string,
+    input: SyncVisitInvoicesInput
+  ): Promise<{ data: VisitResponse[] }> {
+    const visitsResult = await this.getVisits(organizationId, input.patientId);
+    const visits = visitsResult.data;
+
+    await this.db.transaction(async (tx) => {
+      for (const v of visits) {
+        if (v.status === 'cancelled') continue;
+        if (v.toothTreatments.length === 0) continue;
+
+        const totalAmount = v.toothTreatments.reduce(
+          (sum, t) => sum + t.effectivePrice,
+          0
+        );
+
+        const existingInvoice = await tx
+          .select({ id: invoice.id })
+          .from(invoice)
+          .where(and(eq(invoice.visitId, v.id), eq(invoice.organizationId, organizationId)))
+          .limit(1);
+
+        if (existingInvoice[0]) {
+          await tx
+            .update(invoice)
+            .set({
+              totalAmount,
+              title: v.title ? `فاتورة - ${v.title}` : `فاتورة علاج`,
+            })
+            .where(eq(invoice.id, existingInvoice[0].id));
+        } else {
+          const invoiceNumber = generateInvoiceNumber(organizationId);
+          const dueDate = new Date();
+          dueDate.setDate(dueDate.getDate() + 30);
+
+          await tx.insert(invoice).values({
+            invoiceNumber,
+            patientId: input.patientId,
+            visitId: v.id,
+            organizationId,
+            title: v.title ? `فاتورة - ${v.title}` : `فاتورة علاج`,
+            totalAmount,
+            status: 'pending',
+            dueDate,
+          });
+        }
+      }
+    });
+
+    return this.getVisits(organizationId, input.patientId);
   }
 
   async getToothHistory(

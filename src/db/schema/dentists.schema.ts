@@ -15,6 +15,7 @@ export const dentist = pgTable(
     specialization: text('specialization'),
     phone: text('phone'),
     bio: text('bio'),
+    color: text('color').notNull().default('#4f46e5'),
     commissionRate: integer('commission_rate').notNull().default(0),
     deletedAt: timestamp('deleted_at', { mode: 'date', withTimezone: true }),
     ...timestamps,

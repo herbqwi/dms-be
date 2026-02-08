@@ -14,6 +14,7 @@ export const appointmentStatusEnum = pgEnum('appointment_status', [
   'completed',
   'cancelled',
   'no_show',
+  'late',
 ]);
 
 export const appointment = pgTable(

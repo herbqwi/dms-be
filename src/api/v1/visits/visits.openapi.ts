@@ -4,6 +4,8 @@ import { authErrorResponses, commonErrorResponses } from '../../../lib/error-sch
 import {
   addToothTreatmentSchema,
   createVisitSchema,
+  syncVisitInvoicesResponseSchema,
+  syncVisitInvoicesSchema,
   toothHistoryResponseSchema,
   toothTreatmentResponseSchema,
   updateToothTreatmentSchema,
@@ -198,6 +200,29 @@ export const removeToothTreatmentRoute = createRoute({
     401: commonErrorResponses[401],
     403: commonErrorResponses[403],
     404: commonErrorResponses[404],
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const syncVisitInvoicesRoute = createRoute({
+  method: 'post',
+  path: '/sync-invoices',
+  tags: ['Visits'],
+  summary: 'Sync invoices for all visits of a patient',
+  request: {
+    body: {
+      content: { 'application/json': { schema: syncVisitInvoicesSchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Invoices synced successfully',
+      content: { 'application/json': { schema: syncVisitInvoicesResponseSchema } },
+    },
+    400: commonErrorResponses[400],
+    401: commonErrorResponses[401],
+    403: commonErrorResponses[403],
   },
   security: [{ cookieAuth: [] }],
 });

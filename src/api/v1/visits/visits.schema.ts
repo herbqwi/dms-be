@@ -102,10 +102,19 @@ export const toothHistoryResponseSchema = z.object({
   data: z.array(toothHistoryItemSchema),
 });
 
+export const syncVisitInvoicesSchema = z.object({
+  patientId: z.uuid(),
+});
+
+export const syncVisitInvoicesResponseSchema = z.object({
+  data: z.array(visitResponseSchema),
+});
+
 export type CreateVisitInput = z.infer<typeof createVisitSchema>;
 export type UpdateVisitInput = z.infer<typeof updateVisitSchema>;
 export type AddToothTreatmentInput = z.infer<typeof addToothTreatmentSchema>;
 export type UpdateToothTreatmentInput = z.infer<typeof updateToothTreatmentSchema>;
+export type SyncVisitInvoicesInput = z.infer<typeof syncVisitInvoicesSchema>;
 export type VisitResponse = z.infer<typeof visitResponseSchema>;
 export type ToothTreatmentResponse = z.infer<typeof toothTreatmentResponseSchema>;
 export type ToothHistoryItem = z.infer<typeof toothHistoryItemSchema>;

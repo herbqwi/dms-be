@@ -1,10 +1,10 @@
 import { eq, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, invoice, member, patient, payment, user, visit } from '../../../db/schema';
+import { appointment, dentist, invoice, member, patient, payment, toothTreatment, treatment, user, visit } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
-import type { InvoiceAppointmentResponse, InvoiceResponse } from './invoices.schema';
+import type { InvoiceAppointmentResponse, InvoiceResponse, InvoiceTreatmentResponse } from './invoices.schema';
 
 export { ensureOrganizationAccess };
 
@@ -50,7 +50,7 @@ export const fetchInvoiceWithRelations = async (
   includePayments = true,
   includeAppointments = true
 ): Promise<InvoiceResponse> => {
-  const [invoiceData, payments, appointmentsData] = await Promise.all([
+  const [invoiceData, payments, appointmentsData, treatmentsData] = await Promise.all([
     db
       .select({
         invoice: invoice,
@@ -101,6 +101,18 @@ export const fetchInvoiceWithRelations = async (
           ORDER BY a.start_time DESC
         `)
       : Promise.resolve([]),
+    db
+      .select({
+        id: toothTreatment.id,
+        treatmentName: treatment.name,
+        toothNumber: toothTreatment.toothNumber,
+        priceOverride: toothTreatment.priceOverride,
+        catalogPrice: treatment.price,
+      })
+      .from(toothTreatment)
+      .innerJoin(treatment, eq(toothTreatment.treatmentId, treatment.id))
+      .innerJoin(invoice, eq(invoice.visitId, toothTreatment.visitId))
+      .where(eq(invoice.id, invoiceId)),
   ]);
 
   const row = invoiceData[0];
@@ -122,6 +134,16 @@ export const fetchInvoiceWithRelations = async (
   const totalDurationMinutes: number | undefined =
     appointmentsData.length > 0 ? Number(appointmentsData[0]!.total_duration_minutes) : undefined;
 
+  const treatments: InvoiceTreatmentResponse[] | undefined =
+    treatmentsData.length > 0
+      ? treatmentsData.map((t) => ({
+          id: t.id,
+          treatmentName: t.treatmentName,
+          toothNumber: t.toothNumber,
+          effectivePrice: t.priceOverride ?? t.catalogPrice,
+        }))
+      : undefined;
+
   const paidAmount = payments.reduce((sum, p) => sum + p.amount, 0);
 
   return {
@@ -135,6 +157,7 @@ export const fetchInvoiceWithRelations = async (
       paymentMethod: p.paymentMethod || 'other',
     })),
     appointments,
+    treatments,
     totalDurationMinutes,
   };
 };

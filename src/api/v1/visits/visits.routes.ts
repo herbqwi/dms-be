@@ -11,6 +11,7 @@ import {
   getVisitRoute,
   getVisitsRoute,
   removeToothTreatmentRoute,
+  syncVisitInvoicesRoute,
   updateToothTreatmentRoute,
   updateVisitRoute,
 } from './visits.openapi';
@@ -39,6 +40,16 @@ export const visitsRoutes = (db: Database) => {
     );
     const { patientId, status } = c.req.valid('query');
     const result = await visitsService.getVisits(organizationId, patientId, status);
+    return c.json(result, 200);
+  });
+
+  app.openapi(syncVisitInvoicesRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(
+      c,
+      PERMISSIONS.INVOICES_CREATE
+    );
+    const input = c.req.valid('json');
+    const result = await visitsService.syncVisitInvoices(organizationId, input);
     return c.json(result, 200);
   });
 

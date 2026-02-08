@@ -274,6 +274,45 @@ export class PatientsService {
       }
     }
 
+    const allPatientIds = result.data.map((p) => p.id);
+    if (allPatientIds.length > 0) {
+      const allergyRows = await this.db
+        .select({
+          id: patientAllergy.id,
+          patientId: patientAllergy.patientId,
+          allergyId: patientAllergy.allergyId,
+          name: allergy.name,
+          description: allergy.description,
+          dangerLevel: allergy.dangerLevel,
+        })
+        .from(patientAllergy)
+        .innerJoin(allergy, eq(patientAllergy.allergyId, allergy.id))
+        .where(inArray(patientAllergy.patientId, allPatientIds))
+        .orderBy(asc(allergy.dangerLevel), asc(allergy.name));
+
+      const allergyMap = new Map<string, typeof allergyRows>();
+      for (const row of allergyRows) {
+        const existing = allergyMap.get(row.patientId) ?? [];
+        existing.push(row);
+        allergyMap.set(row.patientId, existing);
+      }
+
+      result.data = result.data.map((p) => {
+        const patientAllergies = (allergyMap.get(p.id) ?? []).map((a) => ({
+          id: a.id,
+          allergyId: a.allergyId,
+          name: a.name,
+          description: a.description,
+          dangerLevel: a.dangerLevel,
+        }));
+        return {
+          ...p,
+          allergies: patientAllergies,
+          hasDangerAllergy: patientAllergies.some((a) => a.dangerLevel === 'danger'),
+        };
+      });
+    }
+
     return result;
   }
 
@@ -627,6 +666,7 @@ export class PatientsService {
         id: dentist.id,
         odId: member.userId,
         specialization: dentist.specialization,
+        color: dentist.color,
         userName: user.name,
         userImage: user.image,
       })
@@ -640,6 +680,7 @@ export class PatientsService {
       id: d.id,
       userId: d.odId,
       specialization: d.specialization,
+      color: d.color,
       user: {
         id: d.odId,
         name: d.userName,

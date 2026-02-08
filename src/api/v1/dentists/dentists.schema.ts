@@ -38,6 +38,7 @@ export const updateDentistSchema = z.object({
   phone: phoneSchema,
   bio: sanitizedString(undefined, DENTIST.BIO_MAX_LENGTH).optional().nullable(),
   commissionRate: z.number().int().min(0).max(100).optional(),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 });
 
 export const dentistResponseSchema = z.object({
@@ -49,6 +50,7 @@ export const dentistResponseSchema = z.object({
   phone: z.string().nullish(),
   bio: z.string().nullish(),
   commissionRate: z.number().int().min(0).max(100),
+  color: z.string(),
   organizationId: z.string(),
   user: z.object({
     id: z.string(),
@@ -64,6 +66,7 @@ export const dentistSummarySchema = z.object({
   memberId: z.string(),
   userId: z.string(),
   specialization: z.string().nullish(),
+  color: z.string(),
   user: z.object({
     id: z.string(),
     name: z.string(),

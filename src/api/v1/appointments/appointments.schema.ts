@@ -14,6 +14,7 @@ export const appointmentStatusSchema = z.enum([
   'completed',
   'cancelled',
   'no_show',
+  'late',
 ]);
 
 export const createAppointmentSchema = z

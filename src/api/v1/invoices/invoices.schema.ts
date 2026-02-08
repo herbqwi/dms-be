@@ -70,6 +70,13 @@ export const invoiceAppointmentSchema = z.object({
   dentistName: z.string().nullish(),
 });
 
+export const invoiceTreatmentSchema = z.object({
+  id: z.uuid(),
+  treatmentName: z.string(),
+  toothNumber: z.number().int(),
+  effectivePrice: z.number().int(),
+});
+
 export const invoiceResponseSchema = z.object({
   id: z.uuid(),
   invoiceNumber: z.string(),
@@ -99,6 +106,7 @@ export const invoiceResponseSchema = z.object({
     .nullish(),
   payments: z.array(paymentResponseSchema).optional(),
   appointments: z.array(invoiceAppointmentSchema).optional(),
+  treatments: z.array(invoiceTreatmentSchema).optional(),
   totalDurationMinutes: z.number().int().optional(),
   ...timestampsSchema,
 });
@@ -153,3 +161,4 @@ export type InvoiceResponse = z.infer<typeof invoiceResponseSchema>;
 export type CancelInvoiceResponse = z.infer<typeof cancelInvoiceResponseSchema>;
 export type PaymentResponse = z.infer<typeof paymentResponseSchema>;
 export type InvoiceAppointmentResponse = z.infer<typeof invoiceAppointmentSchema>;
+export type InvoiceTreatmentResponse = z.infer<typeof invoiceTreatmentSchema>;
