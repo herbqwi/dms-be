@@ -4,9 +4,11 @@ import { getOrganizationId } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
 import {
   getCashFlowRoute,
+  getDashboardInitRoute,
   getKpiStatsRoute,
   getPopularTreatmentsRoute,
   getSalesStatsRoute,
+  getStockOverviewRoute,
   getVisitorStatsRoute,
 } from './dashboard.openapi';
 import { DashboardService } from './dashboard.service';
@@ -65,6 +67,23 @@ export const dashboardRoutes = (db: Database) => {
     const salesStats = await dashboardService.getSalesStats(organizationId, userId);
 
     return c.json(salesStats, 200);
+  });
+
+  app.openapi(getStockOverviewRoute, async (c) => {
+    const organizationId = getOrganizationId(c);
+
+    const overview = await dashboardService.getStockOverview(organizationId);
+
+    return c.json(overview, 200);
+  });
+
+  app.openapi(getDashboardInitRoute, async (c) => {
+    const organizationId = getOrganizationId(c);
+    const dentistId = c.get('dentistId');
+
+    const initData = await dashboardService.getDashboardInit(organizationId, dentistId);
+
+    return c.json(initData, 200);
   });
 
   return app;

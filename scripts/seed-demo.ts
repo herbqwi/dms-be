@@ -1,5 +1,5 @@
 /* eslint-disable no-console */
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import { auth } from '../src/auth';
 import { SYSTEM_ROLES } from '../src/config/constants';
@@ -14,7 +14,6 @@ import {
   DEMO_STOCK_ITEMS,
   generateInvoiceNumber,
   generatePaymentReference,
-  generateTeethData,
   randomElement,
   randomElements,
   randomInt,
@@ -37,8 +36,9 @@ interface SeededData {
   userIds: string[];
   dentistIds: string[];
   patientIds: string[];
-  treatmentPlanIds: string[];
-  procedureIds: string[];
+  treatmentIds: string[];
+  visitIds: string[];
+  toothTreatmentIds: string[];
   appointmentIds: string[];
   invoiceIds: string[];
   paymentIds: string[];
@@ -52,14 +52,23 @@ const seededData: SeededData = {
   userIds: [],
   dentistIds: [],
   patientIds: [],
-  treatmentPlanIds: [],
-  procedureIds: [],
+  treatmentIds: [],
+  visitIds: [],
+  toothTreatmentIds: [],
   appointmentIds: [],
   invoiceIds: [],
   paymentIds: [],
   stockItemIds: [],
   expenseIds: [],
 };
+
+const visitCostMap = new Map<string, number>();
+
+const TREATMENT_COLORS = [
+  '#3B82F6', '#EF4444', '#10B981', '#F59E0B', '#8B5CF6',
+  '#EC4899', '#06B6D4', '#F97316', '#6366F1', '#14B8A6',
+  '#D946EF', '#84CC16', '#0EA5E9', '#F43F5E', '#A855F7',
+];
 
 async function checkExistingDemoOrg(): Promise<boolean> {
   const existing = await db.query.organization.findFirst({
@@ -148,11 +157,16 @@ async function seedUsersAndDentists() {
       role,
     });
 
+    const memberRecord = await db.query.member.findFirst({
+      where: (m, { and, eq }) =>
+        and(eq(m.userId, userId), eq(m.organizationId, DEMO_ORG_ID)),
+      columns: { id: true },
+    });
+
     const [dentist] = await db
       .insert(schema.dentist)
       .values({
-        userId,
-        organizationId: DEMO_ORG_ID,
+        memberId: memberRecord!.id,
         licenseNumber: dentistData.licenseNumber,
         specialization: dentistData.specialization,
         phone: dentistData.phone,
@@ -204,10 +218,31 @@ async function seedPatients() {
   console.log(`  ✓ Created ${DEMO_PATIENTS.length} patients`);
 }
 
-async function seedTreatmentPlans() {
-  console.log('📋 Creating treatment plans...');
+async function seedTreatments() {
+  console.log('🦷 Creating treatments...');
 
-  const procedureStatuses: schema.ProcedureStatus[] = ['pending', 'in_progress', 'completed'];
+  for (let i = 0; i < DEMO_PROCEDURES.length; i++) {
+    const proc = DEMO_PROCEDURES[i]!;
+    const [treatmentRecord] = await db
+      .insert(schema.treatment)
+      .values({
+        organizationId: DEMO_ORG_ID,
+        name: proc.name,
+        description: proc.description,
+        color: TREATMENT_COLORS[i % TREATMENT_COLORS.length]!,
+        price: proc.cost,
+        sortOrder: i,
+      })
+      .returning();
+
+    seededData.treatmentIds.push(treatmentRecord!.id);
+  }
+
+  console.log(`  ✓ Created ${seededData.treatmentIds.length} treatments`);
+}
+
+async function seedVisits() {
+  console.log('📋 Creating visits...');
 
   const selectedPatients = randomElements(seededData.patientIds, 15);
 
@@ -217,98 +252,90 @@ async function seedTreatmentPlans() {
     const dentistId = randomElement(seededData.dentistIds);
     const branchId = randomElement(seededData.branchIds);
 
-    let status: schema.TreatmentPlanStatus;
+    let status: schema.VisitStatus;
     if (i < 3) {
       status = 'completed';
     } else if (i < 8) {
       status = 'in_progress';
     } else if (i < 13) {
-      status = 'pending';
+      status = 'scheduled';
     } else {
       status = 'cancelled';
     }
 
-    let estimatedCost = 0;
-    const procedureNames = template.procedures;
-    for (const procName of procedureNames) {
-      const proc = DEMO_PROCEDURES.find((p) => p.name === procName);
-      if (proc) {
-        estimatedCost += proc.cost;
-      }
-    }
+    const createdAt = randomPastDate(90);
+    const scheduledAt = new Date(createdAt);
+    scheduledAt.setDate(scheduledAt.getDate() + randomInt(1, 14));
 
-    const [treatmentPlan] = await db
-      .insert(schema.treatmentPlan)
+    const [visitRecord] = await db
+      .insert(schema.visit)
       .values({
         patientId,
         dentistId,
         branchId,
         organizationId: DEMO_ORG_ID,
         title: template.title,
-        description: template.description,
+        notes: template.description,
         status,
-        estimatedCost,
-        createdAt: randomPastDate(90),
+        scheduledAt,
+        completedAt:
+          status === 'completed'
+            ? new Date(scheduledAt.getTime() + randomInt(30, 120) * 60000)
+            : undefined,
+        createdAt,
       })
       .returning();
 
-    seededData.treatmentPlanIds.push(treatmentPlan!.id);
+    seededData.visitIds.push(visitRecord!.id);
 
-    for (let j = 0; j < procedureNames.length; j++) {
-      const procName = procedureNames[j]!;
+    let visitTotalCost = 0;
+    const procedureNames = template.procedures;
+
+    for (const procName of procedureNames) {
       const procData = DEMO_PROCEDURES.find((p) => p.name === procName);
       if (!procData) continue;
 
-      let procStatus: schema.ProcedureStatus;
-      if (status === 'completed') {
-        procStatus = 'completed';
-      } else if (status === 'cancelled') {
-        procStatus = randomElement(['pending', 'cancelled'] as const);
-      } else if (status === 'in_progress') {
-        procStatus = j < procedureNames.length / 2 ? 'completed' : randomElement(procedureStatuses);
-      } else {
-        procStatus = 'pending';
-      }
+      const treatmentIndex = DEMO_PROCEDURES.indexOf(procData);
+      const treatmentId = seededData.treatmentIds[treatmentIndex];
+      if (!treatmentId) continue;
 
       const toothNumbers = procData.typicalTeeth
         ? randomElements(procData.typicalTeeth, randomInt(1, 3))
         : [randomToothNumber()];
 
-      const teethData = procData.typicalTeeth ? generateTeethData(toothNumbers) : null;
+      for (const toothNumber of toothNumbers) {
+        const [toothTreatmentRecord] = await db
+          .insert(schema.toothTreatment)
+          .values({
+            visitId: visitRecord!.id,
+            toothNumber,
+            treatmentId,
+            organizationId: DEMO_ORG_ID,
+          })
+          .returning();
 
-      const [procedure] = await db
-        .insert(schema.treatmentProcedure)
-        .values({
-          treatmentPlanId: treatmentPlan!.id,
-          dentistId,
-          name: procData.name,
-          description: procData.description,
-          toothNumber: toothNumbers.join(','),
-          teethData,
-          status: procStatus,
-          stepOrder: j + 1,
-          cost: procData.cost,
-        })
-        .returning();
-
-      seededData.procedureIds.push(procedure!.id);
+        seededData.toothTreatmentIds.push(toothTreatmentRecord!.id);
+        visitTotalCost += procData.cost;
+      }
     }
+
+    visitCostMap.set(visitRecord!.id, visitTotalCost);
   }
 
-  console.log(`  ✓ Created ${seededData.treatmentPlanIds.length} treatment plans`);
-  console.log(`  ✓ Created ${seededData.procedureIds.length} procedures`);
+  console.log(`  ✓ Created ${seededData.visitIds.length} visits`);
+  console.log(`  ✓ Created ${seededData.toothTreatmentIds.length} tooth treatments`);
 }
 
 async function seedAppointments() {
   console.log('📅 Creating appointments...');
 
-  const treatmentPlans = await db.query.treatmentPlan.findMany({
-    where: eq(schema.treatmentPlan.organizationId, DEMO_ORG_ID),
+  const visits = await db.query.visit.findMany({
+    where: eq(schema.visit.organizationId, DEMO_ORG_ID),
     columns: { id: true, patientId: true, dentistId: true, branchId: true, status: true },
   });
 
-  if (treatmentPlans.length === 0) {
-    console.log('  ⚠️ No treatment plans found, skipping appointments');
+  if (visits.length === 0) {
+    console.log('  ⚠️ No visits found, skipping appointments');
     return;
   }
 
@@ -378,10 +405,10 @@ async function seedAppointments() {
   }
 
   for (const config of appointmentConfigs) {
-    const shuffledPlans = [...treatmentPlans].sort(() => Math.random() - 0.5);
+    const shuffledVisits = [...visits].sort(() => Math.random() - 0.5);
     let created = false;
 
-    for (const treatmentPlan of shuffledPlans) {
+    for (const visitRecord of shuffledVisits) {
       const timeSlots = [
         { hour: 9, minute: 0 },
         { hour: 9, minute: 30 },
@@ -405,12 +432,12 @@ async function seedAppointments() {
         const endTime = addMinutes(startTime, duration);
 
         const dentistBusy = hasOverlap(
-          dentistSlots.get(treatmentPlan.dentistId),
+          dentistSlots.get(visitRecord.dentistId),
           startTime,
           endTime
         );
         const patientBusy = hasOverlap(
-          patientSlots.get(treatmentPlan.patientId),
+          patientSlots.get(visitRecord.patientId),
           startTime,
           endTime
         );
@@ -421,10 +448,10 @@ async function seedAppointments() {
           const [appointment] = await db
             .insert(schema.appointment)
             .values({
-              patientId: treatmentPlan.patientId,
-              dentistId: treatmentPlan.dentistId,
-              branchId: treatmentPlan.branchId!,
-              treatmentPlanId: treatmentPlan.id,
+              patientId: visitRecord.patientId,
+              dentistId: visitRecord.dentistId,
+              branchId: visitRecord.branchId,
+              visitId: visitRecord.id,
               organizationId: DEMO_ORG_ID,
               title: procedure.name,
               startTime,
@@ -436,8 +463,8 @@ async function seedAppointments() {
             .returning();
 
           seededData.appointmentIds.push(appointment!.id);
-          addSlot(dentistSlots, treatmentPlan.dentistId, startTime, endTime);
-          addSlot(patientSlots, treatmentPlan.patientId, startTime, endTime);
+          addSlot(dentistSlots, visitRecord.dentistId, startTime, endTime);
+          addSlot(patientSlots, visitRecord.patientId, startTime, endTime);
           created = true;
           break;
         }
@@ -456,9 +483,9 @@ async function seedInvoicesAndPayments() {
   let invoiceIndex = 0;
   let paymentIndex = 0;
 
-  const patientsWithPlans = await db.query.treatmentPlan.findMany({
-    where: eq(schema.treatmentPlan.organizationId, DEMO_ORG_ID),
-    columns: { id: true, patientId: true, estimatedCost: true, status: true },
+  const visitsForInvoices = await db.query.visit.findMany({
+    where: eq(schema.visit.organizationId, DEMO_ORG_ID),
+    columns: { id: true, patientId: true, status: true },
   });
 
   const today = new Date();
@@ -468,20 +495,20 @@ async function seedInvoicesAndPayments() {
     return d;
   };
 
-  let planIndex = 0;
-  for (const plan of patientsWithPlans) {
-    if (plan.status === 'cancelled') continue;
+  let visitIndex = 0;
+  for (const visitRecord of visitsForInvoices) {
+    if (visitRecord.status === 'cancelled') continue;
 
     let status: schema.InvoiceStatus;
-    if (plan.status === 'completed') {
+    if (visitRecord.status === 'completed') {
       status = randomElement(['paid', 'paid', 'paid', 'partial']);
-    } else if (plan.status === 'in_progress') {
+    } else if (visitRecord.status === 'in_progress') {
       status = randomElement(['partial', 'pending', 'partial']);
     } else {
       status = 'pending';
     }
 
-    const totalAmount = plan.estimatedCost;
+    const totalAmount = visitCostMap.get(visitRecord.id) ?? 0;
     let paidAmount = 0;
 
     if (status === 'paid') {
@@ -493,7 +520,7 @@ async function seedInvoicesAndPayments() {
     const invoiceNumber = generateInvoiceNumber(invoiceIndex);
     invoiceIndex++;
 
-    const isRecentInvoice = planIndex < 5;
+    const isRecentInvoice = visitIndex < 5;
     const createdAt = isRecentInvoice ? recentDate(randomInt(0, 7)) : randomPastDate(90);
     const dueDate = new Date(createdAt);
     dueDate.setDate(dueDate.getDate() + 30);
@@ -502,12 +529,11 @@ async function seedInvoicesAndPayments() {
       .insert(schema.invoice)
       .values({
         invoiceNumber,
-        patientId: plan.patientId,
-        treatmentPlanId: plan.id,
+        patientId: visitRecord.patientId,
+        visitId: visitRecord.id,
         organizationId: DEMO_ORG_ID,
         title: `فاتورة علاج - ${invoiceNumber}`,
         totalAmount,
-        paidAmount,
         status,
         dueDate,
         createdAt,
@@ -557,8 +583,8 @@ async function seedInvoicesAndPayments() {
         });
 
         const commissionRate = dentist?.commissionRate ?? 40;
-        const dentistShare = Math.floor(paymentAmount * (commissionRate / 100));
-        const clinicShare = paymentAmount - dentistShare;
+        const dentistShare = Math.round((paymentAmount * commissionRate) / 100 * 100) / 100;
+        const clinicShare = Math.round((paymentAmount - dentistShare) * 100) / 100;
 
         await db.insert(schema.paymentDistribution).values({
           paymentId: payment!.id,
@@ -571,7 +597,7 @@ async function seedInvoicesAndPayments() {
       }
     }
 
-    planIndex++;
+    visitIndex++;
   }
 
   console.log(`  ✓ Created ${seededData.invoiceIds.length} invoices`);
@@ -727,18 +753,21 @@ async function clearDemoData() {
   await db.delete(schema.invoice).where(eq(schema.invoice.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted invoices');
 
-  // Delete appointments before treatment plans
   await db.delete(schema.appointment).where(eq(schema.appointment.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted appointments');
 
-  // Delete treatment plans (treatment_procedures cascade from plan delete)
-  await db.delete(schema.treatmentPlan).where(eq(schema.treatmentPlan.organizationId, DEMO_ORG_ID));
-  console.log('  ✓ Deleted treatment plans');
+  await db.delete(schema.visit).where(eq(schema.visit.organizationId, DEMO_ORG_ID));
+  console.log('  ✓ Deleted visits');
+
+  await db.delete(schema.treatment).where(eq(schema.treatment.organizationId, DEMO_ORG_ID));
+  console.log('  ✓ Deleted treatments');
 
   await db.delete(schema.patient).where(eq(schema.patient.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted patients');
 
-  await db.delete(schema.dentist).where(eq(schema.dentist.organizationId, DEMO_ORG_ID));
+  await db.delete(schema.dentist).where(
+    sql`${schema.dentist.memberId} IN (SELECT id FROM member WHERE organization_id = ${DEMO_ORG_ID})`
+  );
   console.log('  ✓ Deleted dentists');
 
   await db.delete(schema.branch).where(eq(schema.branch.organizationId, DEMO_ORG_ID));
@@ -801,7 +830,8 @@ async function main() {
     await seedBranches();
     await seedUsersAndDentists();
     await seedPatients();
-    await seedTreatmentPlans();
+    await seedTreatments();
+    await seedVisits();
     await seedAppointments();
     await seedInvoicesAndPayments();
     await seedStockAndExpenses();
@@ -814,8 +844,9 @@ async function main() {
     console.log(`  - Branches: ${seededData.branchIds.length}`);
     console.log(`  - Dentists: ${seededData.dentistIds.length}`);
     console.log(`  - Patients: ${seededData.patientIds.length}`);
-    console.log(`  - Treatment Plans: ${seededData.treatmentPlanIds.length}`);
-    console.log(`  - Procedures: ${seededData.procedureIds.length}`);
+    console.log(`  - Treatments: ${seededData.treatmentIds.length}`);
+    console.log(`  - Visits: ${seededData.visitIds.length}`);
+    console.log(`  - Tooth Treatments: ${seededData.toothTreatmentIds.length}`);
     console.log(`  - Appointments: ${seededData.appointmentIds.length}`);
     console.log(`  - Invoices: ${seededData.invoiceIds.length}`);
     console.log(`  - Payments: ${seededData.paymentIds.length}`);

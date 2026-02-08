@@ -21,10 +21,10 @@ import { ownershipTransferOtp } from './ownership-transfer.schema';
 import { patientAttachment } from './patient-attachments.schema';
 import { patient } from './patients.schema';
 import { memberPermission, permission, role, rolePermission } from './rbac.schema';
-import { branchStock, procedureStockItem, stockItem } from './stock.schema';
-import { treatmentPlan, treatmentProcedure } from './treatment-plans.schema';
+import { branchStock, stockItem } from './stock.schema';
 import { treatment } from './treatments.schema';
 import { userPreferences } from './user-preferences.schema';
+import { toothTreatment, visit } from './visits.schema';
 
 export const userRelations = relations(user, ({ one, many }) => ({
   sessions: many(session),
@@ -64,7 +64,7 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   patients: many(patient),
   dentists: many(dentist),
   appointments: many(appointment),
-  treatmentPlans: many(treatmentPlan),
+  visits: many(visit),
   invoices: many(invoice),
   payments: many(payment),
   roles: many(role),
@@ -87,6 +87,7 @@ export const memberRelations = relations(member, ({ one, many }) => ({
     fields: [member.organizationId],
     references: [organization.id],
   }),
+  dentistProfile: one(dentist),
   memberPermissions: many(memberPermission),
 }));
 
@@ -107,8 +108,8 @@ export const branchRelations = relations(branch, ({ one, many }) => ({
     references: [organization.id],
   }),
   appointments: many(appointment),
+  visits: many(visit),
   branchStocks: many(branchStock),
-  procedureStockItems: many(procedureStockItem),
   expenses: many(expense),
   exportJobs: many(exportJob),
 }));
@@ -123,7 +124,7 @@ export const patientRelations = relations(patient, ({ one, many }) => ({
     references: [dentist.id],
   }),
   appointments: many(appointment),
-  treatmentPlans: many(treatmentPlan),
+  visits: many(visit),
   invoices: many(invoice),
   attachments: many(patientAttachment),
 }));
@@ -140,16 +141,12 @@ export const patientAttachmentRelations = relations(patientAttachment, ({ one })
 }));
 
 export const dentistRelations = relations(dentist, ({ one, many }) => ({
-  user: one(user, {
-    fields: [dentist.userId],
-    references: [user.id],
-  }),
-  organization: one(organization, {
-    fields: [dentist.organizationId],
-    references: [organization.id],
+  member: one(member, {
+    fields: [dentist.memberId],
+    references: [member.id],
   }),
   appointments: many(appointment),
-  treatmentPlans: many(treatmentPlan),
+  visits: many(visit),
   primaryPatients: many(patient),
   paymentDistributions: many(paymentDistribution),
 }));
@@ -171,50 +168,48 @@ export const appointmentRelations = relations(appointment, ({ one }) => ({
     fields: [appointment.branchId],
     references: [branch.id],
   }),
-  treatmentPlan: one(treatmentPlan, {
-    fields: [appointment.treatmentPlanId],
-    references: [treatmentPlan.id],
-  }),
-  procedure: one(treatmentProcedure, {
-    fields: [appointment.procedureId],
-    references: [treatmentProcedure.id],
+  visit: one(visit, {
+    fields: [appointment.visitId],
+    references: [visit.id],
   }),
 }));
 
-export const treatmentPlanRelations = relations(treatmentPlan, ({ one, many }) => ({
+export const visitRelations = relations(visit, ({ one, many }) => ({
   organization: one(organization, {
-    fields: [treatmentPlan.organizationId],
+    fields: [visit.organizationId],
     references: [organization.id],
   }),
   patient: one(patient, {
-    fields: [treatmentPlan.patientId],
+    fields: [visit.patientId],
     references: [patient.id],
   }),
   dentist: one(dentist, {
-    fields: [treatmentPlan.dentistId],
+    fields: [visit.dentistId],
     references: [dentist.id],
   }),
   branch: one(branch, {
-    fields: [treatmentPlan.branchId],
+    fields: [visit.branchId],
     references: [branch.id],
   }),
-  procedures: many(treatmentProcedure),
+  toothTreatments: many(toothTreatment),
   invoices: many(invoice),
   appointments: many(appointment),
+  paymentDistributions: many(paymentDistribution),
 }));
 
-export const treatmentProcedureRelations = relations(treatmentProcedure, ({ one, many }) => ({
-  treatmentPlan: one(treatmentPlan, {
-    fields: [treatmentProcedure.treatmentPlanId],
-    references: [treatmentPlan.id],
+export const toothTreatmentRelations = relations(toothTreatment, ({ one }) => ({
+  visit: one(visit, {
+    fields: [toothTreatment.visitId],
+    references: [visit.id],
   }),
-  dentist: one(dentist, {
-    fields: [treatmentProcedure.dentistId],
-    references: [dentist.id],
+  treatment: one(treatment, {
+    fields: [toothTreatment.treatmentId],
+    references: [treatment.id],
   }),
-  appointments: many(appointment),
-  procedureStockItems: many(procedureStockItem),
-  paymentDistributions: many(paymentDistribution),
+  organization: one(organization, {
+    fields: [toothTreatment.organizationId],
+    references: [organization.id],
+  }),
 }));
 
 export const invoiceRelations = relations(invoice, ({ one, many }) => ({
@@ -226,9 +221,9 @@ export const invoiceRelations = relations(invoice, ({ one, many }) => ({
     fields: [invoice.patientId],
     references: [patient.id],
   }),
-  treatmentPlan: one(treatmentPlan, {
-    fields: [invoice.treatmentPlanId],
-    references: [treatmentPlan.id],
+  visit: one(visit, {
+    fields: [invoice.visitId],
+    references: [visit.id],
   }),
   payments: many(payment),
 }));
@@ -250,9 +245,9 @@ export const paymentDistributionRelations = relations(paymentDistribution, ({ on
     fields: [paymentDistribution.dentistId],
     references: [dentist.id],
   }),
-  procedure: one(treatmentProcedure, {
-    fields: [paymentDistribution.procedureId],
-    references: [treatmentProcedure.id],
+  visit: one(visit, {
+    fields: [paymentDistribution.visitId],
+    references: [visit.id],
   }),
 }));
 
@@ -341,15 +336,15 @@ export const stockItemRelations = relations(stockItem, ({ one, many }) => ({
     references: [organization.id],
   }),
   branchStocks: many(branchStock),
-  procedureStockItems: many(procedureStockItem),
   expenseItems: many(expenseItem),
 }));
 
-export const treatmentRelations = relations(treatment, ({ one }) => ({
+export const treatmentRelations = relations(treatment, ({ one, many }) => ({
   organization: one(organization, {
     fields: [treatment.organizationId],
     references: [organization.id],
   }),
+  toothTreatments: many(toothTreatment),
 }));
 
 export const branchStockRelations = relations(branchStock, ({ one }) => ({
@@ -359,21 +354,6 @@ export const branchStockRelations = relations(branchStock, ({ one }) => ({
   }),
   branch: one(branch, {
     fields: [branchStock.branchId],
-    references: [branch.id],
-  }),
-}));
-
-export const procedureStockItemRelations = relations(procedureStockItem, ({ one }) => ({
-  procedure: one(treatmentProcedure, {
-    fields: [procedureStockItem.procedureId],
-    references: [treatmentProcedure.id],
-  }),
-  stockItem: one(stockItem, {
-    fields: [procedureStockItem.stockItemId],
-    references: [stockItem.id],
-  }),
-  branch: one(branch, {
-    fields: [procedureStockItem.branchId],
     references: [branch.id],
   }),
 }));

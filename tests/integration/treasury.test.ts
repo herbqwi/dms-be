@@ -91,7 +91,6 @@ describe('Treasury API', () => {
       const patient = await createTestPatient(db, organizationId);
       const invoice = await createTestInvoice(db, organizationId, patient.id, {
         totalAmount: 10000,
-        paidAmount: 0,
         status: 'pending',
       });
 
@@ -148,7 +147,6 @@ describe('Treasury API', () => {
       const patient = await createTestPatient(db, organizationId);
       const invoice = await createTestInvoice(db, organizationId, patient.id, {
         totalAmount: 5000,
-        paidAmount: 0,
         status: 'pending',
       });
 

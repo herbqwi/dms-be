@@ -9,7 +9,7 @@ export const kpiStatsResponseSchema = z.object({
     total: z.number().int(),
     count: z.number().int(),
   }),
-  activeTreatmentPlans: z.object({
+  activeVisits: z.object({
     count: z.number().int(),
   }),
 });
@@ -79,3 +79,43 @@ export const salesStatsResponseSchema = z.object({
 });
 
 export type SalesStatsResponse = z.infer<typeof salesStatsResponseSchema>;
+
+export const dashboardInitResponseSchema = z.object({
+  stats: kpiStatsResponseSchema,
+  cashFlow: cashFlowResponseSchema,
+  popularTreatments: popularTreatmentsResponseSchema,
+});
+
+export type DashboardInitResponse = z.infer<typeof dashboardInitResponseSchema>;
+
+export const stockOverviewCountsSchema = z.object({
+  total: z.number().int(),
+  available: z.number().int(),
+  lowStock: z.number().int(),
+  outOfStock: z.number().int(),
+});
+
+export const stockOverviewCriticalItemSchema = z.object({
+  stockItemId: z.string(),
+  stockItemName: z.string(),
+  branchId: z.string(),
+  branchName: z.string(),
+  quantity: z.number().int(),
+  assetValue: z.number().int(),
+  status: z.enum(['low_stock', 'out_of_stock']),
+});
+
+export const stockOverviewBranchSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  code: z.string(),
+  address: z.string().nullable(),
+});
+
+export const stockOverviewResponseSchema = z.object({
+  counts: stockOverviewCountsSchema,
+  criticalItems: z.array(stockOverviewCriticalItemSchema),
+  branches: z.array(stockOverviewBranchSchema),
+});
+
+export type StockOverviewResponse = z.infer<typeof stockOverviewResponseSchema>;

@@ -148,23 +148,25 @@ export async function triggerAppointmentAssignedNotification(
   data: AppointmentNotificationData
 ): Promise<void> {
   try {
-    const dentistRecord = await db.query.dentist.findFirst({
-      where: eq(dentist.id, dentistId),
-      columns: { userId: true },
-    });
+    const [dentistWithMember] = await db
+      .select({ memberId: dentist.memberId, userId: member.userId })
+      .from(dentist)
+      .innerJoin(member, eq(dentist.memberId, member.id))
+      .where(eq(dentist.id, dentistId))
+      .limit(1);
 
-    if (!dentistRecord) {
+    if (!dentistWithMember) {
       return;
     }
 
-    if (dentistRecord.userId === creatorUserId) {
+    if (dentistWithMember.userId === creatorUserId) {
       return;
     }
 
     const service = new NotificationsService(db);
 
     const notification = await service.createNotification({
-      userId: dentistRecord.userId,
+      userId: dentistWithMember.userId,
       organizationId,
       type: 'appointment_assigned',
       titleKey: 'notifications.types.appointmentAssigned.title',
@@ -176,7 +178,7 @@ export async function triggerAppointmentAssignedNotification(
       },
     });
 
-    await sseManager.broadcast(dentistRecord.userId, organizationId, notification);
+    await sseManager.broadcast(dentistWithMember.userId, organizationId, notification);
   } catch (error) {
     logger.error('[Notification] Failed to trigger appointment_assigned notification', {
       creatorUserId,

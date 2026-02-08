@@ -287,7 +287,7 @@ export const getToothHistoryRoute = createRoute({
   tags,
   summary: 'Get tooth history',
   description:
-    'Retrieves the treatment history for all teeth of a patient, aggregated from all treatment plans',
+    'Retrieves the treatment history for all teeth of a patient, aggregated from all visits',
   request: {
     params: createUuidParamSchema('patientId'),
     query: toothHistoryQuerySchema,

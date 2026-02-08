@@ -14,7 +14,7 @@ import {
   patient,
   payment,
   paymentDistribution,
-  treatmentPlan,
+  visit,
 } from '../../db/schema';
 import { triggerExportReadyNotification } from '../notification-triggers';
 
@@ -130,7 +130,7 @@ const buildPaymentsDataset = async (
     conditions.push(gte(payment.receivedAt, cutoffDate));
   }
   if (job.branchId) {
-    conditions.push(eq(treatmentPlan.branchId, job.branchId));
+    conditions.push(eq(visit.branchId, job.branchId));
   }
 
   const whereClause = and(...conditions);
@@ -151,7 +151,7 @@ const buildPaymentsDataset = async (
       invoiceTitle: invoice.title,
       invoiceStatus: invoice.status,
       invoiceTotalAmount: invoice.totalAmount,
-      invoicePaidAmount: invoice.paidAmount,
+      invoicePaidAmount: sql<number>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::integer`.as('invoice_paid_amount'),
       invoiceDueDate: invoice.dueDate,
       patientId: patient.id,
       patientCustomId: patient.customId,
@@ -163,8 +163,8 @@ const buildPaymentsDataset = async (
       patientCity: patient.city,
       patientState: patient.state,
       patientCountry: patient.country,
-      treatmentPlanId: treatmentPlan.id,
-      treatmentPlanTitle: treatmentPlan.title,
+      visitId: visit.id,
+      visitTitle: visit.title,
       branchId: branch.id,
       branchName: branch.name,
       branchCode: branch.code,
@@ -172,8 +172,8 @@ const buildPaymentsDataset = async (
     .from(payment)
     .innerJoin(invoice, eq(payment.invoiceId, invoice.id))
     .innerJoin(patient, eq(invoice.patientId, patient.id))
-    .leftJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
-    .leftJoin(branch, eq(treatmentPlan.branchId, branch.id))
+    .leftJoin(visit, eq(invoice.visitId, visit.id))
+    .leftJoin(branch, eq(visit.branchId, branch.id))
     .where(whereClause)
     .orderBy(asc(payment.receivedAt));
 
@@ -191,11 +191,11 @@ const buildPaymentsDataset = async (
           'total_amount'
         ),
         dentistShareTotal:
-          sql<number>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::integer`.as(
+          sql<number>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::numeric(12,2)`.as(
             'dentist_share_total'
           ),
         clinicShareTotal:
-          sql<number>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::integer`.as(
+          sql<number>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::numeric(12,2)`.as(
             'clinic_share_total'
           ),
       })
@@ -238,8 +238,8 @@ const buildPaymentsDataset = async (
     'patient_city',
     'patient_state',
     'patient_country',
-    'treatment_plan_id',
-    'treatment_plan_title',
+    'visit_id',
+    'visit_title',
     'branch_id',
     'branch_name',
     'branch_code',
@@ -279,8 +279,8 @@ const buildPaymentsDataset = async (
       patient_city: item.patientCity ?? '',
       patient_state: item.patientState ?? '',
       patient_country: item.patientCountry ?? '',
-      treatment_plan_id: item.treatmentPlanId ?? '',
-      treatment_plan_title: item.treatmentPlanTitle ?? '',
+      visit_id: item.visitId ?? '',
+      visit_title: item.visitTitle ?? '',
       branch_id: item.branchId ?? '',
       branch_name: item.branchName ?? '',
       branch_code: item.branchCode ?? '',
@@ -305,7 +305,7 @@ const buildInvoicesDataset = async (
     conditions.push(gte(invoice.createdAt, cutoffDate));
   }
   if (job.branchId) {
-    conditions.push(eq(treatmentPlan.branchId, job.branchId));
+    conditions.push(eq(visit.branchId, job.branchId));
   }
 
   const whereClause = and(...conditions);
@@ -317,7 +317,7 @@ const buildInvoicesDataset = async (
       invoiceTitle: invoice.title,
       invoiceStatus: invoice.status,
       invoiceTotalAmount: invoice.totalAmount,
-      invoicePaidAmount: invoice.paidAmount,
+      invoicePaidAmount: sql<number>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::integer`.as('invoice_paid_amount'),
       invoiceDueDate: invoice.dueDate,
       invoiceNotes: invoice.notes,
       invoiceCreatedAt: invoice.createdAt,
@@ -332,16 +332,16 @@ const buildInvoicesDataset = async (
       patientCity: patient.city,
       patientState: patient.state,
       patientCountry: patient.country,
-      treatmentPlanId: treatmentPlan.id,
-      treatmentPlanTitle: treatmentPlan.title,
+      visitId: visit.id,
+      visitTitle: visit.title,
       branchId: branch.id,
       branchName: branch.name,
       branchCode: branch.code,
     })
     .from(invoice)
     .innerJoin(patient, eq(invoice.patientId, patient.id))
-    .leftJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
-    .leftJoin(branch, eq(treatmentPlan.branchId, branch.id))
+    .leftJoin(visit, eq(invoice.visitId, visit.id))
+    .leftJoin(branch, eq(visit.branchId, branch.id))
     .where(whereClause)
     .orderBy(asc(invoice.createdAt));
 
@@ -397,8 +397,8 @@ const buildInvoicesDataset = async (
     'patient_city',
     'patient_state',
     'patient_country',
-    'treatment_plan_id',
-    'treatment_plan_title',
+    'visit_id',
+    'visit_title',
     'branch_id',
     'branch_name',
     'branch_code',
@@ -432,8 +432,8 @@ const buildInvoicesDataset = async (
       patient_city: item.patientCity ?? '',
       patient_state: item.patientState ?? '',
       patient_country: item.patientCountry ?? '',
-      treatment_plan_id: item.treatmentPlanId ?? '',
-      treatment_plan_title: item.treatmentPlanTitle ?? '',
+      visit_id: item.visitId ?? '',
+      visit_title: item.visitTitle ?? '',
       branch_id: item.branchId ?? '',
       branch_name: item.branchName ?? '',
       branch_code: item.branchCode ?? '',

@@ -1,27 +1,36 @@
 import { and, eq, getTableColumns, isNull } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { dentist, user } from '../../../db/schema';
+import { dentist, member, user } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
 import type { DentistResponse } from './dentists.schema';
 
 export { ensureOrganizationAccess };
 
-export const checkDentistAccess = createAccessChecker('Dentist', async (db, dentistId) =>
-  db.query.dentist.findFirst({
-    where: (d, { and, eq, isNull }) => and(eq(d.id, dentistId), isNull(d.deletedAt)),
-    columns: { id: true, organizationId: true },
-  })
-);
+export const checkDentistAccess = createAccessChecker('Dentist', async (db, dentistId) => {
+  const [result] = await db
+    .select({
+      id: dentist.id,
+      organizationId: member.organizationId,
+    })
+    .from(dentist)
+    .innerJoin(member, eq(dentist.memberId, member.id))
+    .where(and(eq(dentist.id, dentistId), isNull(dentist.deletedAt)))
+    .limit(1);
+  return result ?? undefined;
+});
 
 export const fetchDentistWithUser = async (
   db: Database,
   dentistId: string
 ): Promise<DentistResponse> => {
+  const dentistColumns = getTableColumns(dentist);
   const [result] = await db
     .select({
-      ...getTableColumns(dentist),
+      ...dentistColumns,
+      userId: member.userId,
+      organizationId: member.organizationId,
       user: {
         id: user.id,
         name: user.name,
@@ -30,7 +39,8 @@ export const fetchDentistWithUser = async (
       },
     })
     .from(dentist)
-    .innerJoin(user, eq(dentist.userId, user.id))
+    .innerJoin(member, eq(dentist.memberId, member.id))
+    .innerJoin(user, eq(member.userId, user.id))
     .where(and(eq(dentist.id, dentistId), isNull(dentist.deletedAt)))
     .limit(1);
 

@@ -15,28 +15,32 @@ export const createPermissionCache = (): PermissionCache => new Map();
 const buildCacheKey = (userId: string, organizationId: string): string =>
   `${userId}${RBAC.CACHE_KEY_SEPARATOR}${organizationId}`;
 
+const findDentistByMember = async (
+  db: Database,
+  memberId: string
+): Promise<string | null> => {
+  const result = await db
+    .select({ id: dentist.id })
+    .from(dentist)
+    .where(and(eq(dentist.memberId, memberId), isNull(dentist.deletedAt)))
+    .limit(1);
+  return result[0]?.id ?? null;
+};
+
 export const getUserPermissions = async (
   db: Database,
   userId: string,
   organizationId: string
 ): Promise<UserPermissionContext> => {
-  const [memberRecord, dentistRecord] = await Promise.all([
-    db.query.member.findFirst({
-      where: and(eq(member.userId, userId), eq(member.organizationId, organizationId)),
-      columns: { id: true, role: true },
-      with: {
-        memberPermissions: {
-          with: { permission: true },
-        },
+  const memberRecord = await db.query.member.findFirst({
+    where: and(eq(member.userId, userId), eq(member.organizationId, organizationId)),
+    columns: { id: true, role: true },
+    with: {
+      memberPermissions: {
+        with: { permission: true },
       },
-    }),
-    db.query.dentist.findFirst({
-      where: and(eq(dentist.userId, userId), eq(dentist.organizationId, organizationId)),
-      columns: { id: true },
-    }),
-  ]);
-
-  const dentistId = dentistRecord?.id ?? null;
+    },
+  });
 
   if (!memberRecord) {
     return {
@@ -45,10 +49,11 @@ export const getUserPermissions = async (
       roleName: '',
       permissions: new Set(),
       isOwner: false,
-      dentistId,
+      dentistId: null,
     };
   }
 
+  const dentistId = await findDentistByMember(db, memberRecord.id);
   const roleName = memberRecord.role;
   const isOwner = roleName === SYSTEM_ROLES.OWNER;
 
@@ -114,11 +119,12 @@ export const getUserPermissionsCached = async (
 
   if (cached) {
     const isOwner = cached.has(RBAC.OWNER_WILDCARD);
-    const dentistRecord = await db.query.dentist.findFirst({
-      where: and(eq(dentist.userId, userId), eq(dentist.organizationId, organizationId)),
+    const memberRecord = await db.query.member.findFirst({
+      where: and(eq(member.userId, userId), eq(member.organizationId, organizationId)),
       columns: { id: true },
     });
-    return { userId, organizationId, roleName: '', permissions: cached, isOwner, dentistId: dentistRecord?.id ?? null };
+    const dentistId = memberRecord ? await findDentistByMember(db, memberRecord.id) : null;
+    return { userId, organizationId, roleName: '', permissions: cached, isOwner, dentistId };
   }
 
   const result = await getUserPermissions(db, userId, organizationId);

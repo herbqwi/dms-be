@@ -26,7 +26,7 @@ export const createInvoiceRoute = createRoute({
   path: '/',
   tags,
   summary: 'Create a new invoice',
-  description: 'Creates a new invoice for a patient, optionally linked to a treatment plan',
+  description: 'Creates a new invoice for a patient, optionally linked to a visit',
   request: {
     body: {
       content: {

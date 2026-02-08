@@ -263,8 +263,7 @@ export class OrganizationsService {
     await this.db.transaction(async (tx) => {
       const activeDentistProfile = await tx.query.dentist.findFirst({
         where: and(
-          eq(dentist.userId, target.userId),
-          eq(dentist.organizationId, organizationId),
+          eq(dentist.memberId, memberId),
           isNull(dentist.deletedAt)
         ),
         columns: { id: true },

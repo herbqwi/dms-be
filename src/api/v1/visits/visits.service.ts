@@ -1,0 +1,520 @@
+import { and, desc, eq, sql } from 'drizzle-orm';
+
+import type { Database } from '../../../db';
+import { dentist, member, toothTreatment, treatment, visit } from '../../../db/schema';
+import { user } from '../../../db/schema/auth.schema';
+import { ensureOrganizationAccess } from '../../../lib/access-control';
+import { NotFoundException } from '../../../lib/exceptions';
+import type {
+  AddToothTreatmentInput,
+  CreateVisitInput,
+  ToothHistoryItem,
+  ToothTreatmentResponse,
+  UpdateToothTreatmentInput,
+  UpdateVisitInput,
+  VisitResponse,
+} from './visits.schema';
+
+export class VisitsService {
+  constructor(private db: Database) {}
+
+  async createVisit(
+    organizationId: string,
+    input: CreateVisitInput
+  ): Promise<VisitResponse> {
+    const rows = await this.db
+      .insert(visit)
+      .values({
+        patientId: input.patientId,
+        dentistId: input.dentistId,
+        branchId: input.branchId,
+        organizationId,
+        title: input.title ?? null,
+        notes: input.notes ?? null,
+        status: 'draft',
+        scheduledAt: input.scheduledAt ?? null,
+      })
+      .returning();
+
+    const created = rows[0];
+    if (!created) {
+      throw new NotFoundException('Failed to create visit');
+    }
+
+    return this.getVisitById(organizationId, created.id);
+  }
+
+  async getVisits(
+    organizationId: string,
+    patientId: string,
+    status?: string
+  ): Promise<{ data: VisitResponse[] }> {
+    const conditions = [
+      eq(visit.organizationId, organizationId),
+      eq(visit.patientId, patientId),
+    ];
+
+    if (status) {
+      conditions.push(
+        eq(visit.status, status as 'draft' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled')
+      );
+    }
+
+    const visits = await this.db
+      .select({
+        id: visit.id,
+        patientId: visit.patientId,
+        dentistId: visit.dentistId,
+        branchId: visit.branchId,
+        organizationId: visit.organizationId,
+        title: visit.title,
+        notes: visit.notes,
+        status: visit.status,
+        scheduledAt: visit.scheduledAt,
+        completedAt: visit.completedAt,
+        createdAt: visit.createdAt,
+        updatedAt: visit.updatedAt,
+        dentistName: user.name,
+      })
+      .from(visit)
+      .leftJoin(dentist, eq(visit.dentistId, dentist.id))
+      .leftJoin(member, eq(dentist.memberId, member.id))
+      .leftJoin(user, eq(member.userId, user.id))
+      .where(and(...conditions))
+      .orderBy(desc(visit.createdAt));
+
+    const visitIds = visits.map((v) => v.id);
+
+    let allToothTreatments: (typeof toothTreatment.$inferSelect & {
+      treatmentName: string;
+      treatmentColor: string;
+      treatmentCode: string | null;
+      catalogPrice: number;
+    })[] = [];
+
+    if (visitIds.length > 0) {
+      const ttRows = await this.db
+        .select({
+          id: toothTreatment.id,
+          visitId: toothTreatment.visitId,
+          toothNumber: toothTreatment.toothNumber,
+          treatmentId: toothTreatment.treatmentId,
+          priceOverride: toothTreatment.priceOverride,
+          organizationId: toothTreatment.organizationId,
+          createdAt: toothTreatment.createdAt,
+          updatedAt: toothTreatment.updatedAt,
+          treatmentName: treatment.name,
+          treatmentColor: treatment.color,
+          treatmentCode: treatment.code,
+          catalogPrice: treatment.price,
+        })
+        .from(toothTreatment)
+        .innerJoin(treatment, eq(toothTreatment.treatmentId, treatment.id))
+        .where(
+          sql`${toothTreatment.visitId} IN (${sql.join(visitIds.map((id) => sql`${id}`), sql`, `)})`
+        );
+
+      allToothTreatments = ttRows;
+    }
+
+    const treatmentsByVisit = new Map<string, typeof allToothTreatments>();
+    for (const tt of allToothTreatments) {
+      const existing = treatmentsByVisit.get(tt.visitId) ?? [];
+      existing.push(tt);
+      treatmentsByVisit.set(tt.visitId, existing);
+    }
+
+    const data: VisitResponse[] = visits.map((v) => {
+      const vTreatments = treatmentsByVisit.get(v.id) ?? [];
+      const toothTreatmentsResponse: ToothTreatmentResponse[] = vTreatments.map((tt) => ({
+        id: tt.id,
+        visitId: tt.visitId,
+        toothNumber: tt.toothNumber,
+        treatmentId: tt.treatmentId,
+        treatmentName: tt.treatmentName,
+        treatmentColor: tt.treatmentColor,
+        treatmentCode: tt.treatmentCode,
+        catalogPrice: tt.catalogPrice,
+        priceOverride: tt.priceOverride,
+        effectivePrice: tt.priceOverride ?? tt.catalogPrice,
+        createdAt: tt.createdAt,
+        updatedAt: tt.updatedAt,
+      }));
+      const totalPrice = toothTreatmentsResponse.reduce((sum, t) => sum + t.effectivePrice, 0);
+
+      return {
+        id: v.id,
+        patientId: v.patientId,
+        dentistId: v.dentistId,
+        branchId: v.branchId,
+        organizationId: v.organizationId,
+        title: v.title,
+        notes: v.notes,
+        status: v.status,
+        scheduledAt: v.scheduledAt,
+        completedAt: v.completedAt,
+        totalPrice,
+        dentistName: v.dentistName,
+        toothTreatments: toothTreatmentsResponse,
+        createdAt: v.createdAt,
+        updatedAt: v.updatedAt,
+      };
+    });
+
+    return { data };
+  }
+
+  async getVisitById(
+    organizationId: string,
+    visitId: string
+  ): Promise<VisitResponse> {
+    const rows = await this.db
+      .select({
+        id: visit.id,
+        patientId: visit.patientId,
+        dentistId: visit.dentistId,
+        branchId: visit.branchId,
+        organizationId: visit.organizationId,
+        title: visit.title,
+        notes: visit.notes,
+        status: visit.status,
+        scheduledAt: visit.scheduledAt,
+        completedAt: visit.completedAt,
+        createdAt: visit.createdAt,
+        updatedAt: visit.updatedAt,
+        dentistName: user.name,
+      })
+      .from(visit)
+      .leftJoin(dentist, eq(visit.dentistId, dentist.id))
+      .leftJoin(member, eq(dentist.memberId, member.id))
+      .leftJoin(user, eq(member.userId, user.id))
+      .where(and(eq(visit.id, visitId), eq(visit.organizationId, organizationId)))
+      .limit(1);
+
+    const v = rows[0];
+    if (!v) {
+      throw new NotFoundException('Visit not found');
+    }
+
+    const ttRows = await this.db
+      .select({
+        id: toothTreatment.id,
+        visitId: toothTreatment.visitId,
+        toothNumber: toothTreatment.toothNumber,
+        treatmentId: toothTreatment.treatmentId,
+        priceOverride: toothTreatment.priceOverride,
+        organizationId: toothTreatment.organizationId,
+        createdAt: toothTreatment.createdAt,
+        updatedAt: toothTreatment.updatedAt,
+        treatmentName: treatment.name,
+        treatmentColor: treatment.color,
+        treatmentCode: treatment.code,
+        catalogPrice: treatment.price,
+      })
+      .from(toothTreatment)
+      .innerJoin(treatment, eq(toothTreatment.treatmentId, treatment.id))
+      .where(eq(toothTreatment.visitId, visitId));
+
+    const toothTreatmentsResponse: ToothTreatmentResponse[] = ttRows.map((tt) => ({
+      id: tt.id,
+      visitId: tt.visitId,
+      toothNumber: tt.toothNumber,
+      treatmentId: tt.treatmentId,
+      treatmentName: tt.treatmentName,
+      treatmentColor: tt.treatmentColor,
+      treatmentCode: tt.treatmentCode,
+      catalogPrice: tt.catalogPrice,
+      priceOverride: tt.priceOverride,
+      effectivePrice: tt.priceOverride ?? tt.catalogPrice,
+      createdAt: tt.createdAt,
+      updatedAt: tt.updatedAt,
+    }));
+
+    const totalPrice = toothTreatmentsResponse.reduce((sum, t) => sum + t.effectivePrice, 0);
+
+    return {
+      id: v.id,
+      patientId: v.patientId,
+      dentistId: v.dentistId,
+      branchId: v.branchId,
+      organizationId: v.organizationId,
+      title: v.title,
+      notes: v.notes,
+      status: v.status,
+      scheduledAt: v.scheduledAt,
+      completedAt: v.completedAt,
+      totalPrice,
+      dentistName: v.dentistName,
+      toothTreatments: toothTreatmentsResponse,
+      createdAt: v.createdAt,
+      updatedAt: v.updatedAt,
+    };
+  }
+
+  async updateVisit(
+    organizationId: string,
+    visitId: string,
+    input: UpdateVisitInput
+  ): Promise<VisitResponse> {
+    const existing = await this.db
+      .select({ id: visit.id })
+      .from(visit)
+      .where(and(eq(visit.id, visitId), eq(visit.organizationId, organizationId)))
+      .limit(1);
+
+    if (!existing[0]) {
+      throw new NotFoundException('Visit not found');
+    }
+
+    const updateData: Record<string, unknown> = {};
+    if (input.title !== undefined) updateData.title = input.title;
+    if (input.notes !== undefined) updateData.notes = input.notes;
+    if (input.scheduledAt !== undefined) updateData.scheduledAt = input.scheduledAt;
+    if (input.dentistId !== undefined) updateData.dentistId = input.dentistId;
+    if (input.status !== undefined) {
+      updateData.status = input.status;
+      if (input.status === 'completed') {
+        updateData.completedAt = new Date();
+      }
+    }
+
+    if (Object.keys(updateData).length > 0) {
+      await this.db
+        .update(visit)
+        .set(updateData)
+        .where(eq(visit.id, visitId));
+    }
+
+    return this.getVisitById(organizationId, visitId);
+  }
+
+  async deleteVisit(
+    organizationId: string,
+    visitId: string
+  ): Promise<void> {
+    const existing = await this.db
+      .select({ id: visit.id })
+      .from(visit)
+      .where(and(eq(visit.id, visitId), eq(visit.organizationId, organizationId)))
+      .limit(1);
+
+    if (!existing[0]) {
+      throw new NotFoundException('Visit not found');
+    }
+
+    await this.db.delete(visit).where(eq(visit.id, visitId));
+  }
+
+  async addToothTreatment(
+    organizationId: string,
+    visitId: string,
+    input: AddToothTreatmentInput
+  ): Promise<ToothTreatmentResponse> {
+    const existingVisit = await this.db
+      .select({ id: visit.id })
+      .from(visit)
+      .where(and(eq(visit.id, visitId), eq(visit.organizationId, organizationId)))
+      .limit(1);
+
+    if (!existingVisit[0]) {
+      throw new NotFoundException('Visit not found');
+    }
+
+    const treatmentRow = await this.db
+      .select({
+        id: treatment.id,
+        name: treatment.name,
+        color: treatment.color,
+        code: treatment.code,
+        price: treatment.price,
+      })
+      .from(treatment)
+      .where(and(eq(treatment.id, input.treatmentId), eq(treatment.organizationId, organizationId)))
+      .limit(1);
+
+    const t = treatmentRow[0];
+    if (!t) {
+      throw new NotFoundException('Treatment not found');
+    }
+
+    const rows = await this.db
+      .insert(toothTreatment)
+      .values({
+        visitId,
+        toothNumber: input.toothNumber,
+        treatmentId: input.treatmentId,
+        priceOverride: input.priceOverride ?? null,
+        organizationId,
+      })
+      .returning();
+
+    const created = rows[0];
+    if (!created) {
+      throw new NotFoundException('Failed to create tooth treatment');
+    }
+
+    return {
+      id: created.id,
+      visitId: created.visitId,
+      toothNumber: created.toothNumber,
+      treatmentId: created.treatmentId,
+      treatmentName: t.name,
+      treatmentColor: t.color,
+      treatmentCode: t.code,
+      catalogPrice: t.price,
+      priceOverride: created.priceOverride,
+      effectivePrice: created.priceOverride ?? t.price,
+      createdAt: created.createdAt,
+      updatedAt: created.updatedAt,
+    };
+  }
+
+  async updateToothTreatment(
+    organizationId: string,
+    visitId: string,
+    toothTreatmentId: string,
+    input: UpdateToothTreatmentInput
+  ): Promise<ToothTreatmentResponse> {
+    const existing = await this.db
+      .select({
+        id: toothTreatment.id,
+        visitId: toothTreatment.visitId,
+      })
+      .from(toothTreatment)
+      .where(
+        and(
+          eq(toothTreatment.id, toothTreatmentId),
+          eq(toothTreatment.visitId, visitId),
+          eq(toothTreatment.organizationId, organizationId)
+        )
+      )
+      .limit(1);
+
+    if (!existing[0]) {
+      throw new NotFoundException('Tooth treatment not found');
+    }
+
+    await this.db
+      .update(toothTreatment)
+      .set({ priceOverride: input.priceOverride ?? null })
+      .where(eq(toothTreatment.id, toothTreatmentId));
+
+    const rows = await this.db
+      .select({
+        id: toothTreatment.id,
+        visitId: toothTreatment.visitId,
+        toothNumber: toothTreatment.toothNumber,
+        treatmentId: toothTreatment.treatmentId,
+        priceOverride: toothTreatment.priceOverride,
+        createdAt: toothTreatment.createdAt,
+        updatedAt: toothTreatment.updatedAt,
+        treatmentName: treatment.name,
+        treatmentColor: treatment.color,
+        treatmentCode: treatment.code,
+        catalogPrice: treatment.price,
+      })
+      .from(toothTreatment)
+      .innerJoin(treatment, eq(toothTreatment.treatmentId, treatment.id))
+      .where(eq(toothTreatment.id, toothTreatmentId))
+      .limit(1);
+
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundException('Tooth treatment not found');
+    }
+
+    return {
+      id: row.id,
+      visitId: row.visitId,
+      toothNumber: row.toothNumber,
+      treatmentId: row.treatmentId,
+      treatmentName: row.treatmentName,
+      treatmentColor: row.treatmentColor,
+      treatmentCode: row.treatmentCode,
+      catalogPrice: row.catalogPrice,
+      priceOverride: row.priceOverride,
+      effectivePrice: row.priceOverride ?? row.catalogPrice,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  async removeToothTreatment(
+    organizationId: string,
+    visitId: string,
+    toothTreatmentId: string
+  ): Promise<void> {
+    const existing = await this.db
+      .select({ id: toothTreatment.id })
+      .from(toothTreatment)
+      .where(
+        and(
+          eq(toothTreatment.id, toothTreatmentId),
+          eq(toothTreatment.visitId, visitId),
+          eq(toothTreatment.organizationId, organizationId)
+        )
+      )
+      .limit(1);
+
+    if (!existing[0]) {
+      throw new NotFoundException('Tooth treatment not found');
+    }
+
+    await this.db.delete(toothTreatment).where(eq(toothTreatment.id, toothTreatmentId));
+  }
+
+  async getToothHistory(
+    activeOrganizationId: string | null,
+    patientId: string
+  ): Promise<{ data: ToothHistoryItem[] }> {
+    const organizationId = ensureOrganizationAccess(activeOrganizationId);
+
+    const rows = await this.db
+      .select({
+        id: toothTreatment.id,
+        toothNumber: toothTreatment.toothNumber,
+        treatmentId: toothTreatment.treatmentId,
+        treatmentName: treatment.name,
+        treatmentColor: treatment.color,
+        treatmentCode: treatment.code,
+        catalogPrice: treatment.price,
+        priceOverride: toothTreatment.priceOverride,
+        visitId: visit.id,
+        visitTitle: visit.title,
+        visitStatus: visit.status,
+        visitScheduledAt: visit.scheduledAt,
+        visitCreatedAt: visit.createdAt,
+        dentistName: user.name,
+      })
+      .from(toothTreatment)
+      .innerJoin(treatment, eq(toothTreatment.treatmentId, treatment.id))
+      .innerJoin(visit, eq(toothTreatment.visitId, visit.id))
+      .leftJoin(dentist, eq(visit.dentistId, dentist.id))
+      .leftJoin(member, eq(dentist.memberId, member.id))
+      .leftJoin(user, eq(member.userId, user.id))
+      .where(
+        and(
+          eq(visit.patientId, patientId),
+          eq(visit.organizationId, organizationId)
+        )
+      )
+      .orderBy(desc(visit.createdAt));
+
+    const data: ToothHistoryItem[] = rows.map((row) => ({
+      id: row.id,
+      toothNumber: row.toothNumber,
+      treatmentId: row.treatmentId,
+      treatmentName: row.treatmentName,
+      treatmentColor: row.treatmentColor,
+      treatmentCode: row.treatmentCode,
+      effectivePrice: row.priceOverride ?? row.catalogPrice,
+      visitId: row.visitId,
+      visitTitle: row.visitTitle,
+      visitStatus: row.visitStatus,
+      visitDate: row.visitScheduledAt ?? row.visitCreatedAt,
+      dentistName: row.dentistName,
+    }));
+
+    return { data };
+  }
+}

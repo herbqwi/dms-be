@@ -7,7 +7,9 @@ import {
   branch,
   dentist,
   invoice,
+  member,
   patient,
+  payment,
   paymentDistribution,
   treatment,
   treatmentPlan,
@@ -27,12 +29,13 @@ import {
 } from '../../../lib/status-transitions';
 import type { InvoiceStatus } from '../invoices/invoices.schema';
 import {
+  calculateProceduresTotalCost,
   checkProcedureAccess,
   checkTreatmentPlanAccess,
+  computedEstimatedCost,
   ensureOrganizationAccess,
   fetchTreatmentPlanWithRelations,
   getTreatmentPlanReadOnlyReasons,
-  recalculateAndUpdateEstimatedCost,
   syncLinkedInvoicesTotalAmount,
 } from './treatment-plans.helpers';
 import type {
@@ -242,13 +245,6 @@ export class TreatmentPlansService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await this.assertBranchIsActive(organizationId, input.branchId);
 
-    const proceduresTotalCost =
-      input.procedures?.reduce((sum, proc) => sum + (proc.cost || 0), 0) ?? 0;
-    const estimatedCost =
-      input.procedures && input.procedures.length > 0
-        ? proceduresTotalCost
-        : input.estimatedCost || 0;
-
     if (input.procedures?.length) {
       for (const procedureInput of input.procedures) {
         await validateTreatmentAssignments(
@@ -268,9 +264,7 @@ export class TreatmentPlansService {
           branchId: input.branchId || null,
           title: input.title,
           description: input.description || null,
-          toothNumber: input.toothNumber || null,
           status: input.status || 'pending',
-          estimatedCost,
           notes: input.notes || null,
           organizationId,
         })
@@ -359,8 +353,8 @@ export class TreatmentPlansService {
       createdAt: treatmentPlan.createdAt,
       title: treatmentPlan.title,
       status: treatmentPlan.status,
-      estimatedCost: treatmentPlan.estimatedCost,
-      balance: sql`(${treatmentPlan.estimatedCost} - total_paid)`,
+      estimatedCost: sql`estimated_cost`,
+      balance: sql`(estimated_cost - total_paid)`,
       dentistName: user.name,
     } as const;
 
@@ -385,25 +379,21 @@ export class TreatmentPlansService {
           branch: {
             isActive: branch.isActive,
           },
-          totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
+          estimatedCost: computedEstimatedCost,
+          totalPaid: sql<number>`COALESCE((
+            SELECT SUM(${payment.amount})
+            FROM ${payment}
+            INNER JOIN ${invoice} inv ON inv.id = ${payment.invoiceId}
+            WHERE inv.treatment_plan_id = ${treatmentPlan.id}
+          ), 0)::integer`.as('total_paid'),
         })
         .from(treatmentPlan)
         .innerJoin(patient, eq(treatmentPlan.patientId, patient.id))
         .innerJoin(dentist, eq(treatmentPlan.dentistId, dentist.id))
-        .innerJoin(user, eq(dentist.userId, user.id))
+        .innerJoin(member, eq(dentist.memberId, member.id))
+        .innerJoin(user, eq(member.userId, user.id))
         .leftJoin(branch, eq(treatmentPlan.branchId, branch.id))
-        .leftJoin(invoice, eq(invoice.treatmentPlanId, treatmentPlan.id))
         .where(whereClause)
-        .groupBy(
-          treatmentPlan.id,
-          patient.id,
-          patient.firstName,
-          patient.lastName,
-          dentist.id,
-          user.id,
-          user.name,
-          branch.isActive
-        )
         .orderBy(sortDir(orderByField))
         .limit(limit)
         .offset(offset),
@@ -472,6 +462,7 @@ export class TreatmentPlansService {
 
       return {
         ...row.treatmentPlan,
+        estimatedCost: Number(row.estimatedCost),
         totalPaid: Number(row.totalPaid),
         patient: row.patient,
         dentist: {
@@ -523,7 +514,6 @@ export class TreatmentPlansService {
 
     const nullableFields: (keyof UpdateTreatmentPlanInput)[] = [
       'description',
-      'toothNumber',
       'notes',
       'branchId',
     ];
@@ -557,14 +547,21 @@ export class TreatmentPlansService {
     await this.db.transaction(async (tx) => {
       const linkedInvoice = await tx.query.invoice.findFirst({
         where: (inv, { eq: eqOp }) => eqOp(inv.treatmentPlanId, treatmentPlanId),
-        columns: { id: true, paidAmount: true },
+        columns: { id: true },
       });
 
-      if (linkedInvoice && linkedInvoice.paidAmount > 0) {
-        throw new BadRequestException(
-          'Cannot delete treatment plan with payments. Refund payments first.',
-          'TREATMENT_PLAN_HAS_PAYMENTS'
-        );
+      if (linkedInvoice) {
+        const [paymentCount] = await tx
+          .select({ count: count() })
+          .from(payment)
+          .where(eq(payment.invoiceId, linkedInvoice.id));
+
+        if (paymentCount && paymentCount.count > 0) {
+          throw new BadRequestException(
+            'Cannot delete treatment plan with payments. Refund payments first.',
+            'TREATMENT_PLAN_HAS_PAYMENTS'
+          );
+        }
       }
 
       await tx.delete(appointment).where(eq(appointment.treatmentPlanId, treatmentPlanId));
@@ -652,7 +649,7 @@ export class TreatmentPlansService {
         );
       }
 
-      const newEstimatedCost = await recalculateAndUpdateEstimatedCost(tx, treatmentPlanId);
+      const newEstimatedCost = await calculateProceduresTotalCost(tx, treatmentPlanId);
       await syncLinkedInvoicesTotalAmount(tx, treatmentPlanId, newEstimatedCost);
 
       return {
@@ -766,7 +763,7 @@ export class TreatmentPlansService {
       }
 
       if (input.cost !== undefined) {
-        const newEstimatedCost = await recalculateAndUpdateEstimatedCost(tx, treatmentPlanId);
+        const newEstimatedCost = await calculateProceduresTotalCost(tx, treatmentPlanId);
         await syncLinkedInvoicesTotalAmount(tx, treatmentPlanId, newEstimatedCost);
       }
 
@@ -798,7 +795,7 @@ export class TreatmentPlansService {
 
       await tx.delete(treatmentProcedure).where(eq(treatmentProcedure.id, procedureId));
 
-      const newEstimatedCost = await recalculateAndUpdateEstimatedCost(tx, treatmentPlanId);
+      const newEstimatedCost = await calculateProceduresTotalCost(tx, treatmentPlanId);
       await syncLinkedInvoicesTotalAmount(tx, treatmentPlanId, newEstimatedCost);
     });
   }

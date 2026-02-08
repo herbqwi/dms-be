@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm'
 
 import { ERROR_MESSAGES } from '../../../config/constants';
 import type { Database } from '../../../db';
-import { appointment, branch, treatmentPlan } from '../../../db/schema';
+import { appointment, branch, visit } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -26,7 +26,7 @@ import type {
 export class BranchesService {
   constructor(private db: Database) {}
 
-  private async deleteFutureTreatmentPlansForBranch(
+  private async deleteFutureVisitsForBranch(
     tx: Parameters<Parameters<Database['transaction']>[0]>[0],
     organizationId: string,
     branchId: string
@@ -35,46 +35,36 @@ export class BranchesService {
       EXISTS (
         SELECT 1
         FROM "appointment" a
-        WHERE a."treatment_plan_id" = ${treatmentPlan.id}
+        WHERE a."visit_id" = ${visit.id}
           AND a."start_time" > NOW()
       )
-      OR EXISTS (
-        SELECT 1
-        FROM "treatment_procedure" p
-        WHERE p."treatment_plan_id" = ${treatmentPlan.id}
-          AND p."scheduled_at" > NOW()
-      )
+      OR ${visit.scheduledAt} > NOW()
     )`;
 
     const hasPastOrCurrentActivity = sql`(
       EXISTS (
         SELECT 1
         FROM "appointment" a
-        WHERE a."treatment_plan_id" = ${treatmentPlan.id}
+        WHERE a."visit_id" = ${visit.id}
           AND a."start_time" <= NOW()
       )
-      OR EXISTS (
-        SELECT 1
-        FROM "treatment_procedure" p
-        WHERE p."treatment_plan_id" = ${treatmentPlan.id}
-          AND p."scheduled_at" <= NOW()
-      )
+      OR ${visit.scheduledAt} <= NOW()
     )`;
 
-    const plansToDelete = await tx
-      .select({ id: treatmentPlan.id })
-      .from(treatmentPlan)
+    const visitsToDelete = await tx
+      .select({ id: visit.id })
+      .from(visit)
       .where(
         and(
-          eq(treatmentPlan.organizationId, organizationId),
-          eq(treatmentPlan.branchId, branchId),
-          or(hasFutureActivity, inArray(treatmentPlan.status, ['pending', 'in_progress'])),
+          eq(visit.organizationId, organizationId),
+          eq(visit.branchId, branchId),
+          or(hasFutureActivity, inArray(visit.status, ['draft', 'scheduled', 'in_progress'])),
           sql`NOT ${hasPastOrCurrentActivity}`
         )
       );
 
-    const planIds = plansToDelete.map((plan) => plan.id);
-    if (planIds.length === 0) {
+    const visitIds = visitsToDelete.map((v) => v.id);
+    if (visitIds.length === 0) {
       return;
     }
 
@@ -83,13 +73,13 @@ export class BranchesService {
       .where(
         and(
           eq(appointment.organizationId, organizationId),
-          inArray(appointment.treatmentPlanId, planIds)
+          inArray(appointment.visitId, visitIds)
         )
       );
 
     await tx
-      .delete(treatmentPlan)
-      .where(and(eq(treatmentPlan.organizationId, organizationId), inArray(treatmentPlan.id, planIds)));
+      .delete(visit)
+      .where(and(eq(visit.organizationId, organizationId), inArray(visit.id, visitIds)));
   }
 
   async createBranch(
@@ -269,7 +259,7 @@ export class BranchesService {
     }
 
     await this.db.transaction(async (tx) => {
-      await this.deleteFutureTreatmentPlansForBranch(tx, organizationId, branchId);
+      await this.deleteFutureVisitsForBranch(tx, organizationId, branchId);
 
       await tx
         .update(branch)

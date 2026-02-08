@@ -1,3 +1,5 @@
+import { and, eq } from 'drizzle-orm';
+
 import * as schema from '../../src/db/schema';
 import {
   cleanTestOrganization,
@@ -71,11 +73,28 @@ export const createTestDentist = async (
     dentistUserId = user.id;
   }
 
+  let memberRecord = await db.query.member.findFirst({
+    where: and(eq(schema.member.userId, dentistUserId), eq(schema.member.organizationId, organizationId)),
+    columns: { id: true },
+  });
+
+  if (!memberRecord) {
+    const [newMember] = await db
+      .insert(schema.member)
+      .values({
+        id: `member-${id}`,
+        userId: dentistUserId,
+        organizationId,
+        role: 'dentist',
+      })
+      .returning({ id: schema.member.id });
+    memberRecord = newMember!;
+  }
+
   const [dentist] = await db
     .insert(schema.dentist)
     .values({
-      userId: dentistUserId,
-      organizationId,
+      memberId: memberRecord.id,
       licenseNumber: overrides?.licenseNumber || `LIC-${id}`,
       specialization: overrides?.specialization || 'General Dentistry',
       phone: '+1234567890',
@@ -228,7 +247,6 @@ export const createTestInvoice = async (
       organizationId,
       title: overrides?.title || `Invoice ${id}`,
       totalAmount: overrides?.totalAmount ?? 50000,
-      paidAmount: overrides?.paidAmount ?? 0,
       status: 'pending',
       dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       ...overrides,

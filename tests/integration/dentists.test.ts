@@ -431,7 +431,6 @@ describe('Dentists API', () => {
             where: (d, { and: andOp, eq: eqOp, isNull }) =>
               andOp(
                 eqOp(d.id, staffDentist.id),
-                eqOp(d.organizationId, organizationId),
                 isNull(d.deletedAt)
               ),
             columns: { id: true },

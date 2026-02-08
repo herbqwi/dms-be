@@ -126,7 +126,7 @@ export const deleteBranchRoute = createRoute({
   tags: ['Branches'],
   summary: 'Archive a branch',
   description:
-    'Archives a branch, hard-deletes only future treatment plans in that branch, and keeps historical treatment plans as read-only records',
+    'Archives a branch, hard-deletes only future visits in that branch, and keeps historical visits as read-only records',
   request: {
     params: branchIdParam,
   },

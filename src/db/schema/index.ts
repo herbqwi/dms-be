@@ -1,3 +1,4 @@
+export * from './allergies.schema';
 export * from './appointments.schema';
 export * from './audit.schema';
 export * from './auth.schema';
@@ -14,6 +15,6 @@ export * from './patients.schema';
 export * from './rbac.schema';
 export * from './relations';
 export * from './stock.schema';
-export * from './treatment-plans.schema';
 export * from './treatments.schema';
 export * from './user-preferences.schema';
+export * from './visits.schema';

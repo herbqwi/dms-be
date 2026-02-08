@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, invoice, patient, user } from '../../../db/schema';
+import { appointment, dentist, invoice, member, patient, user } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
 import type { AppointmentReadOnlyReason, AppointmentResponse } from './appointments.schema';
@@ -37,10 +37,10 @@ export const fetchAppointmentWithRelations = async (
 ): Promise<AppointmentResponse> => {
   const latestInvoiceSq = db
     .select({
-      treatmentPlanId: invoice.treatmentPlanId,
+      visitId: invoice.visitId,
       id: invoice.id,
       status: invoice.status,
-      rn: sql<number>`ROW_NUMBER() OVER (PARTITION BY ${invoice.treatmentPlanId} ORDER BY ${invoice.createdAt} DESC)`.as(
+      rn: sql<number>`ROW_NUMBER() OVER (PARTITION BY ${invoice.visitId} ORDER BY ${invoice.createdAt} DESC)`.as(
         'rn'
       ),
     })
@@ -59,7 +59,7 @@ export const fetchAppointmentWithRelations = async (
       },
       dentist: {
         id: dentist.id,
-        userId: dentist.userId,
+        userId: member.userId,
         specialization: dentist.specialization,
         deletedAt: dentist.deletedAt,
       },
@@ -74,10 +74,11 @@ export const fetchAppointmentWithRelations = async (
     .from(appointment)
     .innerJoin(patient, eq(appointment.patientId, patient.id))
     .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
-    .innerJoin(user, eq(dentist.userId, user.id))
+    .innerJoin(member, eq(dentist.memberId, member.id))
+    .innerJoin(user, eq(member.userId, user.id))
     .leftJoin(
       latestInvoiceSq,
-      sql`${latestInvoiceSq.treatmentPlanId} = ${appointment.treatmentPlanId} AND ${latestInvoiceSq.rn} = 1`
+      sql`${latestInvoiceSq.visitId} = ${appointment.visitId} AND ${latestInvoiceSq.rn} = 1`
     )
     .where(eq(appointment.id, appointmentId))
     .limit(1);

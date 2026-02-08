@@ -1,14 +1,7 @@
 import { and, asc, count, desc, eq, ilike, or, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import {
-  branch,
-  branchStock,
-  expense,
-  expenseItem,
-  procedureStockItem,
-  stockItem,
-} from '../../../db/schema';
+import { branch, branchStock, expense, expenseItem, stockItem } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -362,16 +355,6 @@ export class StockService {
   async deleteStockItem(activeOrganizationId: string | null, stockItemId: string): Promise<void> {
     await checkStockItemAccess(this.db, stockItemId, activeOrganizationId);
 
-    const usedInProcedures = await this.db.query.procedureStockItem.findFirst({
-      where: (psi, { eq }) => eq(psi.stockItemId, stockItemId),
-    });
-
-    if (usedInProcedures) {
-      throw new BadRequestException(
-        'Cannot delete stock item that is assigned to treatment procedures'
-      );
-    }
-
     await this.db.delete(stockItem).where(eq(stockItem.id, stockItemId));
   }
 
@@ -608,160 +591,6 @@ export class StockService {
       .orderBy(stockItem.vendor);
 
     return results.map((r) => r.vendor!);
-  }
-
-  async assignStockToProcedure(
-    organizationId: string,
-    procedureId: string,
-    items: Array<{ stockItemId: string; branchId: string; quantity: number }>
-  ): Promise<void> {
-    if (items.length === 0) return;
-
-    await this.db.transaction(async (tx) => {
-      const uniqueStockItemIds = [...new Set(items.map((i) => i.stockItemId))];
-      const stockItems = await tx.query.stockItem.findMany({
-        where: (s, { and, inArray }) =>
-          and(inArray(s.id, uniqueStockItemIds), eq(s.organizationId, organizationId)),
-      });
-      const stockItemMap = new Map(stockItems.map((s) => [s.id, s]));
-
-      for (const item of items) {
-        if (!stockItemMap.has(item.stockItemId)) {
-          throw new NotFoundException(`Stock item ${item.stockItemId} not found`);
-        }
-      }
-
-      const branchStockConditions = items.map((item) =>
-        and(eq(branchStock.stockItemId, item.stockItemId), eq(branchStock.branchId, item.branchId))
-      );
-      const allBranchStocks = await tx
-        .select()
-        .from(branchStock)
-        .where(or(...branchStockConditions))
-        .for('update');
-
-      const branchStockMap = new Map(
-        allBranchStocks.map((bs) => [`${bs.stockItemId}:${bs.branchId}`, bs])
-      );
-
-      const requestedQuantities = new Map<string, number>();
-      for (const item of items) {
-        const key = `${item.stockItemId}:${item.branchId}`;
-        requestedQuantities.set(key, (requestedQuantities.get(key) ?? 0) + item.quantity);
-      }
-
-      for (const [key, totalRequested] of requestedQuantities) {
-        const bsData = branchStockMap.get(key);
-        const [itemStockItemId] = key.split(':');
-        if (!bsData) {
-          throw new NotFoundException(
-            `Stock for item ${itemStockItemId} not found in the specified branch`
-          );
-        }
-        if (bsData.quantity < totalRequested) {
-          const stockItemData = stockItemMap.get(itemStockItemId!)!;
-          throw new BadRequestException(
-            `Insufficient stock for item "${stockItemData.name}". Available: ${bsData.quantity}, Requested: ${totalRequested}`
-          );
-        }
-      }
-
-      for (const [key, totalRequested] of requestedQuantities) {
-        const bsData = branchStockMap.get(key)!;
-        await tx
-          .update(branchStock)
-          .set({ quantity: sql`${branchStock.quantity} - ${totalRequested}` })
-          .where(eq(branchStock.id, bsData.id));
-      }
-
-      await tx.insert(procedureStockItem).values(
-        items.map((item) => ({
-          procedureId,
-          stockItemId: item.stockItemId,
-          branchId: item.branchId,
-          quantity: item.quantity,
-        }))
-      );
-    });
-  }
-
-  async removeStockFromProcedure(
-    organizationId: string,
-    procedureId: string,
-    stockItemId: string
-  ): Promise<void> {
-    await this.db.transaction(async (tx) => {
-      const stockItemData = await tx.query.stockItem.findFirst({
-        where: (s, { and, eq }) => and(eq(s.id, stockItemId), eq(s.organizationId, organizationId)),
-      });
-
-      if (!stockItemData) {
-        throw new NotFoundException('Stock item not found');
-      }
-
-      const [link] = await tx
-        .select()
-        .from(procedureStockItem)
-        .where(
-          and(
-            eq(procedureStockItem.procedureId, procedureId),
-            eq(procedureStockItem.stockItemId, stockItemId)
-          )
-        );
-
-      if (!link) {
-        throw new NotFoundException('Stock item is not assigned to this procedure');
-      }
-
-      const [branchStockData] = await tx
-        .select()
-        .from(branchStock)
-        .where(
-          and(eq(branchStock.stockItemId, stockItemId), eq(branchStock.branchId, link.branchId))
-        )
-        .for('update');
-
-      if (!branchStockData) {
-        throw new NotFoundException('Branch stock not found - cannot restore quantity');
-      }
-
-      await tx
-        .update(branchStock)
-        .set({ quantity: sql`${branchStock.quantity} + ${link.quantity}` })
-        .where(eq(branchStock.id, branchStockData.id));
-
-      await tx.delete(procedureStockItem).where(eq(procedureStockItem.id, link.id));
-    });
-  }
-
-  async getProcedureStockItems(
-    organizationId: string,
-    procedureId: string
-  ): Promise<
-    Array<{ stockItem: StockItemResponse; branchId: string; branchName: string; quantity: number }>
-  > {
-    const items = await this.db
-      .select({
-        procedureStockItem: procedureStockItem,
-        stockItem: stockItem,
-        branchName: branch.name,
-      })
-      .from(procedureStockItem)
-      .innerJoin(stockItem, eq(stockItem.id, procedureStockItem.stockItemId))
-      .innerJoin(branch, eq(branch.id, procedureStockItem.branchId))
-      .where(
-        and(
-          eq(procedureStockItem.procedureId, procedureId),
-          eq(stockItem.organizationId, organizationId)
-        )
-      );
-
-    return items.map((row) => ({
-      stockItem: this.serializeStockItem(row.stockItem),
-      branchId: row.procedureStockItem.branchId,
-      branchName: row.branchName,
-      quantity: row.procedureStockItem.quantity,
-    }));
   }
 
   private serializeStockItem(item: typeof stockItem.$inferSelect): StockItemResponse {

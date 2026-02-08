@@ -1,10 +1,11 @@
-import { and, eq, inArray, sql, sum } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
   branch,
   dentist,
   invoice,
+  member,
   patient,
   treatmentPlan,
   treatmentProcedure,
@@ -60,6 +61,7 @@ export const fetchTreatmentPlanWithRelations = async (
   treatmentPlanId: string
 ): Promise<TreatmentPlanResponse> => {
   const planAlias = dentist;
+  const planMemberAlias = member;
   const planUserAlias = user;
 
   const latestInvoiceSq = db
@@ -94,7 +96,13 @@ export const fetchTreatmentPlanWithRelations = async (
         branch: {
           isActive: branch.isActive,
         },
-        totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
+        estimatedCost: computedEstimatedCost,
+        totalPaid: sql<number>`COALESCE((
+          SELECT SUM(p.amount)
+          FROM payment p
+          INNER JOIN invoice inv ON inv.id = p.invoice_id
+          WHERE inv.treatment_plan_id = ${treatmentPlan.id}
+        ), 0)::integer`.as('total_paid'),
         linkedInvoiceId: latestInvoiceSq.invoiceId,
         linkedInvoiceNumber: latestInvoiceSq.invoiceNumber,
         linkedInvoiceStatus: latestInvoiceSq.invoiceStatus,
@@ -102,27 +110,14 @@ export const fetchTreatmentPlanWithRelations = async (
       .from(treatmentPlan)
       .innerJoin(patient, eq(treatmentPlan.patientId, patient.id))
       .innerJoin(planAlias, eq(treatmentPlan.dentistId, planAlias.id))
-      .innerJoin(planUserAlias, eq(planAlias.userId, planUserAlias.id))
+      .innerJoin(planMemberAlias, eq(planAlias.memberId, planMemberAlias.id))
+      .innerJoin(planUserAlias, eq(planMemberAlias.userId, planUserAlias.id))
       .leftJoin(branch, eq(treatmentPlan.branchId, branch.id))
-      .leftJoin(invoice, eq(invoice.treatmentPlanId, treatmentPlan.id))
       .leftJoin(
         latestInvoiceSq,
         sql`${latestInvoiceSq.treatmentPlanId} = ${treatmentPlan.id} AND ${latestInvoiceSq.rn} = 1`
       )
       .where(eq(treatmentPlan.id, treatmentPlanId))
-      .groupBy(
-        treatmentPlan.id,
-        patient.id,
-        patient.firstName,
-        patient.lastName,
-        planAlias.id,
-        planUserAlias.id,
-        planUserAlias.name,
-        branch.isActive,
-        latestInvoiceSq.invoiceId,
-        latestInvoiceSq.invoiceNumber,
-        latestInvoiceSq.invoiceStatus
-      )
       .limit(1),
     db.execute<{
       proc_id: string;
@@ -178,7 +173,8 @@ export const fetchTreatmentPlanWithRelations = async (
       ) pd_agg ON pd_agg.procedure_id = tp.id
       LEFT JOIN appointment a ON a.procedure_id = tp.id
       LEFT JOIN dentist d ON d.id = tp.dentist_id
-      LEFT JOIN "user" u ON u.id = d.user_id
+      LEFT JOIN member m ON m.id = d.member_id
+      LEFT JOIN "user" u ON u.id = m.user_id
       WHERE tp.treatment_plan_id = ${treatmentPlanId}
       ORDER BY tp.step_order ASC
     `),
@@ -223,6 +219,7 @@ export const fetchTreatmentPlanWithRelations = async (
 
   return {
     ...row.treatmentPlan,
+    estimatedCost: Number(row.estimatedCost),
     totalPaid: Number(row.totalPaid),
     patient: row.patient,
     dentist: {
@@ -244,6 +241,12 @@ export const fetchTreatmentPlanWithRelations = async (
 
 type DbOrTx = Database | Parameters<Parameters<Database['transaction']>[0]>[0];
 
+export const computedEstimatedCost = sql<number>`COALESCE((
+  SELECT SUM(${treatmentProcedure.cost})
+  FROM ${treatmentProcedure}
+  WHERE ${treatmentProcedure.treatmentPlanId} = ${treatmentPlan.id}
+), 0)::integer`.as('estimated_cost');
+
 export const calculateProceduresTotalCost = async (
   db: DbOrTx,
   treatmentPlanId: string
@@ -258,20 +261,6 @@ export const calculateProceduresTotalCost = async (
     .where(eq(treatmentProcedure.treatmentPlanId, treatmentPlanId));
 
   return Number(result?.totalCost ?? 0);
-};
-
-export const recalculateAndUpdateEstimatedCost = async (
-  db: DbOrTx,
-  treatmentPlanId: string
-): Promise<number> => {
-  const newEstimatedCost = await calculateProceduresTotalCost(db, treatmentPlanId);
-
-  await db
-    .update(treatmentPlan)
-    .set({ estimatedCost: newEstimatedCost })
-    .where(eq(treatmentPlan.id, treatmentPlanId));
-
-  return newEstimatedCost;
 };
 
 export const syncLinkedInvoicesTotalAmount = async (

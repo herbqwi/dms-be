@@ -6,6 +6,7 @@ import {
   dentist,
   expense,
   invoice,
+  member,
   patient,
   payment,
   paymentDistribution,
@@ -117,13 +118,13 @@ export class TreasuryService {
           WHERE p.organization_id = ${organizationId} ${revenueTimeCond}
         ), 0) AS total_revenue,
         COALESCE((
-          SELECT SUM(pd.clinic_share)::integer
+          SELECT SUM(pd.clinic_share)::numeric(12,2)
           FROM ${paymentDistribution} pd
           INNER JOIN ${payment} p ON p.id = pd.payment_id
           WHERE p.organization_id = ${organizationId} ${revenueTimeCond}
         ), 0) AS clinic_revenue,
         COALESCE((
-          SELECT SUM(pd.dentist_share)::integer
+          SELECT SUM(pd.dentist_share)::numeric(12,2)
           FROM ${paymentDistribution} pd
           INNER JOIN ${payment} p ON p.id = pd.payment_id
           WHERE p.organization_id = ${organizationId} ${revenueTimeCond}
@@ -163,7 +164,7 @@ export class TreasuryService {
     const sortFieldMap = {
       dentistName: sql`dentist_name`,
       commissionRate: dentist.commissionRate,
-      procedureCount: sql`procedure_count`,
+      visitCount: sql`visit_count`,
       totalEarnings: sql`total_earnings`,
     } as const;
 
@@ -183,17 +184,18 @@ export class TreasuryService {
         dentistName: sql<string>`${user.name}`.as('dentist_name'),
         commissionRate: dentist.commissionRate,
         totalEarnings:
-          sql<number>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::integer`.as(
+          sql<number>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::numeric(12,2)`.as(
             'total_earnings'
           ),
-        procedureCount: sql<number>`COUNT(DISTINCT ${paymentDistribution.procedureId})::integer`.as(
-          'procedure_count'
+        visitCount: sql<number>`COUNT(DISTINCT ${paymentDistribution.visitId})::integer`.as(
+          'visit_count'
         ),
       })
       .from(paymentDistribution)
       .innerJoin(payment, eq(paymentDistribution.paymentId, payment.id))
       .innerJoin(dentist, eq(paymentDistribution.dentistId, dentist.id))
-      .innerJoin(user, eq(dentist.userId, user.id))
+      .innerJoin(member, eq(dentist.memberId, member.id))
+      .innerJoin(user, eq(member.userId, user.id))
       .where(and(...conditions))
       .groupBy(dentist.id, user.name, dentist.commissionRate)
       .orderBy(sortDir(orderByField));
@@ -203,7 +205,7 @@ export class TreasuryService {
       dentistName: r.dentistName || 'Unknown',
       commissionRate: Number(r.commissionRate),
       totalEarnings: Number(r.totalEarnings),
-      procedureCount: Number(r.procedureCount),
+      visitCount: Number(r.visitCount),
     }));
   }
 
@@ -246,11 +248,11 @@ export class TreasuryService {
         ),
         totalAmount: payment.amount,
         receivedAt: payment.receivedAt,
-        clinicShare: sql<number>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::integer`.as(
+        clinicShare: sql<number>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::numeric(12,2)`.as(
           'clinic_share'
         ),
         dentistShare:
-          sql<number>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::integer`.as(
+          sql<number>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::numeric(12,2)`.as(
             'dentist_share'
           ),
       })

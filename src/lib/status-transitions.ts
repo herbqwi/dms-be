@@ -1,13 +1,14 @@
 import { BadRequestException } from './exceptions';
 
-export type TreatmentPlanStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
+export type VisitStatus = 'draft' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
 export type InvoiceStatus = 'draft' | 'pending' | 'partial' | 'paid' | 'overdue' | 'cancelled';
 
-const TREATMENT_PLAN_TRANSITIONS: Record<TreatmentPlanStatus, TreatmentPlanStatus[]> = {
-  pending: ['in_progress', 'cancelled'],
-  in_progress: ['completed', 'cancelled', 'pending'],
+const VISIT_TRANSITIONS: Record<VisitStatus, VisitStatus[]> = {
+  draft: ['scheduled', 'in_progress', 'cancelled'],
+  scheduled: ['in_progress', 'cancelled', 'draft'],
+  in_progress: ['completed', 'cancelled'],
   completed: ['in_progress'],
-  cancelled: ['pending'],
+  cancelled: ['draft'],
 };
 
 const INVOICE_TRANSITIONS: Record<InvoiceStatus, InvoiceStatus[]> = {
@@ -19,18 +20,18 @@ const INVOICE_TRANSITIONS: Record<InvoiceStatus, InvoiceStatus[]> = {
   cancelled: [],
 };
 
-export const validateTreatmentPlanStatusTransition = (
-  currentStatus: TreatmentPlanStatus,
-  newStatus: TreatmentPlanStatus
+export const validateVisitStatusTransition = (
+  currentStatus: VisitStatus,
+  newStatus: VisitStatus
 ): void => {
   if (currentStatus === newStatus) {
     return;
   }
 
-  const allowedTransitions = TREATMENT_PLAN_TRANSITIONS[currentStatus];
+  const allowedTransitions = VISIT_TRANSITIONS[currentStatus];
   if (!allowedTransitions?.includes(newStatus)) {
     throw new BadRequestException(
-      `Cannot change treatment plan status from '${currentStatus}' to '${newStatus}'`
+      `Cannot change visit status from '${currentStatus}' to '${newStatus}'`
     );
   }
 };

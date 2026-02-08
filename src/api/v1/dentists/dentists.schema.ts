@@ -17,7 +17,7 @@ const phoneSchema = z
   .nullable();
 
 export const createDentistSchema = z.object({
-  userId: z.string(),
+  memberId: z.string(),
   licenseNumber: sanitizedString(undefined, DENTIST.LICENSE_NUMBER_MAX_LENGTH)
     .optional()
     .nullable(),
@@ -42,6 +42,7 @@ export const updateDentistSchema = z.object({
 
 export const dentistResponseSchema = z.object({
   id: z.string(),
+  memberId: z.string(),
   userId: z.string(),
   licenseNumber: z.string().nullish(),
   specialization: z.string().nullish(),
@@ -60,6 +61,7 @@ export const dentistResponseSchema = z.object({
 
 export const dentistSummarySchema = z.object({
   id: z.uuid(),
+  memberId: z.string(),
   userId: z.string(),
   specialization: z.string().nullish(),
   user: z.object({
@@ -76,8 +78,8 @@ export const dentistScheduleSlotSchema = z.object({
   startTime: z.coerce.date(),
   endTime: z.coerce.date(),
   status: z.string(),
-  treatmentPlanId: z.uuid().nullish(),
-  treatmentPlanTitle: z.string().nullish(),
+  visitId: z.uuid().nullish(),
+  visitTitle: z.string().nullish(),
 });
 
 export const dentistScheduleResponseSchema = z.object({
@@ -95,6 +97,7 @@ export const dentistQuerySchema = z.object({
   search: z.string().optional(),
   specialization: z.string().optional(),
   hasCommission: z.enum(['true', 'false']).optional(),
+  mustInclude: z.string().optional(),
   sortBy: createSortBySchema(dentistSortByValues),
   sortOrder: sortOrderSchema,
 });

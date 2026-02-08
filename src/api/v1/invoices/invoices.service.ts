@@ -12,7 +12,6 @@ import {
   or,
   type SQL,
   sql,
-  sum,
 } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
@@ -20,12 +19,14 @@ import {
   appointment,
   dentist,
   invoice,
+  member,
   patient,
   payment,
   paymentDistribution,
-  treatmentPlan,
-  treatmentProcedure,
+  toothTreatment,
+  treatment,
   user,
+  visit,
 } from '../../../db/schema';
 import { BadRequestException } from '../../../lib/exceptions';
 import {
@@ -41,6 +42,7 @@ import {
 import {
   checkInvoiceAccess,
   checkPaymentAccess,
+  computedPaidAmount,
   ensureOrganizationAccess,
   fetchInvoiceWithRelations,
   generateInvoiceNumber,
@@ -73,10 +75,9 @@ export class InvoicesService {
         .values({
           invoiceNumber,
           patientId: input.patientId,
-          treatmentPlanId: input.treatmentPlanId || null,
+          visitId: input.visitId || null,
           title: input.title,
           totalAmount: input.totalAmount,
-          paidAmount: 0,
           status: 'draft',
           dueDate: input.dueDate ? new Date(input.dueDate) : null,
           notes: input.notes || null,
@@ -112,8 +113,8 @@ export class InvoicesService {
       conditions.push(eq(invoice.patientId, query.patientId));
     }
 
-    if (query.treatmentPlanId) {
-      conditions.push(eq(invoice.treatmentPlanId, query.treatmentPlanId));
+    if (query.visitId) {
+      conditions.push(eq(invoice.visitId, query.visitId));
     }
 
     if (query.status) {
@@ -141,7 +142,7 @@ export class InvoicesService {
       createdAt: invoice.createdAt,
       invoiceNumber: invoice.invoiceNumber,
       totalAmount: invoice.totalAmount,
-      balance: sql`(${invoice.totalAmount} - ${invoice.paidAmount})`,
+      balance: sql`(${invoice.totalAmount} - paid_amount)`,
       status: invoice.status,
       patientName: patient.firstName,
       address: patient.address,
@@ -153,20 +154,21 @@ export class InvoicesService {
       this.db
         .select({
           invoice: invoice,
+          paidAmount: computedPaidAmount,
           patient: {
             id: patient.id,
             firstName: patient.firstName,
             lastName: patient.lastName,
             address: patient.address,
           },
-          treatmentPlan: {
-            id: treatmentPlan.id,
-            title: treatmentPlan.title,
+          visit: {
+            id: visit.id,
+            title: visit.title,
           },
         })
         .from(invoice)
         .innerJoin(patient, eq(invoice.patientId, patient.id))
-        .leftJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
+        .leftJoin(visit, eq(invoice.visitId, visit.id))
         .where(whereClause)
         .orderBy(sortDir(orderByField))
         .limit(limit)
@@ -179,8 +181,8 @@ export class InvoicesService {
     ]);
 
     const invoiceIds = invoicesWithRelations.map((row) => row.invoice.id);
-    const treatmentPlanIds = invoicesWithRelations
-      .map((row) => row.invoice.treatmentPlanId)
+    const visitIds = invoicesWithRelations
+      .map((row) => row.invoice.visitId)
       .filter((id): id is string => id !== null);
 
     const paymentsMap: Map<string, PaymentResponse[]> = new Map();
@@ -203,7 +205,7 @@ export class InvoicesService {
       }
     }
 
-    if (includeAppointments && treatmentPlanIds.length > 0) {
+    if (includeAppointments && visitIds.length > 0) {
       const [allAppointments, durationResults] = await Promise.all([
         this.db
           .select({
@@ -211,30 +213,31 @@ export class InvoicesService {
             title: appointment.title,
             startTime: appointment.startTime,
             endTime: appointment.endTime,
-            treatmentPlanId: appointment.treatmentPlanId,
+            visitId: appointment.visitId,
             dentistName: user.name,
           })
           .from(appointment)
           .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
-          .innerJoin(user, eq(dentist.userId, user.id))
-          .where(inArray(appointment.treatmentPlanId, treatmentPlanIds))
+          .innerJoin(member, eq(dentist.memberId, member.id))
+          .innerJoin(user, eq(member.userId, user.id))
+          .where(inArray(appointment.visitId, visitIds))
           .orderBy(desc(appointment.startTime)),
         this.db
           .select({
-            treatmentPlanId: appointment.treatmentPlanId,
+            visitId: appointment.visitId,
             totalMinutes:
               sql<number>`COALESCE(SUM(EXTRACT(EPOCH FROM (${appointment.endTime} - ${appointment.startTime})) / 60), 0)::integer`.as(
                 'total_minutes'
               ),
           })
           .from(appointment)
-          .where(inArray(appointment.treatmentPlanId, treatmentPlanIds))
-          .groupBy(appointment.treatmentPlanId),
+          .where(inArray(appointment.visitId, visitIds))
+          .groupBy(appointment.visitId),
       ]);
 
       for (const apt of allAppointments) {
-        if (!apt.treatmentPlanId) continue;
-        const existing = appointmentsMap.get(apt.treatmentPlanId) ?? [];
+        if (!apt.visitId) continue;
+        const existing = appointmentsMap.get(apt.visitId) ?? [];
         existing.push({
           id: apt.id,
           title: apt.title,
@@ -242,31 +245,33 @@ export class InvoicesService {
           endTime: apt.endTime,
           dentistName: apt.dentistName,
         });
-        appointmentsMap.set(apt.treatmentPlanId, existing);
+        appointmentsMap.set(apt.visitId, existing);
       }
 
       for (const dur of durationResults) {
-        if (dur.treatmentPlanId) {
-          durationMap.set(dur.treatmentPlanId, Number(dur.totalMinutes));
+        if (dur.visitId) {
+          durationMap.set(dur.visitId, Number(dur.totalMinutes));
         }
       }
     }
 
     const serializedInvoices = invoicesWithRelations.map((row) => {
-      const treatmentPlanId = row.invoice.treatmentPlanId;
+      const vId = row.invoice.visitId;
+      const paidAmount = Number(row.paidAmount);
       return {
         ...row.invoice,
-        balance: row.invoice.totalAmount - row.invoice.paidAmount,
+        paidAmount,
+        balance: row.invoice.totalAmount - paidAmount,
         patient: row.patient,
-        treatmentPlan: row.treatmentPlan,
+        visit: row.visit,
         payments: includePayments ? (paymentsMap.get(row.invoice.id) ?? []) : undefined,
         appointments:
-          includeAppointments && treatmentPlanId
-            ? (appointmentsMap.get(treatmentPlanId) ?? [])
+          includeAppointments && vId
+            ? (appointmentsMap.get(vId) ?? [])
             : undefined,
         totalDurationMinutes:
-          includeAppointments && treatmentPlanId
-            ? (durationMap.get(treatmentPlanId) ?? 0)
+          includeAppointments && vId
+            ? (durationMap.get(vId) ?? 0)
             : undefined,
       };
     });
@@ -354,7 +359,7 @@ export class InvoicesService {
 
     const existingInvoice = await this.db.query.invoice.findFirst({
       where: (invoices, { eq }) => eq(invoices.id, invoiceId),
-      columns: { status: true, paidAmount: true },
+      columns: { status: true },
     });
 
     if (!existingInvoice) {
@@ -382,7 +387,7 @@ export class InvoicesService {
 
     await this.db
       .update(invoice)
-      .set({ status: 'cancelled', paidAmount: 0 })
+      .set({ status: 'cancelled' })
       .where(eq(invoice.id, invoiceId));
 
     const invoiceResponse = await fetchInvoiceWithRelations(this.db, invoiceId, true);
@@ -392,16 +397,12 @@ export class InvoicesService {
   async deleteInvoice(activeOrganizationId: string | null, invoiceId: string): Promise<void> {
     await checkInvoiceAccess(this.db, invoiceId, activeOrganizationId);
 
-    const existingInvoice = await this.db.query.invoice.findFirst({
-      where: (invoices, { eq }) => eq(invoices.id, invoiceId),
-      columns: { paidAmount: true },
-    });
+    const [paymentCount] = await this.db
+      .select({ count: count() })
+      .from(payment)
+      .where(eq(payment.invoiceId, invoiceId));
 
-    if (!existingInvoice) {
-      throw new BadRequestException('Invoice not found');
-    }
-
-    if (existingInvoice.paidAmount > 0) {
+    if (paymentCount && paymentCount.count > 0) {
       throw new BadRequestException(
         'Cannot delete an invoice with payments. Delete the payments first.'
       );
@@ -420,7 +421,7 @@ export class InvoicesService {
 
     const existingInvoice = await this.db.query.invoice.findFirst({
       where: (invoices, { eq }) => eq(invoices.id, invoiceId),
-      columns: { status: true, totalAmount: true, paidAmount: true, treatmentPlanId: true },
+      columns: { status: true, totalAmount: true, visitId: true },
     });
 
     if (!existingInvoice) {
@@ -437,12 +438,18 @@ export class InvoicesService {
       );
     }
 
-    const balance = existingInvoice.totalAmount - existingInvoice.paidAmount;
+    const [currentPaidResult] = await this.db
+      .select({ total: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer` })
+      .from(payment)
+      .where(eq(payment.invoiceId, invoiceId));
+    const currentPaidAmount = Number(currentPaidResult?.total ?? 0);
+
+    const balance = existingInvoice.totalAmount - currentPaidAmount;
     if (input.amount > balance) {
       throw new BadRequestException(`Payment amount exceeds invoice balance of ${balance}`);
     }
 
-    const newPaidAmount = existingInvoice.paidAmount + input.amount;
+    const newPaidAmount = currentPaidAmount + input.amount;
     const newStatus: InvoiceStatus =
       newPaidAmount >= existingInvoice.totalAmount ? 'paid' : 'partial';
 
@@ -474,18 +481,14 @@ export class InvoicesService {
 
       await tx
         .update(invoice)
-        .set({
-          paidAmount: newPaidAmount,
-          status: newStatus,
-        })
+        .set({ status: newStatus })
         .where(eq(invoice.id, invoiceId));
 
-      if (existingInvoice.treatmentPlanId) {
+      if (existingInvoice.visitId) {
         await this.createPaymentDistributions(
           tx,
           insertedPayment.id,
-          invoiceId,
-          existingInvoice.treatmentPlanId,
+          existingInvoice.visitId,
           input.amount
         );
       }
@@ -502,111 +505,51 @@ export class InvoicesService {
   private async createPaymentDistributions(
     tx: Parameters<Parameters<Database['transaction']>[0]>[0],
     paymentId: string,
-    invoiceId: string,
-    treatmentPlanId: string,
+    visitId: string,
     paymentAmount: number
   ): Promise<void> {
-    const procedures = await tx
+    const visitRow = await tx
       .select({
-        id: treatmentProcedure.id,
-        dentistId: treatmentProcedure.dentistId,
-        cost: treatmentProcedure.cost,
-        scheduledAt: treatmentProcedure.scheduledAt,
-        stepOrder: treatmentProcedure.stepOrder,
+        dentistId: visit.dentistId,
       })
-      .from(treatmentProcedure)
-      .where(eq(treatmentProcedure.treatmentPlanId, treatmentPlanId))
-      .orderBy(asc(treatmentProcedure.scheduledAt), asc(treatmentProcedure.stepOrder));
+      .from(visit)
+      .where(eq(visit.id, visitId))
+      .limit(1);
 
-    if (procedures.length === 0) {
-      return;
-    }
+    const visitDentistId = visitRow[0]?.dentistId;
+    if (!visitDentistId) return;
 
-    const existingPaymentIds = await tx
-      .select({ id: payment.id })
-      .from(payment)
-      .where(eq(payment.invoiceId, invoiceId));
+    const treatments = await tx
+      .select({
+        id: toothTreatment.id,
+        effectivePrice: sql<number>`COALESCE(${toothTreatment.priceOverride}, ${treatment.price})`.as('effective_price'),
+      })
+      .from(toothTreatment)
+      .innerJoin(treatment, eq(toothTreatment.treatmentId, treatment.id))
+      .where(eq(toothTreatment.visitId, visitId))
+      .orderBy(asc(toothTreatment.createdAt));
 
-    const paymentIds = existingPaymentIds.map((p) => p.id).filter((id) => id !== paymentId);
+    if (treatments.length === 0) return;
 
-    const procedurePaidAmounts: Map<string, number> = new Map();
+    const dentistRow = await tx
+      .select({ commissionRate: dentist.commissionRate })
+      .from(dentist)
+      .where(eq(dentist.id, visitDentistId))
+      .limit(1);
 
-    if (paymentIds.length > 0) {
-      const existingDistributions = await tx
-        .select({
-          procedureId: paymentDistribution.procedureId,
-          totalPaid: sum(paymentDistribution.amount),
-        })
-        .from(paymentDistribution)
-        .where(inArray(paymentDistribution.paymentId, paymentIds))
-        .groupBy(paymentDistribution.procedureId);
+    const commissionRate = dentistRow[0]?.commissionRate ?? 0;
+    const dentistShare = Math.round((paymentAmount * commissionRate) / 100 * 100) / 100;
+    const clinicShare = Math.round((paymentAmount - dentistShare) * 100) / 100;
 
-      for (const dist of existingDistributions) {
-        if (dist.procedureId) {
-          procedurePaidAmounts.set(dist.procedureId, Number(dist.totalPaid) || 0);
-        }
-      }
-    }
-
-    const dentistIds = [...new Set(procedures.map((p) => p.dentistId).filter(Boolean))] as string[];
-    const dentistCommissions: Map<string, number> = new Map();
-
-    if (dentistIds.length > 0) {
-      const dentists = await tx
-        .select({
-          id: dentist.id,
-          commissionRate: dentist.commissionRate,
-        })
-        .from(dentist)
-        .where(inArray(dentist.id, dentistIds));
-
-      for (const d of dentists) {
-        dentistCommissions.set(d.id, d.commissionRate);
-      }
-    }
-
-    let remainingPayment = paymentAmount;
-    const distributions: {
-      paymentId: string;
-      dentistId: string;
-      procedureId: string;
-      amount: number;
-      commissionRate: number;
-      dentistShare: number;
-      clinicShare: number;
-    }[] = [];
-
-    for (const procedure of procedures) {
-      if (remainingPayment <= 0) break;
-      if (!procedure.dentistId) continue;
-
-      const procedureCost = procedure.cost;
-      const alreadyPaid = procedurePaidAmounts.get(procedure.id) || 0;
-      const remainingProcedureCost = procedureCost - alreadyPaid;
-
-      if (remainingProcedureCost <= 0) continue;
-
-      const amountForProcedure = Math.min(remainingPayment, remainingProcedureCost);
-      remainingPayment -= amountForProcedure;
-
-      const commissionRate = dentistCommissions.get(procedure.dentistId) ?? 0;
-      const dentistShare = Math.round((amountForProcedure * commissionRate) / 100);
-      const clinicShare = amountForProcedure - dentistShare;
-
-      distributions.push({
-        paymentId,
-        dentistId: procedure.dentistId,
-        procedureId: procedure.id,
-        amount: amountForProcedure,
-        commissionRate,
-        dentistShare,
-        clinicShare,
-      });
-    }
-
-    if (distributions.length > 0) {
-      await tx.insert(paymentDistribution).values(distributions);
-    }
+    await tx.insert(paymentDistribution).values({
+      paymentId,
+      dentistId: visitDentistId,
+      visitId,
+      amount: paymentAmount,
+      commissionRate,
+      dentistShare,
+      clinicShare,
+    });
   }
 
   async deletePayment(
@@ -617,42 +560,34 @@ export class InvoicesService {
     await checkInvoiceAccess(this.db, invoiceId, activeOrganizationId);
     await checkPaymentAccess(this.db, paymentId, invoiceId);
 
-    const [existingPayment, existingInvoice] = await Promise.all([
-      this.db.query.payment.findFirst({
-        where: (payments, { eq }) => eq(payments.id, paymentId),
-        columns: { amount: true },
-      }),
-      this.db.query.invoice.findFirst({
-        where: (invoices, { eq }) => eq(invoices.id, invoiceId),
-        columns: { paidAmount: true, totalAmount: true },
-      }),
-    ]);
-
-    if (!existingPayment) {
-      throw new BadRequestException('Payment not found');
-    }
+    const existingInvoice = await this.db.query.invoice.findFirst({
+      where: (invoices, { eq }) => eq(invoices.id, invoiceId),
+      columns: { totalAmount: true },
+    });
 
     if (!existingInvoice) {
       throw new BadRequestException('Invoice not found');
     }
 
-    const newPaidAmount = existingInvoice.paidAmount - existingPayment.amount;
-    const newStatus: InvoiceStatus =
-      newPaidAmount === 0
-        ? 'pending'
-        : newPaidAmount < existingInvoice.totalAmount
-          ? 'partial'
-          : 'paid';
-
     await this.db.transaction(async (tx) => {
       await tx.delete(payment).where(eq(payment.id, paymentId));
 
+      const [paidResult] = await tx
+        .select({ total: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer` })
+        .from(payment)
+        .where(eq(payment.invoiceId, invoiceId));
+      const newPaidAmount = Number(paidResult?.total ?? 0);
+
+      const newStatus: InvoiceStatus =
+        newPaidAmount === 0
+          ? 'pending'
+          : newPaidAmount < existingInvoice.totalAmount
+            ? 'partial'
+            : 'paid';
+
       await tx
         .update(invoice)
-        .set({
-          paidAmount: newPaidAmount,
-          status: newStatus,
-        })
+        .set({ status: newStatus })
         .where(eq(invoice.id, invoiceId));
     });
   }

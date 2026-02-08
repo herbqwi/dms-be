@@ -8,16 +8,16 @@ import {
   getTableColumns,
   gt,
   ilike,
+  inArray,
   isNotNull,
   isNull,
-  notInArray,
   or,
   sql,
 } from 'drizzle-orm';
 
 import type { auth as authType } from '../../../auth';
 import type { Database } from '../../../db';
-import { appointment, dentist, member, patient, treatmentPlan, user } from '../../../db/schema';
+import { appointment, dentist, member, patient, user, visit } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -49,7 +49,7 @@ export class DentistsService {
     organizationId: string,
     query: DentistQueryFilters
   ): ReturnType<typeof and> {
-    const conditions = [eq(dentist.organizationId, organizationId), isNull(dentist.deletedAt)];
+    const conditions = [eq(member.organizationId, organizationId), isNull(dentist.deletedAt)];
 
     if (query.specialization) {
       conditions.push(ilike(dentist.specialization, `%${query.specialization}%`));
@@ -88,14 +88,11 @@ export class DentistsService {
   ): Promise<DentistResponse> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
 
-    const existingActiveDentist = await this.db.query.dentist.findFirst({
-      where: and(
-        eq(dentist.userId, input.userId),
-        eq(dentist.organizationId, organizationId),
-        isNull(dentist.deletedAt)
-      ),
-      columns: { id: true },
-    });
+    const [existingActiveDentist] = await this.db
+      .select({ id: dentist.id })
+      .from(dentist)
+      .where(and(eq(dentist.memberId, input.memberId), isNull(dentist.deletedAt)))
+      .limit(1);
 
     if (existingActiveDentist) {
       return fetchDentistWithUser(this.db, existingActiveDentist.id);
@@ -104,15 +101,12 @@ export class DentistsService {
     await checkSubscriptionLimit(this.db, organizationId, 'dentists', cache);
 
     const createdOrRestoredDentist = await this.db.transaction(async (tx) => {
-      const archivedDentist = await tx.query.dentist.findFirst({
-        where: and(
-          eq(dentist.userId, input.userId),
-          eq(dentist.organizationId, organizationId),
-          isNotNull(dentist.deletedAt)
-        ),
-        columns: { id: true },
-        orderBy: (d, { desc: descOp }) => [descOp(d.deletedAt)],
-      });
+      const [archivedDentist] = await tx
+        .select({ id: dentist.id })
+        .from(dentist)
+        .where(and(eq(dentist.memberId, input.memberId), isNotNull(dentist.deletedAt)))
+        .orderBy(desc(dentist.deletedAt))
+        .limit(1);
 
       if (archivedDentist) {
         const [restoredDentist] = await tx
@@ -137,12 +131,11 @@ export class DentistsService {
       const [insertedDentist] = await tx
         .insert(dentist)
         .values({
-          userId: input.userId,
+          memberId: input.memberId,
           licenseNumber: input.licenseNumber || null,
           specialization: input.specialization || null,
           phone: input.phone || null,
           bio: input.bio || null,
-          organizationId,
         })
         .returning();
 
@@ -179,10 +172,14 @@ export class DentistsService {
 
     const orderByField = sortFieldMap[sortBy];
 
+    const dentistColumns = getTableColumns(dentist);
+
     const [dentistsResult, dentistCountResult] = await Promise.all([
       this.db
         .select({
-          ...getTableColumns(dentist),
+          ...dentistColumns,
+          userId: member.userId,
+          organizationId: member.organizationId,
           user: {
             id: user.id,
             name: user.name,
@@ -191,7 +188,8 @@ export class DentistsService {
           },
         })
         .from(dentist)
-        .innerJoin(user, eq(dentist.userId, user.id))
+        .innerJoin(member, eq(dentist.memberId, member.id))
+        .innerJoin(user, eq(member.userId, user.id))
         .where(whereClause)
         .orderBy(sortDir(orderByField))
         .limit(limit)
@@ -199,7 +197,8 @@ export class DentistsService {
       this.db
         .select({ count: count() })
         .from(dentist)
-        .innerJoin(user, eq(dentist.userId, user.id))
+        .innerJoin(member, eq(dentist.memberId, member.id))
+        .innerJoin(user, eq(member.userId, user.id))
         .where(whereClause),
     ]);
 
@@ -208,8 +207,47 @@ export class DentistsService {
     }));
 
     const total = dentistCountResult[0]?.count ?? 0;
+    const result = createPaginatedResponse(dentists, total, page, limit);
 
-    return createPaginatedResponse(dentists, total, page, limit);
+    if (query.mustInclude) {
+      const mustIncludeIds = query.mustInclude
+        .split(',')
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0);
+
+      if (mustIncludeIds.length > 0) {
+        const existingIds = new Set(result.data.map((d) => d.id));
+        const missingIds = mustIncludeIds.filter((id) => !existingIds.has(id));
+
+        if (missingIds.length > 0) {
+          const missingDentists = await this.db
+            .select({
+              ...dentistColumns,
+              userId: member.userId,
+              organizationId: member.organizationId,
+              user: {
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                image: user.image,
+              },
+            })
+            .from(dentist)
+            .innerJoin(member, eq(dentist.memberId, member.id))
+            .innerJoin(user, eq(member.userId, user.id))
+            .where(
+              and(
+                eq(member.organizationId, organizationId),
+                inArray(dentist.id, missingIds)
+              )
+            );
+
+          result.data.push(...missingDentists);
+        }
+      }
+    }
+
+    return result;
   }
 
   async getDentistsSummary(
@@ -222,7 +260,7 @@ export class DentistsService {
     const offset = calculateOffset(page, limit);
 
     const baseCondition = and(
-      eq(dentist.organizationId, organizationId),
+      eq(member.organizationId, organizationId),
       isNull(dentist.deletedAt)
     );
     const searchTerms = query.search
@@ -241,7 +279,8 @@ export class DentistsService {
       this.db
         .select({
           id: dentist.id,
-          userId: dentist.userId,
+          memberId: dentist.memberId,
+          userId: member.userId,
           specialization: dentist.specialization,
           user: {
             id: user.id,
@@ -250,7 +289,8 @@ export class DentistsService {
           },
         })
         .from(dentist)
-        .innerJoin(user, eq(dentist.userId, user.id))
+        .innerJoin(member, eq(dentist.memberId, member.id))
+        .innerJoin(user, eq(member.userId, user.id))
         .where(searchCondition)
         .orderBy(desc(dentist.createdAt))
         .limit(limit)
@@ -258,7 +298,8 @@ export class DentistsService {
       this.db
         .select({ count: count() })
         .from(dentist)
-        .innerJoin(user, eq(dentist.userId, user.id))
+        .innerJoin(member, eq(dentist.memberId, member.id))
+        .innerJoin(user, eq(member.userId, user.id))
         .where(searchCondition),
     ]);
 
@@ -293,12 +334,12 @@ export class DentistsService {
         startTime: appointment.startTime,
         endTime: appointment.endTime,
         status: appointment.status,
-        treatmentPlanId: treatmentPlan.id,
-        treatmentPlanTitle: treatmentPlan.title,
+        visitId: visit.id,
+        visitTitle: visit.title,
       })
       .from(appointment)
       .innerJoin(patient, eq(appointment.patientId, patient.id))
-      .leftJoin(treatmentPlan, eq(appointment.treatmentPlanId, treatmentPlan.id))
+      .leftJoin(visit, eq(appointment.visitId, visit.id))
       .where(
         and(
           eq(appointment.dentistId, dentistId),
@@ -353,7 +394,12 @@ export class DentistsService {
     const [restoredDentist] = await this.db
       .update(dentist)
       .set({ deletedAt: null })
-      .where(and(eq(dentist.id, dentistId), eq(dentist.organizationId, organizationId)))
+      .where(
+        and(
+          eq(dentist.id, dentistId),
+          sql`${dentist.memberId} IN (SELECT id FROM member WHERE organization_id = ${organizationId})`
+        )
+      )
       .returning({ id: dentist.id });
 
     if (!restoredDentist) {
@@ -365,10 +411,10 @@ export class DentistsService {
 
   async getEligibleMembers(activeOrganizationId: string | null): Promise<EligibleMember[]> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
-    const existingDentistUserIds = this.db
-      .select({ userId: dentist.userId })
+    const existingDentistMemberIds = this.db
+      .select({ memberId: dentist.memberId })
       .from(dentist)
-      .where(and(eq(dentist.organizationId, organizationId), isNull(dentist.deletedAt)));
+      .where(isNull(dentist.deletedAt));
     const membersResult = await this.db
       .select({
         memberId: member.id,
@@ -386,7 +432,7 @@ export class DentistsService {
       .where(
         and(
           eq(member.organizationId, organizationId),
-          notInArray(member.userId, existingDentistUserIds)
+          sql`${member.id} NOT IN (${existingDentistMemberIds})`
         )
       );
     return membersResult;
@@ -410,21 +456,19 @@ export class DentistsService {
         headers: new Headers(),
         body: { memberId, role: 'dentist', organizationId },
       });
-      const activeDentist = await this.db.query.dentist.findFirst({
-        where: and(
-          eq(dentist.userId, memberRecord.userId),
-          eq(dentist.organizationId, organizationId),
-          isNull(dentist.deletedAt)
-        ),
-      });
+      const [activeDentist] = await this.db
+        .select({ id: dentist.id })
+        .from(dentist)
+        .where(and(eq(dentist.memberId, memberId), isNull(dentist.deletedAt)))
+        .limit(1);
 
       if (activeDentist) {
         return fetchDentistWithUser(this.db, activeDentist.id);
       }
 
-      return this.createDentist(organizationId, { userId: memberRecord.userId }, cache);
+      return this.createDentist(organizationId, { memberId }, cache);
     }
 
-    return this.createDentist(organizationId, { userId: memberRecord.userId }, cache);
+    return this.createDentist(organizationId, { memberId }, cache);
   }
 }

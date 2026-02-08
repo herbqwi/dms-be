@@ -5,7 +5,7 @@ import { BRANCH, ORGANIZATION, SUBSCRIPTION } from '../config/constants';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
 import { db } from '../db';
-import { branch, dentist, invitation, subscription } from '../db/schema';
+import { branch, dentist, invitation, member, subscription } from '../db/schema';
 import { triggerPermissionChangedNotificationByUserId } from '../lib/notification-triggers';
 import { sendEmail } from '../services/email';
 import { getOrganizationInviteTemplate } from '../services/email-templates';
@@ -60,10 +60,16 @@ export function createOrganizationPlugin() {
       afterCreateOrganization: async ({ organization: org, user }) => {
         try {
           await db.transaction(async (tx) => {
-            await tx.insert(dentist).values({
-              userId: user.id,
-              organizationId: org.id,
+            const ownerMember = await tx.query.member.findFirst({
+              where: and(eq(member.userId, user.id), eq(member.organizationId, org.id)),
+              columns: { id: true },
             });
+
+            if (ownerMember) {
+              await tx.insert(dentist).values({
+                memberId: ownerMember.id,
+              });
+            }
 
             logger.info({
               event: 'dentist_created_for_owner',
@@ -141,10 +147,16 @@ export function createOrganizationPlugin() {
       },
       afterAcceptInvitation: async ({ organization: org, user }) => {
         try {
-          await db.insert(dentist).values({
-            userId: user.id,
-            organizationId: org.id,
+          const inviteeMember = await db.query.member.findFirst({
+            where: and(eq(member.userId, user.id), eq(member.organizationId, org.id)),
+            columns: { id: true },
           });
+
+          if (inviteeMember) {
+            await db.insert(dentist).values({
+              memberId: inviteeMember.id,
+            });
+          }
 
           logger.info({
             event: 'dentist_created_from_invitation',
@@ -193,9 +205,10 @@ export function createOrganizationPlugin() {
           });
         }
       },
-      afterUpdateMemberRole: async ({ member, previousRole, organization: org }) => {
-        const newRole = member.role;
-        const userId = member.userId;
+      afterUpdateMemberRole: async ({ member: updatedMember, previousRole, organization: org }) => {
+        const newRole = updatedMember.role;
+        const userId = updatedMember.userId;
+        const memberId = updatedMember.id;
         const organizationId = org.id;
 
         if (newRole === 'dentist' && previousRole !== 'dentist') {
@@ -203,13 +216,12 @@ export function createOrganizationPlugin() {
             const existingDentist = await db
               .select({ id: dentist.id })
               .from(dentist)
-              .where(and(eq(dentist.userId, userId), eq(dentist.organizationId, organizationId)))
+              .where(eq(dentist.memberId, memberId))
               .limit(1);
 
             if (existingDentist.length === 0) {
               await db.insert(dentist).values({
-                userId,
-                organizationId,
+                memberId,
               });
 
               logger.info({
@@ -242,7 +254,7 @@ export function createOrganizationPlugin() {
           try {
             await db
               .delete(dentist)
-              .where(and(eq(dentist.userId, userId), eq(dentist.organizationId, organizationId)));
+              .where(eq(dentist.memberId, memberId));
 
             logger.info({
               event: 'dentist_removed_from_role_change',

@@ -65,7 +65,6 @@ describe('Dashboard API', () => {
       const invoice = await createTestInvoice(db, organizationId, patient.id, {
         treatmentPlanId: treatmentPlan.id,
         totalAmount: 7500,
-        paidAmount: 0,
         status: 'pending',
       });
       await createTestPayment(db, invoice.id, {
@@ -94,7 +93,6 @@ describe('Dashboard API', () => {
       await createTestInvoice(db, organizationId, patient.id, {
         treatmentPlanId: treatmentPlan.id,
         totalAmount: 50000,
-        paidAmount: 0,
         status: 'pending',
       });
 
@@ -219,7 +217,6 @@ describe('Dashboard API', () => {
       const invoice = await createTestInvoice(db, organizationId, patient.id, {
         treatmentPlanId: treatmentPlan.id,
         totalAmount: 5500,
-        paidAmount: 0,
         status: 'pending',
       });
 
@@ -230,7 +227,7 @@ describe('Dashboard API', () => {
 
       await db
         .update(invoiceTable)
-        .set({ paidAmount: 5500, status: 'paid' })
+        .set({ status: 'paid' })
         .where(eq(invoiceTable.id, invoice.id));
 
       const app = createTestApp(db, { userId, organizationId });
@@ -260,7 +257,6 @@ describe('Dashboard API', () => {
       const invoice = await createTestInvoice(db, organizationId, patient.id, {
         treatmentPlanId: treatmentPlan.id,
         totalAmount: 10000,
-        paidAmount: 0,
         status: 'pending',
       });
 
@@ -275,7 +271,7 @@ describe('Dashboard API', () => {
 
       await db
         .update(invoiceTable)
-        .set({ paidAmount: 5000, status: 'partial' })
+        .set({ status: 'partial' })
         .where(eq(invoiceTable.id, invoice.id));
 
       const app = createTestApp(db, { userId, organizationId });
@@ -359,7 +355,6 @@ describe('Dashboard API', () => {
       const patient = await createTestPatient(db, organizationId);
       const invoice = await createTestInvoice(db, organizationId, patient.id, {
         totalAmount: 7500,
-        paidAmount: 0,
         status: 'pending',
       });
 
@@ -371,7 +366,7 @@ describe('Dashboard API', () => {
 
       await db
         .update(invoiceTable)
-        .set({ paidAmount: 7500, status: 'paid' })
+        .set({ status: 'paid' })
         .where(eq(invoiceTable.id, invoice.id));
 
       const app = createTestApp(db, { userId, organizationId });

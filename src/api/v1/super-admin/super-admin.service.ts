@@ -49,8 +49,9 @@ export class SuperAdminService {
           WHERE ${subscription.status} = 'trialing' AND ${subscription.trialEnd} > NOW()
         ) AS free_trial_users,
         (SELECT COUNT(*)::integer FROM ${patient}) AS total_patients,
-        COALESCE((SELECT SUM(${invoice.paidAmount})::integer FROM ${invoice}
-          WHERE ${invoice.status} != 'cancelled'
+        COALESCE((SELECT SUM(${payment.amount})::integer FROM ${payment}
+          INNER JOIN ${invoice} i ON i.id = ${payment.invoiceId}
+          WHERE i.status != 'cancelled'
         ), 0) AS total_cash
     `);
 

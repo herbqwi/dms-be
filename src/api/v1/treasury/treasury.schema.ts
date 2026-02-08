@@ -2,7 +2,7 @@ import { z } from '@hono/zod-openapi';
 
 import { createSortBySchema, createSortOrderSchema } from '../../../lib/schema-helpers';
 
-export const dentistSortByValues = ['dentistName', 'commissionRate', 'procedureCount', 'totalEarnings'] as const;
+export const dentistSortByValues = ['dentistName', 'commissionRate', 'visitCount', 'totalEarnings'] as const;
 export type DentistSortBy = (typeof dentistSortByValues)[number];
 
 export const transactionSortByValues = ['receivedAt', 'invoiceNumber', 'totalAmount', 'clinicShare', 'dentistShare'] as const;
@@ -21,8 +21,8 @@ export const dentistEarningSchema = z.object({
   dentistId: z.uuid(),
   dentistName: z.string(),
   commissionRate: z.number().int(),
-  totalEarnings: z.number().int(),
-  procedureCount: z.number().int(),
+  totalEarnings: z.number(),
+  visitCount: z.number().int(),
 });
 
 export const recentTransactionSchema = z.object({
@@ -31,17 +31,17 @@ export const recentTransactionSchema = z.object({
   invoiceNumber: z.string(),
   patientName: z.string(),
   totalAmount: z.number().int(),
-  clinicShare: z.number().int(),
-  dentistShare: z.number().int(),
+  clinicShare: z.number(),
+  dentistShare: z.number(),
   receivedAt: z.string(),
 });
 
 export const treasuryBalanceResponseSchema = z.object({
-  totalRevenue: z.number().int(),
-  clinicRevenue: z.number().int(),
-  dentistPayouts: z.number().int(),
+  totalRevenue: z.number(),
+  clinicRevenue: z.number(),
+  dentistPayouts: z.number(),
   totalExpenses: z.number().int(),
-  netClinicRevenue: z.number().int(),
+  netClinicRevenue: z.number(),
   period: z
     .object({
       start: z.string(),
@@ -51,11 +51,11 @@ export const treasuryBalanceResponseSchema = z.object({
 });
 
 export const treasurySummaryResponseSchema = z.object({
-  totalRevenue: z.number().int(),
-  clinicRevenue: z.number().int(),
-  dentistPayouts: z.number().int(),
+  totalRevenue: z.number(),
+  clinicRevenue: z.number(),
+  dentistPayouts: z.number(),
   totalExpenses: z.number().int(),
-  netClinicRevenue: z.number().int(),
+  netClinicRevenue: z.number(),
   byDentist: z.array(dentistEarningSchema),
   recentTransactions: z.array(recentTransactionSchema),
 });

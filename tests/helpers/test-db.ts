@@ -41,7 +41,9 @@ export const cleanTestOrganization = async (db: TestDatabase, organizationId: st
     .where(eq(schema.treatmentPlan.organizationId, organizationId));
   await db.delete(schema.appointment).where(eq(schema.appointment.organizationId, organizationId));
   await db.delete(schema.patient).where(eq(schema.patient.organizationId, organizationId));
-  await db.delete(schema.dentist).where(eq(schema.dentist.organizationId, organizationId));
+  await db.delete(schema.dentist).where(
+    sql`${schema.dentist.memberId} IN (SELECT id FROM member WHERE organization_id = ${organizationId})`
+  );
   await db.delete(schema.branch).where(eq(schema.branch.organizationId, organizationId));
   await db.delete(schema.subscription).where(eq(schema.subscription.referenceId, organizationId));
   await db.delete(schema.invitation).where(eq(schema.invitation.organizationId, organizationId));

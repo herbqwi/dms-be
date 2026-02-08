@@ -66,7 +66,19 @@ export const patientResponseSchema = z.object({
   status: patientStatusSchema.optional(),
   totalPaid: z.number().int().default(0),
   totalUnpaid: z.number().int().default(0),
-  lastTreatmentTitle: z.string().nullish(),
+  lastVisitTitle: z.string().nullish(),
+  allergies: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        allergyId: z.uuid(),
+        name: z.string(),
+        description: z.string().nullish(),
+        dangerLevel: z.enum(['danger', 'normal']),
+      })
+    )
+    .default([]),
+  hasDangerAllergy: z.boolean().default(false),
   ...timestampsSchema,
 });
 
@@ -98,6 +110,7 @@ export const patientQuerySchema = z.object({
   primaryDentistId: z.uuid().optional(),
   isActive: z.coerce.boolean().optional(),
   status: patientStatusSchema.optional(),
+  mustInclude: z.string().optional(),
   sortBy: createSortBySchema(patientSortByValues),
   sortOrder: sortOrderSchema,
 });
@@ -116,13 +129,9 @@ export const toothHistoryTreatmentSchema = z.object({
 
 export const toothHistoryItemSchema = z.object({
   toothNumber: z.number().int(),
-  status: z.enum(['healthy', 'warning', 'danger']),
-  comment: z.string().nullish(),
-  treatments: z.array(toothHistoryTreatmentSchema),
-  procedureName: z.string(),
-  procedureId: z.uuid(),
-  treatmentPlanId: z.uuid(),
-  treatmentPlanTitle: z.string(),
+  treatment: toothHistoryTreatmentSchema,
+  visitId: z.uuid(),
+  visitTitle: z.string().nullish(),
   scheduledAt: z.string().nullish(),
   completedAt: z.string().nullish(),
   createdAt: z.string(),

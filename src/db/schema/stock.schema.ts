@@ -4,7 +4,6 @@ import { check, index, integer, pgTable, text, unique, uuid } from 'drizzle-orm/
 import { branch } from './branches.schema';
 import { timestamps } from './helpers';
 import { organization } from './organization.schema';
-import { treatmentProcedure } from './treatment-plans.schema';
 
 export const stockItem = pgTable(
   'stock_item',
@@ -53,34 +52,8 @@ export const branchStock = pgTable(
   ]
 );
 
-export const procedureStockItem = pgTable(
-  'procedure_stock_item',
-  {
-    id: uuid('id').defaultRandom().primaryKey(),
-    procedureId: uuid('procedure_id')
-      .notNull()
-      .references(() => treatmentProcedure.id, { onDelete: 'cascade' }),
-    stockItemId: uuid('stock_item_id')
-      .notNull()
-      .references(() => stockItem.id, { onDelete: 'cascade' }),
-    branchId: uuid('branch_id')
-      .notNull()
-      .references(() => branch.id, { onDelete: 'cascade' }),
-    quantity: integer('quantity').notNull(),
-    ...timestamps,
-  },
-  (table) => [
-    index('procedure_stock_item_procedure_idx').on(table.procedureId),
-    index('procedure_stock_item_stock_idx').on(table.stockItemId),
-    index('procedure_stock_item_branch_idx').on(table.branchId),
-  ]
-);
-
 export type StockItem = typeof stockItem.$inferSelect;
 export type NewStockItem = typeof stockItem.$inferInsert;
 
 export type BranchStock = typeof branchStock.$inferSelect;
 export type NewBranchStock = typeof branchStock.$inferInsert;
-
-export type ProcedureStockItem = typeof procedureStockItem.$inferSelect;
-export type NewProcedureStockItem = typeof procedureStockItem.$inferInsert;

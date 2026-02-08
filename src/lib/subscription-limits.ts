@@ -194,7 +194,8 @@ export const getCurrentUsage = async (
       db
         .select({ count: count() })
         .from(dentist)
-        .where(and(eq(dentist.organizationId, organizationId), isNull(dentist.deletedAt))),
+        .innerJoin(member, eq(dentist.memberId, member.id))
+        .where(and(eq(member.organizationId, organizationId), isNull(dentist.deletedAt))),
       db
         .select({ count: count() })
         .from(patient)

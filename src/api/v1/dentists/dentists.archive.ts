@@ -18,7 +18,12 @@ export const archiveDentistProfile = async (
   await db
     .update(dentist)
     .set({ deletedAt: sql`NOW()` })
-    .where(and(eq(dentist.id, dentistId), eq(dentist.organizationId, organizationId)));
+    .where(
+      and(
+        eq(dentist.id, dentistId),
+        sql`${dentist.memberId} IN (SELECT id FROM member WHERE organization_id = ${organizationId})`
+      )
+    );
 
   await db
     .update(patient)

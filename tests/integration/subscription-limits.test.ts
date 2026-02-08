@@ -175,8 +175,8 @@ describe('Subscription Limits Enforcement', () => {
     const app = createTestApp(db, { userId, organizationId });
 
     const dentistToArchive = await db.query.dentist.findFirst({
-      where: (d, { and, eq, isNull }) =>
-        and(eq(d.organizationId, organizationId), isNull(d.deletedAt)),
+      where: (d, { isNull }) =>
+        isNull(d.deletedAt),
       columns: { id: true },
     });
     expect(dentistToArchive).toBeTruthy();

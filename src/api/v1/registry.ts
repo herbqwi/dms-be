@@ -1,4 +1,5 @@
 import { accountDeletionRoutes } from './account-deletion';
+import { allergiesRoutes } from './allergies';
 import { appointmentsRoutes } from './appointments';
 import { branchesRoutes } from './branches';
 import { dashboardRoutes } from './dashboard';
@@ -16,8 +17,8 @@ import { stockRoutes } from './stock';
 import { subscriptionRoutes } from './subscription';
 import { superAdminRoutes } from './super-admin';
 import { treasuryRoutes } from './treasury';
-import { treatmentPlansRoutes } from './treatment-plans';
 import { treatmentsRoutes } from './treatments';
+import { visitsRoutes } from './visits';
 import type { FeatureModule, PublicFeatureModule } from './types';
 import { uploadsRoutes } from './uploads';
 import { userPreferencesRoutes } from './user-preferences';
@@ -27,6 +28,12 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'account-deletion',
     path: '/account-deletion',
     routes: accountDeletionRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'allergies',
+    path: '/allergies',
+    routes: allergiesRoutes,
     requiresAuth: true,
   },
   {
@@ -60,9 +67,9 @@ export const protectedFeatures: FeatureModule[] = [
     requiresAuth: true,
   },
   {
-    name: 'treatment-plans',
-    path: '/treatment-plans',
-    routes: treatmentPlansRoutes,
+    name: 'visits',
+    path: '/visits',
+    routes: visitsRoutes,
     requiresAuth: true,
   },
   {

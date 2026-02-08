@@ -26,7 +26,7 @@ export const paymentMethodSchema = z.string();
 
 export const createInvoiceSchema = z.object({
   patientId: z.uuid(),
-  treatmentPlanId: z.uuid().optional().nullable(),
+  visitId: z.uuid().optional().nullable(),
   title: sanitizedString(1, 255),
   totalAmount: z.number().int().min(0),
   dueDate: z.iso.datetime().optional().nullable(),
@@ -74,7 +74,7 @@ export const invoiceResponseSchema = z.object({
   id: z.uuid(),
   invoiceNumber: z.string(),
   patientId: z.uuid(),
-  treatmentPlanId: z.uuid().nullish(),
+  visitId: z.uuid().nullish(),
   organizationId: z.string(),
   title: z.string(),
   totalAmount: z.number().int(),
@@ -91,10 +91,10 @@ export const invoiceResponseSchema = z.object({
       address: z.string().nullish(),
     })
     .optional(),
-  treatmentPlan: z
+  visit: z
     .object({
       id: z.uuid(),
-      title: z.string(),
+      title: z.string().nullish(),
     })
     .nullish(),
   payments: z.array(paymentResponseSchema).optional(),
@@ -135,7 +135,7 @@ export type InvoiceSortBy = (typeof invoiceSortByValues)[number];
 
 export const invoiceQuerySchema = z.object({
   patientId: z.uuid().optional(),
-  treatmentPlanId: z.uuid().optional(),
+  visitId: z.uuid().optional(),
   status: invoiceStatusSchema.optional(),
   search: z.string().optional(),
   include: invoiceIncludeSchema,

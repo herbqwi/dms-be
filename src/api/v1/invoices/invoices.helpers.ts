@@ -1,12 +1,18 @@
 import { eq, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, invoice, patient, treatmentPlan, user } from '../../../db/schema';
+import { appointment, dentist, invoice, member, patient, payment, user, visit } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
 import type { InvoiceAppointmentResponse, InvoiceResponse } from './invoices.schema';
 
 export { ensureOrganizationAccess };
+
+export const computedPaidAmount = sql<number>`COALESCE((
+  SELECT SUM(${payment.amount})
+  FROM ${payment}
+  WHERE ${payment.invoiceId} = ${invoice.id}
+), 0)::integer`.as('paid_amount');
 
 export const checkInvoiceAccess = createAccessChecker('Invoice', async (db, invoiceId) =>
   db.query.invoice.findFirst({
@@ -54,14 +60,14 @@ export const fetchInvoiceWithRelations = async (
           lastName: patient.lastName,
           address: patient.address,
         },
-        treatmentPlan: {
-          id: treatmentPlan.id,
-          title: treatmentPlan.title,
+        visit: {
+          id: visit.id,
+          title: visit.title,
         },
       })
       .from(invoice)
       .innerJoin(patient, eq(invoice.patientId, patient.id))
-      .leftJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
+      .leftJoin(visit, eq(invoice.visitId, visit.id))
       .where(eq(invoice.id, invoiceId))
       .limit(1),
     includePayments
@@ -88,9 +94,10 @@ export const fetchInvoiceWithRelations = async (
             COALESCE((SUM(EXTRACT(EPOCH FROM (a.end_time - a.start_time)) / 60) OVER ())::integer, 0) AS total_duration_minutes
           FROM ${appointment} a
           INNER JOIN ${dentist} d ON d.id = a.dentist_id
-          INNER JOIN ${user} u ON u.id = d.user_id
-          INNER JOIN ${invoice} i ON i.treatment_plan_id = a.treatment_plan_id
-          WHERE i.id = ${invoiceId} AND i.treatment_plan_id IS NOT NULL
+          INNER JOIN ${member} m ON m.id = d.member_id
+          INNER JOIN ${user} u ON u.id = m.user_id
+          INNER JOIN ${invoice} i ON i.visit_id = a.visit_id
+          WHERE i.id = ${invoiceId} AND i.visit_id IS NOT NULL
           ORDER BY a.start_time DESC
         `)
       : Promise.resolve([]),
@@ -115,11 +122,14 @@ export const fetchInvoiceWithRelations = async (
   const totalDurationMinutes: number | undefined =
     appointmentsData.length > 0 ? Number(appointmentsData[0]!.total_duration_minutes) : undefined;
 
+  const paidAmount = payments.reduce((sum, p) => sum + p.amount, 0);
+
   return {
     ...row.invoice,
-    balance: row.invoice.totalAmount - row.invoice.paidAmount,
+    paidAmount,
+    balance: row.invoice.totalAmount - paidAmount,
     patient: row.patient,
-    treatmentPlan: row.treatmentPlan,
+    visit: row.visit,
     payments: payments.map((p) => ({
       ...p,
       paymentMethod: p.paymentMethod || 'other',

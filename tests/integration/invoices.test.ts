@@ -295,8 +295,8 @@ describe('Invoices API', () => {
         title: 'Paid Invoice',
         status: 'paid',
         totalAmount: 10000,
-        paidAmount: 10000,
       });
+      await createTestPayment(db, paidInvoice.id, { amount: 10000 });
 
       const app = createTestApp(db, { userId, organizationId });
 
@@ -349,9 +349,9 @@ describe('Invoices API', () => {
       const smallInvoice = await createTestInvoice(db, organizationId, testPatientId, {
         title: 'Small Invoice',
         totalAmount: 10000,
-        paidAmount: 8000,
         status: 'partial',
       });
+      await createTestPayment(db, smallInvoice.id, { amount: 8000 });
 
       const app = createTestApp(db, { userId, organizationId });
 
@@ -407,7 +407,6 @@ describe('Invoices API', () => {
       const testInvoice = await createTestInvoice(db, organizationId, testPatientId, {
         title: 'Auto Paid Invoice',
         totalAmount: 10000,
-        paidAmount: 0,
         status: 'pending',
       });
 
@@ -429,7 +428,6 @@ describe('Invoices API', () => {
       const testInvoice = await createTestInvoice(db, organizationId, testPatientId, {
         title: 'Partial Invoice',
         totalAmount: 20000,
-        paidAmount: 0,
         status: 'pending',
       });
 
@@ -467,7 +465,6 @@ describe('Invoices API', () => {
       const testInvoice = await createTestInvoice(db, organizationId, testPatientId, {
         title: 'Invoice With Payment',
         totalAmount: 20000,
-        paidAmount: 5000,
         status: 'partial',
       });
 
@@ -486,7 +483,6 @@ describe('Invoices API', () => {
       const testInvoice = await createTestInvoice(db, organizationId, testPatientId, {
         title: 'Delete Payment Invoice',
         totalAmount: 30000,
-        paidAmount: 10000,
         status: 'partial',
       });
 

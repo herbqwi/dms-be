@@ -4,9 +4,11 @@ import { badRequestErrorSchema, unauthorizedErrorSchema } from '../../../lib/err
 import {
   cashFlowQuerySchema,
   cashFlowResponseSchema,
+  dashboardInitResponseSchema,
   kpiStatsResponseSchema,
   popularTreatmentsResponseSchema,
   salesStatsResponseSchema,
+  stockOverviewResponseSchema,
   visitorStatsQuerySchema,
   visitorStatsResponseSchema,
 } from './dashboard.schema';
@@ -19,7 +21,7 @@ export const getKpiStatsRoute = createRoute({
   tags,
   summary: 'Get KPI statistics',
   description:
-    'Returns KPI metrics including revenue, outstanding invoices, and active treatment plans for the current dentist',
+    'Returns KPI metrics including revenue, outstanding invoices, and active visits for the current dentist',
   responses: {
     200: {
       description: 'KPI statistics',
@@ -143,6 +145,62 @@ export const getSalesStatsRoute = createRoute({
       content: {
         'application/json': {
           schema: salesStatsResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'No active organization selected',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getStockOverviewRoute = createRoute({
+  method: 'get',
+  path: '/stock-overview',
+  tags,
+  summary: 'Get stock overview for dashboard',
+  description:
+    'Returns stock availability counts, critical (low/out-of-stock) items, and branch list for the organization',
+  responses: {
+    200: {
+      description: 'Stock overview',
+      content: {
+        'application/json': {
+          schema: stockOverviewResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'No active organization selected',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getDashboardInitRoute = createRoute({
+  method: 'get',
+  path: '/init',
+  tags,
+  summary: 'Get combined dashboard initialization data',
+  description:
+    'Returns stats, cash flow (weekly), and popular treatments in a single response to reduce round trips on dashboard load',
+  responses: {
+    200: {
+      description: 'Combined dashboard data',
+      content: {
+        'application/json': {
+          schema: dashboardInitResponseSchema,
         },
       },
     },

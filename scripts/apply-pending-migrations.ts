@@ -25,7 +25,7 @@ const applyPendingMigrations = async () => {
     `;
 
     console.info('Adding commission_rate column to dentist table...');
-    await client`ALTER TABLE "dentist" ADD COLUMN IF NOT EXISTS "commission_rate" INTEGER DEFAULT 100`;
+    await client`ALTER TABLE "dentist" ADD COLUMN IF NOT EXISTS "commission_rate" INTEGER DEFAULT 0`;
 
     console.info('Adding deleted_at column to dentist table...');
     await client`ALTER TABLE "dentist" ADD COLUMN IF NOT EXISTS "deleted_at" TIMESTAMP WITH TIME ZONE`;

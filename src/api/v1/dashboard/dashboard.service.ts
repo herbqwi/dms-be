@@ -12,30 +12,57 @@ import {
 import { and, count, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, expense, invoice, payment, treatmentPlan } from '../../../db/schema';
+import {
+  appointment,
+  branch,
+  branchStock,
+  dentist,
+  expense,
+  invoice,
+  member,
+  payment,
+  stockItem,
+  visit,
+} from '../../../db/schema';
 import type {
   CashFlowPeriod,
   CashFlowResponse,
+  DashboardInitResponse,
   KpiStatsResponse,
   PopularTreatmentsResponse,
   SalesStatsResponse,
+  StockOverviewResponse,
   VisitorStatsResponse,
 } from './dashboard.schema';
 
 export class DashboardService {
   constructor(private db: Database) {}
 
+  private async findDentistByUser(organizationId: string, userId: string) {
+    const [result] = await this.db
+      .select({ id: dentist.id })
+      .from(dentist)
+      .innerJoin(member, eq(dentist.memberId, member.id))
+      .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)))
+      .limit(1);
+    return result ?? null;
+  }
+
   async getKpiStats(organizationId: string, userId: string): Promise<KpiStatsResponse> {
-    const currentDentist = await this.db.query.dentist.findFirst({
-      where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
-    });
-    const dentistId = currentDentist?.id;
+    const currentDentist = await this.findDentistByUser(organizationId, userId);
+    return this.getKpiStatsInternal(organizationId, currentDentist?.id ?? null);
+  }
+
+  async getKpiStatsInternal(
+    organizationId: string,
+    dentistId: string | null
+  ): Promise<KpiStatsResponse> {
     let revenueResult = { total: 0, paymentsCount: 0 };
     let outstandingInvoicesResult = { total: 0, count: 0 };
-    let activeTreatmentPlansCount = 0;
+    let activeVisitsCount = 0;
 
     if (dentistId) {
-      const [[revenueStats], [invoiceStats], [activePlansResult]] = await Promise.all([
+      const [[revenueStats], [invoiceStats], [activeVisitsResult]] = await Promise.all([
         this.db
           .select({
             total: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer`.as('total'),
@@ -43,11 +70,11 @@ export class DashboardService {
           })
           .from(payment)
           .innerJoin(invoice, eq(payment.invoiceId, invoice.id))
-          .innerJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
+          .innerJoin(visit, eq(invoice.visitId, visit.id))
           .where(
             and(
               eq(invoice.organizationId, organizationId),
-              eq(treatmentPlan.dentistId, dentistId),
+              eq(visit.dentistId, dentistId),
               sql`${invoice.status} != 'cancelled'`
             )
           ),
@@ -55,27 +82,29 @@ export class DashboardService {
           .select({
             count: count(),
             total:
-              sql<number>`GREATEST(COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0), 0)::integer`.as(
+              sql<number>`GREATEST(COALESCE(SUM(
+                ${invoice.totalAmount} - COALESCE((SELECT SUM(p.amount) FROM payment p WHERE p.invoice_id = ${invoice.id}), 0)
+              ), 0), 0)::integer`.as(
                 'total'
               ),
           })
           .from(invoice)
-          .innerJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
+          .innerJoin(visit, eq(invoice.visitId, visit.id))
           .where(
             and(
               eq(invoice.organizationId, organizationId),
-              eq(treatmentPlan.dentistId, dentistId),
+              eq(visit.dentistId, dentistId),
               inArray(invoice.status, ['pending', 'partial', 'overdue'])
             )
           ),
         this.db
           .select({ count: count() })
-          .from(treatmentPlan)
+          .from(visit)
           .where(
             and(
-              eq(treatmentPlan.organizationId, organizationId),
-              eq(treatmentPlan.dentistId, dentistId),
-              inArray(treatmentPlan.status, ['pending', 'in_progress'])
+              eq(visit.organizationId, organizationId),
+              eq(visit.dentistId, dentistId),
+              inArray(visit.status, ['draft', 'scheduled', 'in_progress'])
             )
           ),
       ]);
@@ -87,13 +116,13 @@ export class DashboardService {
         total: Number(invoiceStats?.total ?? 0),
         count: invoiceStats?.count ?? 0,
       };
-      activeTreatmentPlansCount = activePlansResult?.count ?? 0;
+      activeVisitsCount = activeVisitsResult?.count ?? 0;
     }
     return {
       revenue: revenueResult,
       outstandingInvoices: outstandingInvoicesResult,
-      activeTreatmentPlans: {
-        count: activeTreatmentPlansCount,
+      activeVisits: {
+        count: activeVisitsCount,
       },
     };
   }
@@ -102,10 +131,14 @@ export class DashboardService {
     organizationId: string,
     userId: string
   ): Promise<PopularTreatmentsResponse> {
-    const currentDentist = await this.db.query.dentist.findFirst({
-      where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
-    });
-    const dentistId = currentDentist?.id;
+    const currentDentist = await this.findDentistByUser(organizationId, userId);
+    return this.getPopularTreatmentsInternal(organizationId, currentDentist?.id ?? null);
+  }
+
+  async getPopularTreatmentsInternal(
+    organizationId: string,
+    dentistId: string | null
+  ): Promise<PopularTreatmentsResponse> {
     if (!dentistId) {
       return { data: [] };
     }
@@ -139,9 +172,7 @@ export class DashboardService {
     userId: string,
     days: number
   ): Promise<VisitorStatsResponse> {
-    const currentDentist = await this.db.query.dentist.findFirst({
-      where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
-    });
+    const currentDentist = await this.findDentistByUser(organizationId, userId);
     const dentistId = currentDentist?.id;
 
     if (!dentistId) {
@@ -304,9 +335,7 @@ export class DashboardService {
   }
 
   async getSalesStats(organizationId: string, userId: string): Promise<SalesStatsResponse> {
-    const currentDentist = await this.db.query.dentist.findFirst({
-      where: and(eq(dentist.organizationId, organizationId), eq(dentist.userId, userId)),
-    });
+    const currentDentist = await this.findDentistByUser(organizationId, userId);
     const dentistId = currentDentist?.id;
 
     const now = new Date();
@@ -331,27 +360,29 @@ export class DashboardService {
         })
         .from(payment)
         .innerJoin(invoice, eq(payment.invoiceId, invoice.id))
-        .innerJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
+        .innerJoin(visit, eq(invoice.visitId, visit.id))
         .where(
           and(
-            eq(treatmentPlan.organizationId, organizationId),
-            eq(treatmentPlan.dentistId, dentistId),
+            eq(visit.organizationId, organizationId),
+            eq(visit.dentistId, dentistId),
             sql`${invoice.status} != 'cancelled'`
           )
         ),
       this.db
         .select({
           totalUnpaid:
-            sql<number>`GREATEST(COALESCE(SUM(${invoice.totalAmount} - ${invoice.paidAmount}), 0), 0)::integer`.as(
+            sql<number>`GREATEST(COALESCE(SUM(
+              ${invoice.totalAmount} - COALESCE((SELECT SUM(p.amount) FROM payment p WHERE p.invoice_id = ${invoice.id}), 0)
+            ), 0), 0)::integer`.as(
               'totalUnpaid'
             ),
         })
         .from(invoice)
-        .innerJoin(treatmentPlan, eq(invoice.treatmentPlanId, treatmentPlan.id))
+        .innerJoin(visit, eq(invoice.visitId, visit.id))
         .where(
           and(
             eq(invoice.organizationId, organizationId),
-            eq(treatmentPlan.dentistId, dentistId),
+            eq(visit.dentistId, dentistId),
             inArray(invoice.status, ['pending', 'partial', 'overdue'])
           )
         ),
@@ -366,6 +397,87 @@ export class DashboardService {
         end: format(now, 'yyyy-MM-dd'),
       },
     };
+  }
+
+  async getStockOverview(organizationId: string): Promise<StockOverviewResponse> {
+    const [allBranchStock, branches] = await Promise.all([
+      this.db
+        .select({
+          stockItemId: stockItem.id,
+          stockItemName: stockItem.name,
+          assetValue: stockItem.assetValue,
+          lowStockThreshold: stockItem.lowStockThreshold,
+          branchId: branch.id,
+          branchName: branch.name,
+          quantity: branchStock.quantity,
+        })
+        .from(branchStock)
+        .innerJoin(stockItem, eq(branchStock.stockItemId, stockItem.id))
+        .innerJoin(branch, eq(branchStock.branchId, branch.id))
+        .where(eq(stockItem.organizationId, organizationId)),
+      this.db
+        .select({
+          id: branch.id,
+          name: branch.name,
+          code: branch.code,
+          address: branch.address,
+        })
+        .from(branch)
+        .where(eq(branch.organizationId, organizationId)),
+    ]);
+
+    let total = 0;
+    let available = 0;
+    let lowStock = 0;
+    let outOfStock = 0;
+    const criticalItems: StockOverviewResponse['criticalItems'] = [];
+
+    for (const row of allBranchStock) {
+      total++;
+      if (row.quantity <= 0) {
+        outOfStock++;
+        criticalItems.push({
+          stockItemId: row.stockItemId,
+          stockItemName: row.stockItemName,
+          branchId: row.branchId,
+          branchName: row.branchName,
+          quantity: row.quantity,
+          assetValue: row.assetValue,
+          status: 'out_of_stock',
+        });
+      } else if (row.quantity <= row.lowStockThreshold) {
+        lowStock++;
+        criticalItems.push({
+          stockItemId: row.stockItemId,
+          stockItemName: row.stockItemName,
+          branchId: row.branchId,
+          branchName: row.branchName,
+          quantity: row.quantity,
+          assetValue: row.assetValue,
+          status: 'low_stock',
+        });
+      } else {
+        available++;
+      }
+    }
+
+    return {
+      counts: { total, available, lowStock, outOfStock },
+      criticalItems,
+      branches,
+    };
+  }
+
+  async getDashboardInit(
+    organizationId: string,
+    dentistId: string | null
+  ): Promise<DashboardInitResponse> {
+    const [stats, cashFlow, popularTreatments] = await Promise.all([
+      this.getKpiStatsInternal(organizationId, dentistId),
+      this.getCashFlow(organizationId, 'weekly'),
+      this.getPopularTreatmentsInternal(organizationId, dentistId),
+    ]);
+    return { stats, cashFlow, popularTreatments };
   }
 }
 

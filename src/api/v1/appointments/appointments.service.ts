@@ -14,7 +14,7 @@ import {
 } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, invoice, patient, user } from '../../../db/schema';
+import { appointment, dentist, invoice, member, patient, user } from '../../../db/schema';
 import { BadRequestException, ConflictException } from '../../../lib/exceptions';
 import {
   calculateOffset,
@@ -59,10 +59,13 @@ export class AppointmentsService {
         where: and(eq(patient.id, patientId), eq(patient.organizationId, organizationId)),
         columns: { id: true, isActive: true },
       }),
-      this.db.query.dentist.findFirst({
-        where: and(eq(dentist.id, dentistId), eq(dentist.organizationId, organizationId)),
-        columns: { id: true, deletedAt: true },
-      }),
+      this.db
+        .select({ id: dentist.id, deletedAt: dentist.deletedAt })
+        .from(dentist)
+        .innerJoin(member, eq(dentist.memberId, member.id))
+        .where(and(eq(dentist.id, dentistId), eq(member.organizationId, organizationId)))
+        .limit(1)
+        .then((rows) => rows[0] ?? undefined),
     ]);
 
     if (!patientRecord) {
@@ -281,8 +284,7 @@ export class AppointmentsService {
           patientId: input.patientId,
           dentistId: input.dentistId,
           branchId: input.branchId || null,
-          treatmentPlanId: input.treatmentPlanId || null,
-          procedureId: input.procedureId || null,
+          visitId: input.visitId || null,
           title: input.title || null,
           startTime: input.startTime,
           endTime: input.endTime,
@@ -353,10 +355,10 @@ export class AppointmentsService {
 
     const latestInvoiceSq = this.db
       .select({
-        treatmentPlanId: invoice.treatmentPlanId,
+        visitId: invoice.visitId,
         invoiceId: invoice.id,
         invoiceStatus: invoice.status,
-        rn: sql`ROW_NUMBER() OVER (PARTITION BY ${invoice.treatmentPlanId} ORDER BY ${invoice.createdAt} DESC)`.as(
+        rn: sql`ROW_NUMBER() OVER (PARTITION BY ${invoice.visitId} ORDER BY ${invoice.createdAt} DESC)`.as(
           'rn'
         ),
       })
@@ -376,7 +378,7 @@ export class AppointmentsService {
           },
           dentist: {
             id: dentist.id,
-            userId: dentist.userId,
+            userId: member.userId,
             specialization: dentist.specialization,
             deletedAt: dentist.deletedAt,
           },
@@ -391,11 +393,12 @@ export class AppointmentsService {
         .from(appointment)
         .innerJoin(patient, eq(appointment.patientId, patient.id))
         .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
-        .innerJoin(user, eq(dentist.userId, user.id))
+        .innerJoin(member, eq(dentist.memberId, member.id))
+        .innerJoin(user, eq(member.userId, user.id))
         .leftJoin(
           latestInvoiceSq,
           and(
-            eq(latestInvoiceSq.treatmentPlanId, appointment.treatmentPlanId),
+            eq(latestInvoiceSq.visitId, appointment.visitId),
             eq(latestInvoiceSq.rn, 1)
           )
         )
@@ -501,8 +504,7 @@ export class AppointmentsService {
 
     const nullableFields: (keyof UpdateAppointmentInput)[] = [
       'branchId',
-      'treatmentPlanId',
-      'procedureId',
+      'visitId',
       'title',
       'notes',
       'cancellationReason',

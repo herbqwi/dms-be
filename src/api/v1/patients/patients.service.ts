@@ -1,15 +1,17 @@
-import { and, asc, count, desc, eq, inArray, sql, sum } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
+  allergy,
   appointment,
   dentist,
-  invoice,
+  member,
   patient,
+  patientAllergy,
+  toothTreatment,
   treatment,
-  treatmentPlan,
-  treatmentProcedure,
   user,
+  visit,
 } from '../../../db/schema';
 import { deleteFutureAppointmentsForPatient } from '../../../lib/appointment-archival';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
@@ -42,22 +44,22 @@ import type {
 export class PatientsService {
   constructor(private db: Database) {}
 
-  private get lastTreatmentStatusExpr() {
-    return sql<'pending' | 'in_progress' | 'completed' | 'cancelled' | null>`(
-      SELECT ${treatmentPlan.status} FROM ${treatmentPlan}
-      WHERE ${treatmentPlan.patientId} = ${patient.id}
-      ORDER BY ${treatmentPlan.createdAt} DESC
+  private get lastVisitStatusExpr() {
+    return sql<'draft' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled' | null>`(
+      SELECT ${visit.status} FROM ${visit}
+      WHERE ${visit.patientId} = ${patient.id}
+      ORDER BY ${visit.createdAt} DESC
       LIMIT 1
     )`;
   }
 
   private get dashboardStatusExpr() {
-    const lastStatus = this.lastTreatmentStatusExpr;
+    const lastStatus = this.lastVisitStatusExpr;
     return sql<PatientStatus>`(
       CASE
         WHEN ${patient.isActive} = false THEN 'inactive'
         WHEN ${lastStatus} = 'completed' THEN 'completed'
-        WHEN ${lastStatus} = 'pending' THEN 'followUp'
+        WHEN ${lastStatus} IN ('draft', 'scheduled') THEN 'followUp'
         WHEN ${lastStatus} = 'in_progress' THEN 'active'
         ELSE 'inactive'
       END
@@ -115,7 +117,7 @@ export class PatientsService {
         ...this.serializePatient(newPatient),
         totalPaid: 0,
         totalUnpaid: 0,
-        lastTreatmentTitle: null,
+        lastVisitTitle: null,
       };
     } catch (error) {
       return handlePatientDuplicateError(error);
@@ -174,18 +176,21 @@ export class PatientsService {
       lastVisitAt: this.lastVisitAtExpr,
     } as const;
 
-    const totalPaidExpr = sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as(
-      'total_paid'
-    );
-    const totalInvoicedExpr = sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as(
-      'total_invoiced'
-    );
-    const lastTreatmentTitleExpr = sql<string | null>`(
-      SELECT ${treatmentPlan.title} FROM ${treatmentPlan}
-      WHERE ${treatmentPlan.patientId} = ${patient.id}
-      ORDER BY ${treatmentPlan.createdAt} DESC
+    const totalPaidExpr = sql<number>`COALESCE((
+      SELECT SUM(p.amount) FROM payment p
+      INNER JOIN invoice i ON i.id = p.invoice_id
+      WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
+    ), 0)::integer`.as('total_paid');
+    const totalInvoicedExpr = sql<number>`COALESCE((
+      SELECT SUM(i.total_amount) FROM invoice i
+      WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
+    ), 0)::integer`.as('total_invoiced');
+    const lastVisitTitleExpr = sql<string | null>`(
+      SELECT ${visit.title} FROM ${visit}
+      WHERE ${visit.patientId} = "patient"."id"
+      ORDER BY ${visit.createdAt} DESC
       LIMIT 1
-    )`.as('last_treatment_title');
+    )`.as('last_visit_title');
     const dashboardStatusSelect = this.dashboardStatusExpr.as('status');
 
     const baseQuery = this.db
@@ -193,16 +198,11 @@ export class PatientsService {
         patient: patient,
         totalPaid: totalPaidExpr,
         totalInvoiced: totalInvoicedExpr,
-        lastTreatmentTitle: lastTreatmentTitleExpr,
+        lastVisitTitle: lastVisitTitleExpr,
         status: dashboardStatusSelect,
       })
       .from(patient)
-      .leftJoin(
-        invoice,
-        and(eq(invoice.patientId, patient.id), sql`${invoice.status} != 'cancelled'`)
-      )
-      .where(whereClause)
-      .groupBy(patient.id);
+      .where(whereClause);
 
     const orderByField = sortFieldMap[sortBy];
     const orderedQuery = baseQuery.orderBy(sortDir(orderByField));
@@ -216,12 +216,65 @@ export class PatientsService {
       ...this.serializePatient(row.patient),
       totalPaid: Number(row.totalPaid),
       totalUnpaid: Number(row.totalInvoiced) - Number(row.totalPaid),
-      lastTreatmentTitle: row.lastTreatmentTitle ?? null,
+      lastVisitTitle: row.lastVisitTitle ?? null,
       status: row.status,
     }));
     const total = totalResult[0]?.count ?? 0;
+    const result = createPaginatedResponse(serializedPatients, total, page, limit);
 
-    return createPaginatedResponse(serializedPatients, total, page, limit);
+    if (query.mustInclude) {
+      const mustIncludeIds = query.mustInclude
+        .split(',')
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0);
+
+      if (mustIncludeIds.length > 0) {
+        const existingIds = new Set(result.data.map((p) => p.id));
+        const missingIds = mustIncludeIds.filter((id) => !existingIds.has(id));
+
+        if (missingIds.length > 0) {
+          const missingPatientsRaw = await this.db
+            .select({
+              patient: patient,
+              totalPaid: sql<number>`COALESCE((
+                SELECT SUM(p.amount) FROM payment p
+                INNER JOIN invoice i ON i.id = p.invoice_id
+                WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
+              ), 0)::integer`.as('total_paid'),
+              totalInvoiced: sql<number>`COALESCE((
+                SELECT SUM(i.total_amount) FROM invoice i
+                WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
+              ), 0)::integer`.as('total_invoiced'),
+              lastVisitTitle: sql<string | null>`(
+                SELECT ${visit.title} FROM ${visit}
+                WHERE ${visit.patientId} = "patient"."id"
+                ORDER BY ${visit.createdAt} DESC
+                LIMIT 1
+              )`.as('last_visit_title'),
+              status: this.dashboardStatusExpr.as('status'),
+            })
+            .from(patient)
+            .where(
+              and(
+                eq(patient.organizationId, organizationId),
+                inArray(patient.id, missingIds)
+              )
+            );
+
+          const missingPatients = missingPatientsRaw.map((row) => ({
+            ...this.serializePatient(row.patient),
+            totalPaid: Number(row.totalPaid),
+            totalUnpaid: Number(row.totalInvoiced) - Number(row.totalPaid),
+            lastVisitTitle: row.lastVisitTitle ?? null,
+            status: row.status,
+          }));
+
+          result.data.push(...missingPatients);
+        }
+      }
+    }
+
+    return result;
   }
 
   async getPatientsSummary(
@@ -261,16 +314,15 @@ export class PatientsService {
     const whereClause = and(...conditions);
     const sortDir = query.sortOrder === 'asc' ? asc : desc;
     const sortBy = query.sortBy ?? 'createdAt';
-    const totalPaidExpr = sql<number>`COALESCE(
-      (SELECT SUM(${invoice.paidAmount}) FROM ${invoice}
-      WHERE ${invoice.patientId} = ${patient.id}
-        AND ${invoice.status} != 'cancelled'), 0
-    )::integer`;
-    const totalInvoicedExpr = sql<number>`COALESCE(
-      (SELECT SUM(${invoice.totalAmount}) FROM ${invoice}
-      WHERE ${invoice.patientId} = ${patient.id}
-        AND ${invoice.status} != 'cancelled'), 0
-    )::integer`;
+    const totalPaidExpr = sql<number>`COALESCE((
+      SELECT SUM(p.amount) FROM payment p
+      INNER JOIN invoice i ON i.id = p.invoice_id
+      WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
+    ), 0)::integer`;
+    const totalInvoicedExpr = sql<number>`COALESCE((
+      SELECT SUM(i.total_amount) FROM invoice i
+      WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
+    ), 0)::integer`;
     const totalUnpaidExpr = sql<number>`(${totalInvoicedExpr} - ${totalPaidExpr})`;
     const sortFieldMap = {
       createdAt: patient.createdAt,
@@ -315,36 +367,53 @@ export class PatientsService {
     const [result] = await this.db
       .select({
         patient: patient,
-        totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
-        totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as(
-          'total_invoiced'
-        ),
-        lastTreatmentTitle: sql<string | null>`(
-          SELECT ${treatmentPlan.title} FROM ${treatmentPlan}
-          WHERE ${treatmentPlan.patientId} = ${patient.id}
-          ORDER BY ${treatmentPlan.createdAt} DESC
+        totalPaid: sql<number>`COALESCE((
+          SELECT SUM(p.amount) FROM payment p
+          INNER JOIN invoice i ON i.id = p.invoice_id
+          WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
+        ), 0)::integer`.as('total_paid'),
+        totalInvoiced: sql<number>`COALESCE((
+          SELECT SUM(i.total_amount) FROM invoice i
+          WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
+        ), 0)::integer`.as('total_invoiced'),
+        lastVisitTitle: sql<string | null>`(
+          SELECT ${visit.title} FROM ${visit}
+          WHERE ${visit.patientId} = "patient"."id"
+          ORDER BY ${visit.createdAt} DESC
           LIMIT 1
-        )`.as('last_treatment_title'),
+        )`.as('last_visit_title'),
         status: this.dashboardStatusExpr.as('status'),
       })
       .from(patient)
-      .leftJoin(
-        invoice,
-        and(eq(invoice.patientId, patient.id), sql`${invoice.status} != 'cancelled'`)
-      )
-      .where(eq(patient.id, patientId))
-      .groupBy(patient.id);
+      .where(eq(patient.id, patientId));
 
     if (!result) {
       throw new NotFoundException('Patient not found');
     }
 
+    const patientAllergies = await this.db
+      .select({
+        id: patientAllergy.id,
+        allergyId: patientAllergy.allergyId,
+        name: allergy.name,
+        description: allergy.description,
+        dangerLevel: allergy.dangerLevel,
+      })
+      .from(patientAllergy)
+      .innerJoin(allergy, eq(patientAllergy.allergyId, allergy.id))
+      .where(eq(patientAllergy.patientId, patientId))
+      .orderBy(asc(allergy.dangerLevel), asc(allergy.name));
+
+    const hasDangerAllergy = patientAllergies.some((a) => a.dangerLevel === 'danger');
+
     return {
       ...this.serializePatient(result.patient),
       totalPaid: Number(result.totalPaid),
       totalUnpaid: Number(result.totalInvoiced) - Number(result.totalPaid),
-      lastTreatmentTitle: result.lastTreatmentTitle,
+      lastVisitTitle: result.lastVisitTitle,
       status: result.status,
+      allergies: patientAllergies,
+      hasDangerAllergy,
     };
   }
 
@@ -399,31 +468,31 @@ export class PatientsService {
 
       const [postUpdateData] = await this.db
         .select({
-          totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
-          totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as(
-            'total_invoiced'
-          ),
-          lastTreatmentTitle: sql<string | null>`(
-            SELECT ${treatmentPlan.title} FROM ${treatmentPlan}
-            WHERE ${treatmentPlan.patientId} = ${patient.id}
-            ORDER BY ${treatmentPlan.createdAt} DESC
+          totalPaid: sql<number>`COALESCE((
+            SELECT SUM(p.amount) FROM payment p
+            INNER JOIN invoice i ON i.id = p.invoice_id
+            WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
+          ), 0)::integer`.as('total_paid'),
+          totalInvoiced: sql<number>`COALESCE((
+            SELECT SUM(i.total_amount) FROM invoice i
+            WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
+          ), 0)::integer`.as('total_invoiced'),
+          lastVisitTitle: sql<string | null>`(
+            SELECT ${visit.title} FROM ${visit}
+            WHERE ${visit.patientId} = "patient"."id"
+            ORDER BY ${visit.createdAt} DESC
             LIMIT 1
-          )`.as('last_treatment_title'),
+          )`.as('last_visit_title'),
         })
         .from(patient)
-        .leftJoin(
-          invoice,
-          and(eq(invoice.patientId, patient.id), sql`${invoice.status} != 'cancelled'`)
-        )
-        .where(eq(patient.id, patientId))
-        .groupBy(patient.id);
+        .where(eq(patient.id, patientId));
 
       return {
         ...this.serializePatient(updatedPatient),
         totalPaid: Number(postUpdateData?.totalPaid ?? 0),
         totalUnpaid:
           Number(postUpdateData?.totalInvoiced ?? 0) - Number(postUpdateData?.totalPaid ?? 0),
-        lastTreatmentTitle: postUpdateData?.lastTreatmentTitle ?? null,
+        lastVisitTitle: postUpdateData?.lastVisitTitle ?? null,
       };
     } catch (error) {
       return handlePatientDuplicateError(error);
@@ -463,18 +532,22 @@ export class PatientsService {
     const [[financialData], [treatmentData]] = await Promise.all([
       this.db
         .select({
-          totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
-          totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as(
-            'total_invoiced'
-          ),
+          totalPaid: sql<number>`COALESCE((
+            SELECT SUM(p.amount) FROM payment p
+            INNER JOIN invoice i ON i.id = p.invoice_id
+            WHERE i.patient_id = ${patientId} AND i.status != 'cancelled'
+          ), 0)::integer`.as('total_paid'),
+          totalInvoiced: sql<number>`COALESCE((
+            SELECT SUM(i.total_amount) FROM invoice i
+            WHERE i.patient_id = ${patientId} AND i.status != 'cancelled'
+          ), 0)::integer`.as('total_invoiced'),
         })
-        .from(invoice)
-        .where(and(eq(invoice.patientId, patientId), sql`${invoice.status} != 'cancelled'`)),
+        .from(sql`(SELECT 1) AS _dummy`),
       this.db
-        .select({ title: treatmentPlan.title })
-        .from(treatmentPlan)
-        .where(eq(treatmentPlan.patientId, patientId))
-        .orderBy(desc(treatmentPlan.createdAt))
+        .select({ title: visit.title })
+        .from(visit)
+        .where(eq(visit.patientId, patientId))
+        .orderBy(desc(visit.createdAt))
         .limit(1),
     ]);
 
@@ -483,7 +556,7 @@ export class PatientsService {
       totalPaid: Number(financialData?.totalPaid ?? 0),
       totalUnpaid:
         Number(financialData?.totalInvoiced ?? 0) - Number(financialData?.totalPaid ?? 0),
-      lastTreatmentTitle: treatmentData?.title ?? null,
+      lastVisitTitle: treatmentData?.title ?? null,
     };
   }
 
@@ -495,125 +568,50 @@ export class PatientsService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     await checkPatientAccess(this.db, patientId, organizationId);
 
-    const procedures = await this.db
+    const conditions = [
+      eq(visit.patientId, patientId),
+      eq(toothTreatment.organizationId, organizationId),
+    ];
+
+    if (query.toothNumber) {
+      conditions.push(eq(toothTreatment.toothNumber, query.toothNumber));
+    }
+
+    const rows = await this.db
       .select({
-        procedureId: treatmentProcedure.id,
-        procedureName: treatmentProcedure.name,
-        teethData: treatmentProcedure.teethData,
-        scheduledAt: treatmentProcedure.scheduledAt,
-        status: treatmentProcedure.status,
-        createdAt: treatmentProcedure.createdAt,
-        treatmentPlanId: treatmentPlan.id,
-        treatmentPlanTitle: treatmentPlan.title,
+        toothNumber: toothTreatment.toothNumber,
+        treatmentId: treatment.id,
+        treatmentName: treatment.name,
+        treatmentCode: treatment.code,
+        treatmentColor: treatment.color,
+        treatmentIsActive: treatment.isActive,
+        visitId: visit.id,
+        visitTitle: visit.title,
+        visitScheduledAt: visit.scheduledAt,
+        visitCompletedAt: visit.completedAt,
+        createdAt: toothTreatment.createdAt,
       })
-      .from(treatmentProcedure)
-      .innerJoin(treatmentPlan, eq(treatmentProcedure.treatmentPlanId, treatmentPlan.id))
-      .where(
-        and(
-          eq(treatmentPlan.patientId, patientId),
-          sql`${treatmentProcedure.teethData} IS NOT NULL AND ${treatmentProcedure.teethData} != '{}'::jsonb`
-        )
-      )
-      .orderBy(desc(treatmentProcedure.createdAt));
+      .from(toothTreatment)
+      .innerJoin(visit, eq(toothTreatment.visitId, visit.id))
+      .innerJoin(treatment, eq(toothTreatment.treatmentId, treatment.id))
+      .where(and(...conditions))
+      .orderBy(desc(toothTreatment.createdAt));
 
-    const toothHistory: ToothHistoryItem[] = [];
-
-    const allTreatmentIds = new Set<string>();
-    for (const proc of procedures) {
-      const teethData = proc.teethData as Record<
-        string,
-        {
-          toothNumber: number;
-          status: 'healthy' | 'warning' | 'danger';
-          comment?: string | null;
-          treatmentIds?: string[];
-        }
-      > | null;
-
-      if (!teethData) {
-        continue;
-      }
-
-      for (const toothInfo of Object.values(teethData)) {
-        for (const treatmentId of toothInfo.treatmentIds ?? []) {
-          if (treatmentId) {
-            allTreatmentIds.add(treatmentId);
-          }
-        }
-      }
-    }
-
-    const treatmentMetadataMap = new Map<
-      string,
-      { id: string; name: string; code: string | null; color: string; isActive: boolean }
-    >();
-    const treatmentIds = [...allTreatmentIds];
-    if (treatmentIds.length > 0) {
-      const treatmentRows = await this.db
-        .select({
-          id: treatment.id,
-          name: treatment.name,
-          code: treatment.code,
-          color: treatment.color,
-          isActive: treatment.isActive,
-        })
-        .from(treatment)
-        .where(
-          and(eq(treatment.organizationId, organizationId), inArray(treatment.id, treatmentIds))
-        );
-
-      for (const row of treatmentRows) {
-        treatmentMetadataMap.set(row.id, row);
-      }
-    }
-
-    for (const proc of procedures) {
-      if (!proc.teethData) continue;
-
-      const teethData = proc.teethData as Record<
-        string,
-        {
-          toothNumber: number;
-          status: 'healthy' | 'warning' | 'danger';
-          comment?: string | null;
-          treatmentIds?: string[];
-        }
-      >;
-
-      for (const [, toothInfo] of Object.entries(teethData)) {
-        if (query.toothNumber && toothInfo.toothNumber !== query.toothNumber) {
-          continue;
-        }
-
-        const treatments = (toothInfo.treatmentIds ?? [])
-          .map((treatmentId) => treatmentMetadataMap.get(treatmentId))
-          .filter(
-            (
-              treatmentInfo
-            ): treatmentInfo is {
-              id: string;
-              name: string;
-              code: string | null;
-              color: string;
-              isActive: boolean;
-            } => Boolean(treatmentInfo)
-          );
-
-        toothHistory.push({
-          toothNumber: toothInfo.toothNumber,
-          status: toothInfo.status,
-          comment: toothInfo.comment ?? null,
-          treatments,
-          procedureName: proc.procedureName,
-          procedureId: proc.procedureId,
-          treatmentPlanId: proc.treatmentPlanId,
-          treatmentPlanTitle: proc.treatmentPlanTitle,
-          scheduledAt: proc.scheduledAt?.toISOString() ?? null,
-          completedAt: proc.status === 'completed' ? proc.createdAt.toISOString() : null,
-          createdAt: proc.createdAt.toISOString(),
-        });
-      }
-    }
+    const toothHistory: ToothHistoryItem[] = rows.map((row) => ({
+      toothNumber: row.toothNumber,
+      treatment: {
+        id: row.treatmentId,
+        name: row.treatmentName,
+        code: row.treatmentCode,
+        color: row.treatmentColor,
+        isActive: row.treatmentIsActive,
+      },
+      visitId: row.visitId,
+      visitTitle: row.visitTitle,
+      scheduledAt: row.visitScheduledAt?.toISOString() ?? null,
+      completedAt: row.visitCompletedAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+    }));
 
     return { data: toothHistory };
   }
@@ -627,14 +625,15 @@ export class PatientsService {
     const dentists = await this.db
       .selectDistinctOn([dentist.id], {
         id: dentist.id,
-        odId: dentist.userId,
+        odId: member.userId,
         specialization: dentist.specialization,
         userName: user.name,
         userImage: user.image,
       })
       .from(appointment)
       .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
-      .innerJoin(user, eq(dentist.userId, user.id))
+      .innerJoin(member, eq(dentist.memberId, member.id))
+      .innerJoin(user, eq(member.userId, user.id))
       .where(eq(appointment.patientId, patientId));
 
     return dentists.map((d) => ({
@@ -656,7 +655,7 @@ export class PatientsService {
       age: calculateAge(p.dateOfBirth),
       totalPaid: 0,
       totalUnpaid: 0,
-      lastTreatmentTitle: null,
+      lastVisitTitle: null,
     };
   }
 }
