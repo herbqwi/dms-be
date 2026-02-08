@@ -111,3 +111,6 @@ export type SortingQuery<T extends string = string> = {
   sortBy?: T;
   sortOrder?: SortOrder;
 };
+
+export const booleanQueryParam = () =>
+  z.enum(['true', 'false']).transform((val) => val === 'true');

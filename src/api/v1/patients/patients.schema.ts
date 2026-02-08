@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi';
 
 import { PATIENT } from '../../../config/constants';
 import {
+  booleanQueryParam,
   createPaginatedResponseSchema,
   createSortBySchema,
   sanitizedString,
@@ -108,7 +109,7 @@ export type PatientSortBy = (typeof patientSortByValues)[number];
 export const patientQuerySchema = z.object({
   search: z.string().optional(),
   primaryDentistId: z.uuid().optional(),
-  isActive: z.coerce.boolean().optional(),
+  isActive: booleanQueryParam().optional(),
   status: patientStatusSchema.optional(),
   mustInclude: z.string().optional(),
   sortBy: createSortBySchema(patientSortByValues),

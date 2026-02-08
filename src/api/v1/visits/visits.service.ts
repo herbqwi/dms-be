@@ -1,7 +1,7 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { dentist, invoice, member, toothTreatment, treatment, visit } from '../../../db/schema';
+import { appointment, dentist, invoice, member, toothTreatment, treatment, visit } from '../../../db/schema';
 import { user } from '../../../db/schema/auth.schema';
 import { ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
@@ -24,24 +24,45 @@ export class VisitsService {
     organizationId: string,
     input: CreateVisitInput
   ): Promise<VisitResponse> {
-    const rows = await this.db
-      .insert(visit)
-      .values({
-        patientId: input.patientId,
-        dentistId: input.dentistId,
-        branchId: input.branchId,
-        organizationId,
-        title: input.title ?? null,
-        notes: input.notes ?? null,
-        status: 'draft',
-        scheduledAt: input.scheduledAt ?? null,
-      })
-      .returning();
+    const created = await this.db.transaction(async (tx) => {
+      const rows = await tx
+        .insert(visit)
+        .values({
+          patientId: input.patientId,
+          dentistId: input.dentistId,
+          branchId: input.branchId,
+          organizationId,
+          title: input.title ?? null,
+          notes: input.notes ?? null,
+          status: 'draft',
+          scheduledAt: input.scheduledAt ?? null,
+        })
+        .returning();
 
-    const created = rows[0];
-    if (!created) {
-      throw new NotFoundException('Failed to create visit');
-    }
+      const newVisit = rows[0];
+      if (!newVisit) {
+        throw new NotFoundException('Failed to create visit');
+      }
+
+      if (input.scheduledAt) {
+        const startTime = new Date(input.scheduledAt);
+        const endTime = new Date(startTime.getTime() + 30 * 60 * 1000);
+
+        await tx.insert(appointment).values({
+          patientId: input.patientId,
+          dentistId: input.dentistId,
+          branchId: input.branchId,
+          visitId: newVisit.id,
+          organizationId,
+          title: input.title ?? null,
+          startTime,
+          endTime,
+          status: 'scheduled',
+        });
+      }
+
+      return newVisit;
+    });
 
     return this.getVisitById(organizationId, created.id);
   }
@@ -259,7 +280,7 @@ export class VisitsService {
     input: UpdateVisitInput
   ): Promise<VisitResponse> {
     const existing = await this.db
-      .select({ id: visit.id })
+      .select({ id: visit.id, scheduledAt: visit.scheduledAt })
       .from(visit)
       .where(and(eq(visit.id, visitId), eq(visit.organizationId, organizationId)))
       .limit(1);
@@ -287,6 +308,42 @@ export class VisitsService {
         .where(eq(visit.id, visitId));
     }
 
+    const appointmentUpdate: Record<string, unknown> = {};
+    if (input.dentistId !== undefined) appointmentUpdate.dentistId = input.dentistId;
+    if (input.scheduledAt !== undefined) {
+      const linkedAppointments = await this.db
+        .select({ id: appointment.id, startTime: appointment.startTime, endTime: appointment.endTime })
+        .from(appointment)
+        .where(and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId)))
+        .limit(1);
+
+      const linked = linkedAppointments[0];
+      if (linked && input.scheduledAt) {
+        const oldStart = linked.startTime.getTime();
+        const oldEnd = linked.endTime.getTime();
+        const duration = oldEnd - oldStart;
+        const newStart = new Date(input.scheduledAt);
+        appointmentUpdate.startTime = newStart;
+        appointmentUpdate.endTime = new Date(newStart.getTime() + duration);
+      } else if (linked && !input.scheduledAt) {
+        appointmentUpdate.startTime = linked.startTime;
+        appointmentUpdate.endTime = linked.endTime;
+      }
+    }
+
+    if (input.status === 'cancelled') {
+      appointmentUpdate.status = 'cancelled';
+    } else if (input.status === 'completed') {
+      appointmentUpdate.status = 'completed';
+    }
+
+    if (Object.keys(appointmentUpdate).length > 0) {
+      await this.db
+        .update(appointment)
+        .set(appointmentUpdate)
+        .where(and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId)));
+    }
+
     return this.getVisitById(organizationId, visitId);
   }
 
@@ -304,7 +361,13 @@ export class VisitsService {
       throw new NotFoundException('Visit not found');
     }
 
-    await this.db.delete(visit).where(eq(visit.id, visitId));
+    await this.db.transaction(async (tx) => {
+      await tx
+        .delete(appointment)
+        .where(and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId)));
+
+      await tx.delete(visit).where(eq(visit.id, visitId));
+    });
   }
 
   async addToothTreatment(

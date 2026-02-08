@@ -165,26 +165,29 @@ export class PatientsService {
     const sortDir = query.sortOrder === 'asc' ? asc : desc;
     const sortBy = query.sortBy ?? 'createdAt';
 
+    const totalPaidSortExpr = sql<number>`COALESCE((
+      SELECT SUM(p.amount) FROM payment p
+      INNER JOIN invoice i ON i.id = p.invoice_id
+      WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
+    ), 0)::integer`;
+    const totalInvoicedSortExpr = sql<number>`COALESCE((
+      SELECT SUM(i.total_amount) FROM invoice i
+      WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
+    ), 0)::integer`;
+
     const sortFieldMap = {
       createdAt: patient.createdAt,
       firstName: patient.firstName,
       lastName: patient.lastName,
       phone: patient.phone,
-      totalPaid: sql`total_paid`,
-      totalUnpaid: sql`(total_invoiced - total_paid)`,
+      totalPaid: totalPaidSortExpr,
+      totalUnpaid: sql`(${totalInvoicedSortExpr} - ${totalPaidSortExpr})`,
       status: this.dashboardStatusExpr,
       lastVisitAt: this.lastVisitAtExpr,
     } as const;
 
-    const totalPaidExpr = sql<number>`COALESCE((
-      SELECT SUM(p.amount) FROM payment p
-      INNER JOIN invoice i ON i.id = p.invoice_id
-      WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
-    ), 0)::integer`.as('total_paid');
-    const totalInvoicedExpr = sql<number>`COALESCE((
-      SELECT SUM(i.total_amount) FROM invoice i
-      WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
-    ), 0)::integer`.as('total_invoiced');
+    const totalPaidExpr = totalPaidSortExpr.as('total_paid');
+    const totalInvoicedExpr = totalInvoicedSortExpr.as('total_invoiced');
     const lastVisitTitleExpr = sql<string | null>`(
       SELECT ${visit.title} FROM ${visit}
       WHERE ${visit.patientId} = "patient"."id"

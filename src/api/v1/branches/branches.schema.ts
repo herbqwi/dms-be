@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi';
 
 import { BRANCH, VALIDATION } from '../../../config/constants';
 import {
+  booleanQueryParam,
   createPaginatedResponseSchema,
   createSortBySchema,
   sanitizedString,
@@ -67,8 +68,8 @@ export type BranchSortBy = (typeof branchSortByValues)[number];
 
 export const branchQuerySchema = z.object({
   search: z.string().optional(),
-  isActive: z.coerce.boolean().optional(),
-  isMain: z.coerce.boolean().optional(),
+  isActive: booleanQueryParam().optional(),
+  isMain: booleanQueryParam().optional(),
   sortBy: createSortBySchema(branchSortByValues),
   sortOrder: sortOrderSchema,
 });

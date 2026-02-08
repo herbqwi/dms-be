@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi';
 
 import { TREATMENT } from '../../../config/constants';
 import {
+  booleanQueryParam,
   createPaginatedResponseSchema,
   createSortBySchema,
   sanitizedString,
@@ -89,13 +90,13 @@ export type TreatmentSortBy = (typeof treatmentSortByValues)[number];
 
 export const treatmentQuerySchema = z.object({
   search: z.string().optional(),
-  isActive: z.coerce.boolean().optional(),
+  isActive: booleanQueryParam().optional(),
   sortBy: createSortBySchema(treatmentSortByValues),
   sortOrder: sortOrderSchema,
 });
 
 export const treatmentSummaryQuerySchema = z.object({
-  isActive: z.coerce.boolean().optional(),
+  isActive: booleanQueryParam().optional(),
 });
 
 export type CreateTreatmentInput = z.infer<typeof createTreatmentSchema>;

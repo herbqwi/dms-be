@@ -264,9 +264,19 @@ async function seedVisits() {
       status = 'cancelled';
     }
 
-    const createdAt = randomPastDate(90);
-    const scheduledAt = new Date(createdAt);
-    scheduledAt.setDate(scheduledAt.getDate() + randomInt(1, 14));
+    let dayOffset: number;
+    if (status === 'completed') {
+      dayOffset = -randomInt(1, 5);
+    } else if (status === 'in_progress') {
+      dayOffset = randomInt(-1, 0);
+    } else if (status === 'scheduled') {
+      dayOffset = randomInt(0, 5);
+    } else {
+      dayOffset = randomInt(-3, 3);
+    }
+    const scheduledAt = new Date(2026, 1, 8 + dayOffset);
+    const createdAt = new Date(scheduledAt);
+    createdAt.setDate(createdAt.getDate() - randomInt(2, 7));
 
     const [visitRecord] = await db
       .insert(schema.visit)
@@ -364,44 +374,41 @@ async function seedAppointments() {
   };
 
   const febDate = (day: number) => new Date(2026, 1, day);
-  const janDate = (day: number) => new Date(2026, 0, day);
 
   const appointmentConfigs: Array<{ date: Date; status: schema.AppointmentStatus }> = [];
 
-  for (let i = 0; i < 5; i++) {
-    const day = randomInt(20, 31);
+  for (let i = 0; i < 8; i++) {
     appointmentConfigs.push({
-      date: janDate(day),
+      date: febDate(randomInt(4, 7)),
       status: randomElement(['completed', 'completed', 'completed', 'cancelled', 'no_show']),
     });
   }
 
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 14; i++) {
     appointmentConfigs.push({
-      date: febDate(1),
-      status: randomElement(['scheduled', 'confirmed']),
+      date: febDate(8),
+      status: randomElement(['scheduled', 'confirmed', 'in_progress']),
     });
   }
 
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 10; i++) {
     appointmentConfigs.push({
-      date: febDate(2),
-      status: randomElement(['scheduled', 'confirmed']),
-    });
-  }
-
-  for (let i = 0; i < 8; i++) {
-    appointmentConfigs.push({
-      date: febDate(3),
+      date: febDate(9),
       status: randomElement(['scheduled', 'confirmed']),
     });
   }
 
   for (let i = 0; i < 8; i++) {
-    const day = randomInt(4, 28);
     appointmentConfigs.push({
-      date: febDate(day),
+      date: febDate(randomInt(10, 12)),
       status: randomElement(['scheduled', 'confirmed']),
+    });
+  }
+
+  for (let i = 0; i < 5; i++) {
+    appointmentConfigs.push({
+      date: febDate(randomInt(13, 15)),
+      status: 'scheduled',
     });
   }
 
@@ -522,7 +529,7 @@ async function seedInvoicesAndPayments() {
     invoiceIndex++;
 
     const isRecentInvoice = visitIndex < 5;
-    const createdAt = isRecentInvoice ? recentDate(randomInt(0, 7)) : randomPastDate(90);
+    const createdAt = isRecentInvoice ? recentDate(randomInt(0, 5)) : recentDate(randomInt(3, 10));
     const dueDate = new Date(createdAt);
     dueDate.setDate(dueDate.getDate() + 30);
 

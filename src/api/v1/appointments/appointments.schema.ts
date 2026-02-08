@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi';
 
 import { APPOINTMENT } from '../../../config/constants';
 import {
+  booleanQueryParam,
   createPaginatedResponseSchema,
   sanitizedString,
   timestampsSchema,
@@ -125,9 +126,9 @@ export const appointmentQuerySchema = z.object({
   status: appointmentStatusSchema.optional(),
   startDate: z.coerce.date().optional(),
   endDate: z.coerce.date().optional(),
-  upcoming: z.coerce.boolean().optional(),
-  past: z.coerce.boolean().optional(),
-  excludeFinished: z.coerce.boolean().optional(),
+  upcoming: booleanQueryParam().optional(),
+  past: booleanQueryParam().optional(),
+  excludeFinished: booleanQueryParam().optional(),
 });
 
 export const checkConflictSchema = z
