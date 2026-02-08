@@ -1,5 +1,10 @@
 import * as schema from '../../src/db/schema';
-import { cleanTestOrganization, cleanupTestUsers, type TestDatabase } from './test-db';
+import {
+  cleanTestOrganization,
+  cleanupTestUsers,
+  createTestDb,
+  type TestDatabase,
+} from './test-db';
 
 let counter = 0;
 const uniqueId = () => `${Date.now()}-${++counter}`;
@@ -403,8 +408,13 @@ export const createFullTestContext = async (
   }
 
   const cleanup = async () => {
-    await cleanTestOrganization(db, organization!.id);
-    await cleanupTestUsers(db, [user.id]);
+    const { db: cleanupDb, client: cleanupClient } = createTestDb();
+    try {
+      await cleanTestOrganization(cleanupDb, organization!.id);
+      await cleanupTestUsers(cleanupDb, [user.id]);
+    } finally {
+      await cleanupClient.end();
+    }
   };
 
   return {

@@ -1,4 +1,15 @@
-import { index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 import { dentist } from './dentists.schema';
 import { timestamps } from './helpers';
@@ -38,11 +49,13 @@ export const invoice = pgTable(
     ...timestamps,
   },
   (table) => [
-    index('invoice_organization_idx').on(table.organizationId),
-    index('invoice_patient_idx').on(table.patientId),
+    index('invoice_org_status_created_idx').on(table.organizationId, table.status, table.createdAt),
+    index('invoice_org_patient_idx').on(table.organizationId, table.patientId),
+    index('invoice_patient_status_idx').on(table.patientId, table.status),
     index('invoice_treatment_plan_idx').on(table.treatmentPlanId),
-    index('invoice_status_idx').on(table.status),
-    index('invoice_number_idx').on(table.invoiceNumber),
+    unique('invoice_org_number_unique').on(table.organizationId, table.invoiceNumber),
+    check('invoice_total_amount_check', sql`${table.totalAmount} >= 0`),
+    check('invoice_paid_amount_check', sql`${table.paidAmount} >= 0`),
   ]
 );
 
@@ -66,8 +79,8 @@ export const payment = pgTable(
   },
   (table) => [
     index('payment_invoice_idx').on(table.invoiceId),
-    index('payment_organization_idx').on(table.organizationId),
-    index('payment_received_at_idx').on(table.receivedAt),
+    index('payment_org_received_at_idx').on(table.organizationId, table.receivedAt),
+    check('payment_amount_check', sql`${table.amount} > 0`),
   ]
 );
 
@@ -78,10 +91,10 @@ export const paymentDistribution = pgTable(
     paymentId: uuid('payment_id')
       .notNull()
       .references(() => payment.id, { onDelete: 'cascade' }),
-    dentistId: uuid('dentist_id')
-      .notNull()
-      .references(() => dentist.id, { onDelete: 'cascade' }),
-    procedureId: uuid('procedure_id').references(() => treatmentProcedure.id, { onDelete: 'set null' }),
+    dentistId: uuid('dentist_id').references(() => dentist.id, { onDelete: 'set null' }),
+    procedureId: uuid('procedure_id').references(() => treatmentProcedure.id, {
+      onDelete: 'set null',
+    }),
     amount: integer('amount').notNull(),
     commissionRate: integer('commission_rate').notNull(),
     dentistShare: integer('dentist_share').notNull(),
@@ -91,6 +104,10 @@ export const paymentDistribution = pgTable(
   (table) => [
     index('payment_distribution_payment_idx').on(table.paymentId),
     index('payment_distribution_dentist_idx').on(table.dentistId),
+    index('payment_distribution_procedure_idx').on(table.procedureId),
+    check('payment_dist_amount_check', sql`${table.amount} >= 0`),
+    check('payment_dist_dentist_share_check', sql`${table.dentistShare} >= 0`),
+    check('payment_dist_clinic_share_check', sql`${table.clinicShare} >= 0`),
   ]
 );
 

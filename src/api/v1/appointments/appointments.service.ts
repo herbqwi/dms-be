@@ -1,4 +1,17 @@
-import { and, count, desc, eq, gt, gte, inArray, lt, ne, notInArray, type SQL } from 'drizzle-orm';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  lt,
+  ne,
+  notInArray,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { appointment, dentist, invoice, patient, user } from '../../../db/schema';
@@ -133,7 +146,11 @@ export class AppointmentsService {
     }
 
     const conflictingAppointments = await this.db
-      .select({ id: appointment.id, startTime: appointment.startTime, endTime: appointment.endTime })
+      .select({
+        id: appointment.id,
+        startTime: appointment.startTime,
+        endTime: appointment.endTime,
+      })
       .from(appointment)
       .where(and(...conditions))
       .limit(1);
@@ -255,12 +272,7 @@ export class AppointmentsService {
       input.dentistId
     );
 
-    await this.checkTimeConflict(
-      organizationId,
-      input.dentistId,
-      input.startTime,
-      input.endTime
-    );
+    await this.checkTimeConflict(organizationId, input.dentistId, input.startTime, input.endTime);
 
     const newAppointment = await this.db.transaction(async (tx) => {
       const [insertedAppointment] = await tx
@@ -339,6 +351,18 @@ export class AppointmentsService {
 
     const whereClause = and(...conditions);
 
+    const latestInvoiceSq = this.db
+      .select({
+        treatmentPlanId: invoice.treatmentPlanId,
+        invoiceId: invoice.id,
+        invoiceStatus: invoice.status,
+        rn: sql`ROW_NUMBER() OVER (PARTITION BY ${invoice.treatmentPlanId} ORDER BY ${invoice.createdAt} DESC)`.as(
+          'rn'
+        ),
+      })
+      .from(invoice)
+      .as('latest_invoice');
+
     const [results, totalResult] = await Promise.all([
       this.db
         .select({
@@ -361,11 +385,20 @@ export class AppointmentsService {
             name: user.name,
             image: user.image,
           },
+          invoiceId: latestInvoiceSq.invoiceId,
+          invoiceStatus: latestInvoiceSq.invoiceStatus,
         })
         .from(appointment)
         .innerJoin(patient, eq(appointment.patientId, patient.id))
         .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
         .innerJoin(user, eq(dentist.userId, user.id))
+        .leftJoin(
+          latestInvoiceSq,
+          and(
+            eq(latestInvoiceSq.treatmentPlanId, appointment.treatmentPlanId),
+            eq(latestInvoiceSq.rn, 1)
+          )
+        )
         .where(whereClause)
         .orderBy(desc(appointment.startTime))
         .limit(limit)
@@ -379,33 +412,7 @@ export class AppointmentsService {
 
     const total = totalResult[0]?.count ?? 0;
 
-    const treatmentPlanIds = results
-      .map((row) => row.appointment.treatmentPlanId)
-      .filter((id): id is string => id !== null);
-
-    const invoiceMap = new Map<string, { id: string; status: string }>();
-
-    if (treatmentPlanIds.length > 0) {
-      const invoices = await this.db
-        .select({
-          id: invoice.id,
-          treatmentPlanId: invoice.treatmentPlanId,
-          status: invoice.status,
-        })
-        .from(invoice)
-        .where(inArray(invoice.treatmentPlanId, treatmentPlanIds));
-
-      for (const inv of invoices) {
-        if (inv.treatmentPlanId) {
-          invoiceMap.set(inv.treatmentPlanId, { id: inv.id, status: inv.status });
-        }
-      }
-    }
-
     const appointments = results.map((row) => {
-      const invoiceData = row.appointment.treatmentPlanId
-        ? invoiceMap.get(row.appointment.treatmentPlanId)
-        : null;
       const readOnlyReasons = getAppointmentReadOnlyReasons(
         row.dentist.deletedAt,
         row.patient.isActive
@@ -425,8 +432,8 @@ export class AppointmentsService {
           specialization: row.dentist.specialization,
           user: row.user,
         },
-        invoiceId: invoiceData?.id ?? null,
-        invoiceStatus: (invoiceData?.status as AppointmentResponse['invoiceStatus']) ?? null,
+        invoiceId: row.invoiceId ?? null,
+        invoiceStatus: (row.invoiceStatus as AppointmentResponse['invoiceStatus']) ?? null,
         isReadOnly: readOnlyReasons.length > 0,
         readOnlyReasons,
       };
@@ -454,9 +461,13 @@ export class AppointmentsService {
     const existingAppointment = await this.getAppointmentState(appointmentId);
 
     if (existingAppointment.readOnlyReasons.length > 0) {
-      throw new BadRequestException('Cannot update a read-only appointment', 'APPOINTMENT_READ_ONLY', {
-        reasons: existingAppointment.readOnlyReasons,
-      });
+      throw new BadRequestException(
+        'Cannot update a read-only appointment',
+        'APPOINTMENT_READ_ONLY',
+        {
+          reasons: existingAppointment.readOnlyReasons,
+        }
+      );
     }
 
     const newStartTime = input.startTime ?? existingAppointment.startTime;
@@ -476,9 +487,7 @@ export class AppointmentsService {
     }
 
     const timeOrDentistChanged =
-      input.startTime !== undefined ||
-      input.endTime !== undefined ||
-      input.dentistId !== undefined;
+      input.startTime !== undefined || input.endTime !== undefined || input.dentistId !== undefined;
 
     if (timeOrDentistChanged) {
       await this.checkTimeConflict(
@@ -527,9 +536,13 @@ export class AppointmentsService {
 
     const existingAppointment = await this.getAppointmentState(appointmentId);
     if (existingAppointment.readOnlyReasons.length > 0) {
-      throw new BadRequestException('Cannot update a read-only appointment', 'APPOINTMENT_READ_ONLY', {
-        reasons: existingAppointment.readOnlyReasons,
-      });
+      throw new BadRequestException(
+        'Cannot update a read-only appointment',
+        'APPOINTMENT_READ_ONLY',
+        {
+          reasons: existingAppointment.readOnlyReasons,
+        }
+      );
     }
 
     await this.db

@@ -1,3 +1,4 @@
+import { BadRequestException, ForbiddenException } from '../../../lib/exceptions';
 import {
   deleteFile,
   generateUploadUrl,
@@ -6,8 +7,7 @@ import {
   STORAGE_CONFIG,
   uploadImage,
   type UploadResult,
-} from '../../../config/storage';
-import { BadRequestException, ForbiddenException } from '../../../lib/exceptions';
+} from '../../../services/storage';
 import type { PresignedUploadInput, UploadCategory, UploadImageInput } from './uploads.schema';
 
 export class UploadsService {

@@ -5,24 +5,6 @@ import { ensureOrganizationAccess } from './access-control';
 import { BadRequestException } from './exceptions';
 import { checkPermission } from './rbac';
 
-export interface RouteContext {
-  organizationId: string;
-  subscriptionCache: SubscriptionCache;
-  activeOrganizationId: string | null;
-}
-
-export const getRouteContext = (c: Context<{ Variables: AppVariables }>): RouteContext => {
-  const activeOrganizationId = c.get('activeOrganizationId');
-  const organizationId = ensureOrganizationAccess(activeOrganizationId);
-  const subscriptionCache = c.get('subscriptionCache');
-
-  return {
-    organizationId,
-    subscriptionCache,
-    activeOrganizationId,
-  };
-};
-
 export const withOrganizationAndPermission = (
   c: Context<{ Variables: AppVariables }>,
   permission: string

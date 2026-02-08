@@ -1,7 +1,5 @@
 import { and, asc, count, desc, eq, ilike, isNull, ne, or } from 'drizzle-orm';
 
-import { sendEmail } from '../../../config/email';
-import { getOwnershipTransferOtpTemplate } from '../../../config/email-templates';
 import type { Database } from '../../../db';
 import {
   dentist,
@@ -9,16 +7,18 @@ import {
   member,
   organization,
   ownershipTransferOtp,
+  subscription,
   user,
 } from '../../../db/schema';
-import { archiveDentistProfile } from '../dentists/dentists.archive';
 import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
 } from '../../../lib/exceptions';
 import { calculateOffset, calculateTotalPages } from '../../../lib/pagination';
-import { getSubscriptionInfo } from '../../../lib/subscription-limits';
+import { sendEmail } from '../../../services/email';
+import { getOwnershipTransferOtpTemplate } from '../../../services/email-templates';
+import { archiveDentistProfile } from '../dentists/dentists.archive';
 import type {
   ConfirmTransferResponse,
   DeleteMemberResponse,
@@ -51,29 +51,44 @@ export class OrganizationsService {
         logo: organization.logo,
         createdAt: organization.createdAt,
         ownerName: ownerSubquery.ownerName,
+        subStatus: subscription.status,
+        subTrialEnd: subscription.trialEnd,
+        subPeriodEnd: subscription.periodEnd,
       })
       .from(member)
       .innerJoin(organization, eq(organization.id, member.organizationId))
       .leftJoin(ownerSubquery, eq(ownerSubquery.organizationId, organization.id))
+      .leftJoin(subscription, eq(subscription.referenceId, organization.id))
       .where(eq(member.userId, userId));
 
-    const organizationsWithSubscription = await Promise.all(
-      results.map(async (row) => {
-        const subscriptionInfo = await getSubscriptionInfo(this.db, row.id);
-        return {
-          id: row.id,
-          name: row.name,
-          slug: row.slug,
-          logo: row.logo,
-          ownerName: row.ownerName,
-          createdAt: row.createdAt.toISOString(),
-          hasAccess: subscriptionInfo.hasAccess,
-          isTrialExpired: subscriptionInfo.isTrialExpired,
-        };
-      })
-    );
+    const now = new Date();
+    const GRACE_PERIOD_MS = 3 * 24 * 60 * 60 * 1000;
 
-    return organizationsWithSubscription;
+    return results.map((row) => {
+      const status = row.subStatus ?? 'none';
+      const trialEnd = row.subTrialEnd ?? null;
+      const periodEnd = row.subPeriodEnd ?? null;
+
+      const isTrialExpired = status === 'trialing' && trialEnd ? now > trialEnd : false;
+
+      let hasActiveSubscription = false;
+      if (status === 'active' || status === 'trialing') {
+        hasActiveSubscription = true;
+      } else if (status === 'past_due' && periodEnd) {
+        hasActiveSubscription = now < new Date(periodEnd.getTime() + GRACE_PERIOD_MS);
+      }
+
+      return {
+        id: row.id,
+        name: row.name,
+        slug: row.slug,
+        logo: row.logo,
+        ownerName: row.ownerName,
+        createdAt: row.createdAt.toISOString(),
+        hasAccess: hasActiveSubscription && !isTrialExpired,
+        isTrialExpired,
+      };
+    });
   }
 
   async getOrganizationStaff(
@@ -309,59 +324,51 @@ export class OrganizationsService {
     requestingUserId: string,
     newOwnerId: string
   ): Promise<RequestTransferOtpResponse> {
-    const [requesterMembership, newOwnerMembership, orgData, requesterData] = await Promise.all([
-      this.db
-        .select({ role: member.role })
-        .from(member)
-        .where(and(eq(member.userId, requestingUserId), eq(member.organizationId, organizationId)))
-        .limit(1),
-      this.db
-        .select({ id: member.id, userId: member.userId })
-        .from(member)
-        .innerJoin(user, eq(member.userId, user.id))
-        .where(and(eq(member.userId, newOwnerId), eq(member.organizationId, organizationId)))
-        .limit(1),
-      this.db
-        .select({ name: organization.name })
-        .from(organization)
-        .where(eq(organization.id, organizationId))
-        .limit(1),
-      this.db
-        .select({ name: user.name, email: user.email, image: user.image })
-        .from(user)
-        .where(eq(user.id, requestingUserId))
-        .limit(1),
-    ]);
-
-    const requester = requesterMembership[0];
-    if (!requester || requester.role !== 'owner') {
-      throw new ForbiddenException('Only the owner can transfer ownership');
-    }
-
-    if (!newOwnerMembership[0]) {
-      throw new NotFoundException('New owner must be a member of this organization');
-    }
-
     if (newOwnerId === requestingUserId) {
       throw new BadRequestException('Cannot transfer ownership to yourself');
     }
 
-    const org = orgData[0];
-    const requesterInfo = requesterData[0];
-    if (!org || !requesterInfo) {
-      throw new NotFoundException('Organization or user not found');
+    const [requesterResult, newOwnerResult] = await Promise.all([
+      this.db
+        .select({
+          role: member.role,
+          userName: user.name,
+          userEmail: user.email,
+          userImage: user.image,
+          orgName: organization.name,
+        })
+        .from(member)
+        .innerJoin(user, eq(user.id, member.userId))
+        .innerJoin(organization, eq(organization.id, member.organizationId))
+        .where(and(eq(member.userId, requestingUserId), eq(member.organizationId, organizationId)))
+        .limit(1),
+      this.db
+        .select({
+          memberId: member.id,
+          userName: user.name,
+        })
+        .from(member)
+        .innerJoin(user, eq(user.id, member.userId))
+        .where(and(eq(member.userId, newOwnerId), eq(member.organizationId, organizationId)))
+        .limit(1),
+    ]);
+
+    const requester = requesterResult[0];
+    if (!requester || requester.role !== 'owner') {
+      throw new ForbiddenException('Only the owner can transfer ownership');
     }
 
-    const newOwnerData = await this.db
-      .select({ name: user.name })
-      .from(user)
-      .where(eq(user.id, newOwnerId))
-      .limit(1);
-
-    const newOwnerInfo = newOwnerData[0];
+    const newOwnerInfo = newOwnerResult[0];
     if (!newOwnerInfo) {
-      throw new NotFoundException('New owner not found');
+      throw new NotFoundException('New owner must be a member of this organization');
     }
+
+    const org = { name: requester.orgName };
+    const requesterInfo = {
+      name: requester.userName,
+      email: requester.userEmail,
+      image: requester.userImage,
+    };
 
     await this.db
       .delete(ownershipTransferOtp)
@@ -388,7 +395,7 @@ export class OrganizationsService {
     const emailTemplate = getOwnershipTransferOtpTemplate(
       requesterInfo.name || requesterInfo.email,
       org.name,
-      newOwnerInfo.name,
+      newOwnerInfo.userName,
       otp,
       requesterInfo.image || undefined
     );

@@ -16,8 +16,8 @@ export const ownershipTransferOtp = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     otpHash: text('otp_hash').notNull(),
-    expiresAt: timestamp('expires_at', { mode: 'date' }).notNull(),
-    createdAt: timestamp('created_at', { mode: 'date' }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { mode: 'date', withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { mode: 'date', withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index('ownership_transfer_otp_org_idx').on(table.organizationId),

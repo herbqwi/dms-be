@@ -316,6 +316,20 @@
       "when": 1770642000000,
       "tag": "0044_add_treatment_price",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1770642001000,
+      "tag": "0041_spooky_mongoose",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1770642002000,
+      "tag": "0042_omniscient_captain_cross",
+      "breakpoints": true
     }
   ]
 }

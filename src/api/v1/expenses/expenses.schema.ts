@@ -10,9 +10,9 @@ export const expenseCategoryValues = ['stock_purchase', 'other'] as const;
 export type ExpenseCategory = (typeof expenseCategoryValues)[number];
 
 export const expenseItemSchema = z.object({
-  id: z.string().uuid(),
-  expenseId: z.string().uuid(),
-  stockItemId: z.string().uuid(),
+  id: z.uuid(),
+  expenseId: z.uuid(),
+  stockItemId: z.uuid(),
   stockItemName: z.string().optional(),
   quantity: z.number().int(),
   unitPrice: z.number().int(),
@@ -21,9 +21,9 @@ export const expenseItemSchema = z.object({
 });
 
 export const expenseResponseSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   organizationId: z.string(),
-  branchId: z.string().uuid().nullish(),
+  branchId: z.uuid().nullish(),
   branchName: z.string().optional(),
   category: z.enum(expenseCategoryValues),
   totalAmount: z.number().int(),
@@ -38,19 +38,19 @@ export const expenseListResponseSchema = createPaginatedResponseSchema(
 
 export const expenseQuerySchema = z.object({
   category: z.enum(expenseCategoryValues).optional(),
-  branchId: z.string().uuid().optional(),
+  branchId: z.uuid().optional(),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
 });
 
 export const createExpenseItemSchema = z.object({
-  stockItemId: z.string().uuid(),
+  stockItemId: z.uuid(),
   quantity: z.number().int().min(1),
   unitPrice: z.number().int().min(0),
 });
 
 export const createExpenseSchema = z.object({
-  branchId: z.string().uuid().optional(),
+  branchId: z.uuid().optional(),
   category: z.enum(expenseCategoryValues).default('other'),
   totalAmount: z.number().int().min(0),
   notes: sanitizedString(0, 500).optional(),

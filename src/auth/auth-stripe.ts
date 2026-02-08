@@ -2,11 +2,11 @@ import { stripe } from '@better-auth/stripe';
 import type { BetterAuthPlugin } from 'better-auth';
 import Stripe from 'stripe';
 
+import { SUBSCRIPTION } from '../config/constants';
+import { env } from '../config/env';
+import { logger } from '../config/logger';
 import { db } from '../db';
 import { subscriptionEvents } from '../lib/subscription-events';
-import { SUBSCRIPTION } from './constants';
-import { env } from './env';
-import { logger } from './logger';
 
 export const hasStripeSecretKey = !!env.STRIPE_SECRET_KEY;
 export const hasStripeWebhookSecret = !!env.STRIPE_WEBHOOK_SECRET;

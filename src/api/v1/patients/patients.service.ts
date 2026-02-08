@@ -42,6 +42,39 @@ import type {
 export class PatientsService {
   constructor(private db: Database) {}
 
+  private get lastTreatmentStatusExpr() {
+    return sql<'pending' | 'in_progress' | 'completed' | 'cancelled' | null>`(
+      SELECT ${treatmentPlan.status} FROM ${treatmentPlan}
+      WHERE ${treatmentPlan.patientId} = ${patient.id}
+      ORDER BY ${treatmentPlan.createdAt} DESC
+      LIMIT 1
+    )`;
+  }
+
+  private get dashboardStatusExpr() {
+    const lastStatus = this.lastTreatmentStatusExpr;
+    return sql<PatientStatus>`(
+      CASE
+        WHEN ${patient.isActive} = false THEN 'inactive'
+        WHEN ${lastStatus} = 'completed' THEN 'completed'
+        WHEN ${lastStatus} = 'pending' THEN 'followUp'
+        WHEN ${lastStatus} = 'in_progress' THEN 'active'
+        ELSE 'inactive'
+      END
+    )`;
+  }
+
+  private get lastVisitAtExpr() {
+    return sql<Date | null>`(
+      SELECT ${appointment.startTime} FROM ${appointment}
+      WHERE ${appointment.patientId} = ${patient.id}
+        AND ${appointment.status} = 'completed'
+        AND ${appointment.startTime} < NOW()
+      ORDER BY ${appointment.startTime} DESC
+      LIMIT 1
+    )`;
+  }
+
   async createPatient(
     activeOrganizationId: string | null,
     input: CreatePatientInput,
@@ -121,34 +154,8 @@ export class PatientsService {
       conditions.push(eq(patient.isActive, query.isActive));
     }
 
-    const lastTreatmentStatusExpr = sql<
-      'pending' | 'in_progress' | 'completed' | 'cancelled' | null
-    >`(
-      SELECT ${treatmentPlan.status} FROM ${treatmentPlan}
-      WHERE ${treatmentPlan.patientId} = ${patient.id}
-      ORDER BY ${treatmentPlan.createdAt} DESC
-      LIMIT 1
-    )`;
-    const dashboardStatusExpr = sql<PatientStatus>`(
-      CASE
-        WHEN ${patient.isActive} = false THEN 'inactive'
-        WHEN ${lastTreatmentStatusExpr} = 'completed' THEN 'completed'
-        WHEN ${lastTreatmentStatusExpr} = 'pending' THEN 'followUp'
-        WHEN ${lastTreatmentStatusExpr} = 'in_progress' THEN 'active'
-        ELSE 'inactive'
-      END
-    )`;
-    const lastVisitAtExpr = sql<Date | null>`(
-      SELECT ${appointment.startTime} FROM ${appointment}
-      WHERE ${appointment.patientId} = ${patient.id}
-        AND ${appointment.status} = 'completed'
-        AND ${appointment.startTime} < NOW()
-      ORDER BY ${appointment.startTime} DESC
-      LIMIT 1
-    )`;
-
     if (query.status) {
-      conditions.push(sql`${dashboardStatusExpr} = ${query.status}`);
+      conditions.push(sql`${this.dashboardStatusExpr} = ${query.status}`);
     }
 
     const whereClause = and(...conditions);
@@ -163,8 +170,8 @@ export class PatientsService {
       phone: patient.phone,
       totalPaid: sql`total_paid`,
       totalUnpaid: sql`(total_invoiced - total_paid)`,
-      status: dashboardStatusExpr,
-      lastVisitAt: lastVisitAtExpr,
+      status: this.dashboardStatusExpr,
+      lastVisitAt: this.lastVisitAtExpr,
     } as const;
 
     const totalPaidExpr = sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as(
@@ -179,7 +186,7 @@ export class PatientsService {
       ORDER BY ${treatmentPlan.createdAt} DESC
       LIMIT 1
     )`.as('last_treatment_title');
-    const dashboardStatusSelect = dashboardStatusExpr.as('status');
+    const dashboardStatusSelect = this.dashboardStatusExpr.as('status');
 
     const baseQuery = this.db
       .select({
@@ -247,34 +254,8 @@ export class PatientsService {
       conditions.push(eq(patient.isActive, query.isActive));
     }
 
-    const lastTreatmentStatusExpr = sql<
-      'pending' | 'in_progress' | 'completed' | 'cancelled' | null
-    >`(
-      SELECT ${treatmentPlan.status} FROM ${treatmentPlan}
-      WHERE ${treatmentPlan.patientId} = ${patient.id}
-      ORDER BY ${treatmentPlan.createdAt} DESC
-      LIMIT 1
-    )`;
-    const dashboardStatusExpr = sql<PatientStatus>`(
-      CASE
-        WHEN ${patient.isActive} = false THEN 'inactive'
-        WHEN ${lastTreatmentStatusExpr} = 'completed' THEN 'completed'
-        WHEN ${lastTreatmentStatusExpr} = 'pending' THEN 'followUp'
-        WHEN ${lastTreatmentStatusExpr} = 'in_progress' THEN 'active'
-        ELSE 'inactive'
-      END
-    )`;
-    const lastVisitAtExpr = sql<Date | null>`(
-      SELECT ${appointment.startTime} FROM ${appointment}
-      WHERE ${appointment.patientId} = ${patient.id}
-        AND ${appointment.status} = 'completed'
-        AND ${appointment.startTime} < NOW()
-      ORDER BY ${appointment.startTime} DESC
-      LIMIT 1
-    )`;
-
     if (query.status) {
-      conditions.push(sql`${dashboardStatusExpr} = ${query.status}`);
+      conditions.push(sql`${this.dashboardStatusExpr} = ${query.status}`);
     }
 
     const whereClause = and(...conditions);
@@ -298,8 +279,8 @@ export class PatientsService {
       phone: patient.phone,
       totalPaid: totalPaidExpr,
       totalUnpaid: totalUnpaidExpr,
-      status: dashboardStatusExpr,
-      lastVisitAt: lastVisitAtExpr,
+      status: this.dashboardStatusExpr,
+      lastVisitAt: this.lastVisitAtExpr,
     } as const;
     const orderByField = sortFieldMap[sortBy];
 
@@ -331,25 +312,6 @@ export class PatientsService {
   ): Promise<PatientResponse> {
     await checkPatientAccess(this.db, patientId, activeOrganizationId);
 
-    const lastTreatmentStatusExpr = sql<
-      'pending' | 'in_progress' | 'completed' | 'cancelled' | null
-    >`(
-      SELECT ${treatmentPlan.status} FROM ${treatmentPlan}
-      WHERE ${treatmentPlan.patientId} = ${patient.id}
-      ORDER BY ${treatmentPlan.createdAt} DESC
-      LIMIT 1
-    )`;
-    const dashboardStatusExpr = sql<PatientStatus>`(
-      CASE
-        WHEN ${patient.isActive} = false THEN 'inactive'
-        WHEN ${lastTreatmentStatusExpr} = 'completed' THEN 'completed'
-        WHEN ${lastTreatmentStatusExpr} = 'pending' THEN 'followUp'
-        WHEN ${lastTreatmentStatusExpr} = 'in_progress' THEN 'active'
-        ELSE 'inactive'
-      END
-    )`;
-    const dashboardStatusSelect = dashboardStatusExpr.as('status');
-
     const [result] = await this.db
       .select({
         patient: patient,
@@ -363,7 +325,7 @@ export class PatientsService {
           ORDER BY ${treatmentPlan.createdAt} DESC
           LIMIT 1
         )`.as('last_treatment_title'),
-        status: dashboardStatusSelect,
+        status: this.dashboardStatusExpr.as('status'),
       })
       .from(patient)
       .leftJoin(
@@ -435,32 +397,33 @@ export class PatientsService {
         throw new BadRequestException('Failed to update patient');
       }
 
-      const [[financialData], [treatmentData]] = await Promise.all([
-        this.db
-          .select({
-            totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as(
-              'total_paid'
-            ),
-            totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as(
-              'total_invoiced'
-            ),
-          })
-          .from(invoice)
-          .where(and(eq(invoice.patientId, patientId), sql`${invoice.status} != 'cancelled'`)),
-        this.db
-          .select({ title: treatmentPlan.title })
-          .from(treatmentPlan)
-          .where(eq(treatmentPlan.patientId, patientId))
-          .orderBy(desc(treatmentPlan.createdAt))
-          .limit(1),
-      ]);
+      const [postUpdateData] = await this.db
+        .select({
+          totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
+          totalInvoiced: sql<number>`COALESCE(${sum(invoice.totalAmount)}, 0)::integer`.as(
+            'total_invoiced'
+          ),
+          lastTreatmentTitle: sql<string | null>`(
+            SELECT ${treatmentPlan.title} FROM ${treatmentPlan}
+            WHERE ${treatmentPlan.patientId} = ${patient.id}
+            ORDER BY ${treatmentPlan.createdAt} DESC
+            LIMIT 1
+          )`.as('last_treatment_title'),
+        })
+        .from(patient)
+        .leftJoin(
+          invoice,
+          and(eq(invoice.patientId, patient.id), sql`${invoice.status} != 'cancelled'`)
+        )
+        .where(eq(patient.id, patientId))
+        .groupBy(patient.id);
 
       return {
         ...this.serializePatient(updatedPatient),
-        totalPaid: Number(financialData?.totalPaid ?? 0),
+        totalPaid: Number(postUpdateData?.totalPaid ?? 0),
         totalUnpaid:
-          Number(financialData?.totalInvoiced ?? 0) - Number(financialData?.totalPaid ?? 0),
-        lastTreatmentTitle: treatmentData?.title ?? null,
+          Number(postUpdateData?.totalInvoiced ?? 0) - Number(postUpdateData?.totalPaid ?? 0),
+        lastTreatmentTitle: postUpdateData?.lastTreatmentTitle ?? null,
       };
     } catch (error) {
       return handlePatientDuplicateError(error);
@@ -518,7 +481,8 @@ export class PatientsService {
     return {
       ...this.serializePatient(updatedPatient),
       totalPaid: Number(financialData?.totalPaid ?? 0),
-      totalUnpaid: Number(financialData?.totalInvoiced ?? 0) - Number(financialData?.totalPaid ?? 0),
+      totalUnpaid:
+        Number(financialData?.totalInvoiced ?? 0) - Number(financialData?.totalPaid ?? 0),
       lastTreatmentTitle: treatmentData?.title ?? null,
     };
   }
@@ -556,17 +520,15 @@ export class PatientsService {
 
     const allTreatmentIds = new Set<string>();
     for (const proc of procedures) {
-      const teethData = proc.teethData as
-        | Record<
-            string,
-            {
-              toothNumber: number;
-              status: 'healthy' | 'warning' | 'danger';
-              comment?: string | null;
-              treatmentIds?: string[];
-            }
-          >
-        | null;
+      const teethData = proc.teethData as Record<
+        string,
+        {
+          toothNumber: number;
+          status: 'healthy' | 'warning' | 'danger';
+          comment?: string | null;
+          treatmentIds?: string[];
+        }
+      > | null;
 
       if (!teethData) {
         continue;
@@ -597,10 +559,7 @@ export class PatientsService {
         })
         .from(treatment)
         .where(
-          and(
-            eq(treatment.organizationId, organizationId),
-            inArray(treatment.id, treatmentIds)
-          )
+          and(eq(treatment.organizationId, organizationId), inArray(treatment.id, treatmentIds))
         );
 
       for (const row of treatmentRows) {

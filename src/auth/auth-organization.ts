@@ -1,15 +1,15 @@
 import { organization } from 'better-auth/plugins';
 import { and, eq } from 'drizzle-orm';
 
+import { BRANCH, ORGANIZATION, SUBSCRIPTION } from '../config/constants';
+import { env } from '../config/env';
+import { logger } from '../config/logger';
 import { db } from '../db';
 import { branch, dentist, invitation, subscription } from '../db/schema';
 import { triggerPermissionChangedNotificationByUserId } from '../lib/notification-triggers';
+import { sendEmail } from '../services/email';
+import { getOrganizationInviteTemplate } from '../services/email-templates';
 import { isStripeEnabled, stripeClient } from './auth-stripe';
-import { BRANCH, ORGANIZATION, SUBSCRIPTION } from './constants';
-import { sendEmail } from './email';
-import { getOrganizationInviteTemplate } from './email-templates';
-import { env } from './env';
-import { logger } from './logger';
 
 export function createOrganizationPlugin() {
   return organization({

@@ -171,7 +171,11 @@ export class InvoicesService {
         .orderBy(sortDir(orderByField))
         .limit(limit)
         .offset(offset),
-      this.db.select({ count: count() }).from(invoice).where(whereClause),
+      this.db
+        .select({ count: count() })
+        .from(invoice)
+        .innerJoin(patient, eq(invoice.patientId, patient.id))
+        .where(whereClause),
     ]);
 
     const invoiceIds = invoicesWithRelations.map((row) => row.invoice.id);
@@ -200,20 +204,33 @@ export class InvoicesService {
     }
 
     if (includeAppointments && treatmentPlanIds.length > 0) {
-      const allAppointments = await this.db
-        .select({
-          id: appointment.id,
-          title: appointment.title,
-          startTime: appointment.startTime,
-          endTime: appointment.endTime,
-          treatmentPlanId: appointment.treatmentPlanId,
-          dentistName: user.name,
-        })
-        .from(appointment)
-        .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
-        .innerJoin(user, eq(dentist.userId, user.id))
-        .where(inArray(appointment.treatmentPlanId, treatmentPlanIds))
-        .orderBy(desc(appointment.startTime));
+      const [allAppointments, durationResults] = await Promise.all([
+        this.db
+          .select({
+            id: appointment.id,
+            title: appointment.title,
+            startTime: appointment.startTime,
+            endTime: appointment.endTime,
+            treatmentPlanId: appointment.treatmentPlanId,
+            dentistName: user.name,
+          })
+          .from(appointment)
+          .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
+          .innerJoin(user, eq(dentist.userId, user.id))
+          .where(inArray(appointment.treatmentPlanId, treatmentPlanIds))
+          .orderBy(desc(appointment.startTime)),
+        this.db
+          .select({
+            treatmentPlanId: appointment.treatmentPlanId,
+            totalMinutes:
+              sql<number>`COALESCE(SUM(EXTRACT(EPOCH FROM (${appointment.endTime} - ${appointment.startTime})) / 60), 0)::integer`.as(
+                'total_minutes'
+              ),
+          })
+          .from(appointment)
+          .where(inArray(appointment.treatmentPlanId, treatmentPlanIds))
+          .groupBy(appointment.treatmentPlanId),
+      ]);
 
       for (const apt of allAppointments) {
         if (!apt.treatmentPlanId) continue;
@@ -226,11 +243,12 @@ export class InvoicesService {
           dentistName: apt.dentistName,
         });
         appointmentsMap.set(apt.treatmentPlanId, existing);
+      }
 
-        const durationMs = new Date(apt.endTime).getTime() - new Date(apt.startTime).getTime();
-        const durationMinutes = Math.round(durationMs / (1000 * 60));
-        const currentDuration = durationMap.get(apt.treatmentPlanId) ?? 0;
-        durationMap.set(apt.treatmentPlanId, currentDuration + durationMinutes);
+      for (const dur of durationResults) {
+        if (dur.treatmentPlanId) {
+          durationMap.set(dur.treatmentPlanId, Number(dur.totalMinutes));
+        }
       }
     }
 

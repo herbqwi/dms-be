@@ -1,6 +1,5 @@
 import { and, count, eq } from 'drizzle-orm';
 
-import { deleteFile, getFileUrl } from '../../../config/storage';
 import type { Database } from '../../../db';
 import { patientAttachment } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
@@ -9,6 +8,7 @@ import {
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
+import { deleteFile, getFileUrl } from '../../../services/storage';
 import {
   checkPatientAccess,
   checkPatientAttachmentAccess,

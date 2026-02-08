@@ -9,8 +9,8 @@ import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import sharp from 'sharp';
 
-import { env } from './env';
-import { logger } from './logger';
+import { env } from '../config/env';
+import { logger } from '../config/logger';
 
 export const STORAGE_CONFIG = {
   ALLOWED_IMAGE_TYPES: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const,

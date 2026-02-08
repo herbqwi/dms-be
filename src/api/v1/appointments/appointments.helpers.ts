@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, patient, user } from '../../../db/schema';
+import { appointment, dentist, invoice, patient, user } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
 import type { AppointmentReadOnlyReason, AppointmentResponse } from './appointments.schema';
@@ -35,6 +35,18 @@ export const fetchAppointmentWithRelations = async (
   db: Database,
   appointmentId: string
 ): Promise<AppointmentResponse> => {
+  const latestInvoiceSq = db
+    .select({
+      treatmentPlanId: invoice.treatmentPlanId,
+      id: invoice.id,
+      status: invoice.status,
+      rn: sql<number>`ROW_NUMBER() OVER (PARTITION BY ${invoice.treatmentPlanId} ORDER BY ${invoice.createdAt} DESC)`.as(
+        'rn'
+      ),
+    })
+    .from(invoice)
+    .as('latest_invoice_sq');
+
   const [result] = await db
     .select({
       appointment,
@@ -56,11 +68,17 @@ export const fetchAppointmentWithRelations = async (
         name: user.name,
         image: user.image,
       },
+      invoiceId: latestInvoiceSq.id,
+      invoiceStatus: latestInvoiceSq.status,
     })
     .from(appointment)
     .innerJoin(patient, eq(appointment.patientId, patient.id))
     .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
     .innerJoin(user, eq(dentist.userId, user.id))
+    .leftJoin(
+      latestInvoiceSq,
+      sql`${latestInvoiceSq.treatmentPlanId} = ${appointment.treatmentPlanId} AND ${latestInvoiceSq.rn} = 1`
+    )
     .where(eq(appointment.id, appointmentId))
     .limit(1);
 
@@ -68,25 +86,10 @@ export const fetchAppointmentWithRelations = async (
     throw new NotFoundException('Appointment not found');
   }
 
-  let invoiceData: { id: string; status: string } | null = null;
-
-  if (result.appointment.treatmentPlanId) {
-    const relatedInvoice = await db.query.invoice.findFirst({
-      where: (inv, { eq }) => eq(inv.treatmentPlanId, result.appointment.treatmentPlanId!),
-      columns: { id: true, status: true },
-      orderBy: (inv, { desc }) => [desc(inv.createdAt)],
-    });
-
-    if (relatedInvoice) {
-      invoiceData = relatedInvoice;
-    }
-  }
-
   const readOnlyReasons = getAppointmentReadOnlyReasons(
     result.dentist.deletedAt,
     result.patient.isActive
   );
-
   return {
     ...result.appointment,
     patient: {
@@ -101,8 +104,8 @@ export const fetchAppointmentWithRelations = async (
       specialization: result.dentist.specialization,
       user: result.user,
     },
-    invoiceId: invoiceData?.id ?? null,
-    invoiceStatus: (invoiceData?.status as AppointmentResponse['invoiceStatus']) ?? null,
+    invoiceId: result.invoiceId ?? null,
+    invoiceStatus: (result.invoiceStatus as AppointmentResponse['invoiceStatus']) ?? null,
     isReadOnly: readOnlyReasons.length > 0,
     readOnlyReasons,
   };

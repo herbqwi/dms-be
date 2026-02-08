@@ -24,11 +24,6 @@ export interface PaginatedResponse<T> {
 
 export const { DEFAULT_PAGE, DEFAULT_LIMIT, MAX_LIMIT } = PAGINATION;
 
-export const basePaginationQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(DEFAULT_PAGE),
-  limit: z.coerce.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT),
-});
-
 export const paginationQuerySchema = z.object({
   page: z.coerce
     .number()

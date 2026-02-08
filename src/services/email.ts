@@ -1,7 +1,7 @@
 import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2';
 
-import { env } from './env';
-import { logger } from './logger';
+import { env } from '../config/env';
+import { logger } from '../config/logger';
 
 let sesClient: SESv2Client | null = null;
 

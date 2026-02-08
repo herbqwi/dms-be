@@ -1,4 +1,4 @@
-import { auth } from '../../../config/auth';
+import { auth } from '../../../auth';
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { createOpenAPIRouter } from '../../../lib/route-factory';

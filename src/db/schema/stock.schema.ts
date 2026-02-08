@@ -1,11 +1,10 @@
-import { index, integer, pgEnum, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { check, index, integer, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
 
 import { branch } from './branches.schema';
 import { timestamps } from './helpers';
 import { organization } from './organization.schema';
 import { treatmentProcedure } from './treatment-plans.schema';
-
-export const stockStatusEnum = pgEnum('stock_status', ['in_stock', 'low_stock', 'out_of_stock']);
 
 export const stockItem = pgTable(
   'stock_item',
@@ -26,10 +25,11 @@ export const stockItem = pgTable(
     ...timestamps,
   },
   (table) => [
-    index('stock_item_organization_idx').on(table.organizationId),
-    index('stock_item_category_idx').on(table.category),
-    index('stock_item_vendor_idx').on(table.vendor),
-    index('stock_item_name_idx').on(table.name),
+    index('stock_item_org_category_idx').on(table.organizationId, table.category),
+    index('stock_item_org_name_idx').on(table.organizationId, table.name),
+    unique('stock_item_org_sku_unique').on(table.organizationId, table.sku),
+    check('stock_item_asset_value_check', sql`${table.assetValue} >= 0`),
+    check('stock_item_low_stock_threshold_check', sql`${table.lowStockThreshold} >= 0`),
   ]
 );
 
@@ -47,9 +47,9 @@ export const branchStock = pgTable(
     ...timestamps,
   },
   (table) => [
-    index('branch_stock_item_idx').on(table.stockItemId),
     index('branch_stock_branch_idx').on(table.branchId),
     unique('branch_stock_item_branch_unique').on(table.stockItemId, table.branchId),
+    check('branch_stock_quantity_check', sql`${table.quantity} >= 0`),
   ]
 );
 
@@ -78,7 +78,6 @@ export const procedureStockItem = pgTable(
 
 export type StockItem = typeof stockItem.$inferSelect;
 export type NewStockItem = typeof stockItem.$inferInsert;
-export type StockStatus = (typeof stockStatusEnum.enumValues)[number];
 
 export type BranchStock = typeof branchStock.$inferSelect;
 export type NewBranchStock = typeof branchStock.$inferInsert;

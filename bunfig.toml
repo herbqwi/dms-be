@@ -3,6 +3,7 @@
 # Test database configuration
 # This URL is used for running integration tests
 [test.env]
-TEST_DATABASE_URL = "postgresql://dms_user:dms_password@localhost:5433/dms_test_db"
+TEST_DATABASE_URL = "postgresql://dms_user:dms_password@localhost:15432/dms_test_db"
+DATABASE_URL = "postgresql://dms_user:dms_password@localhost:15432/dms_test_db"
 NODE_ENV = "test"
 LOG_LEVEL = "error"

@@ -61,24 +61,22 @@ export class StockService {
         throw new BadRequestException('Failed to create stock item');
       }
 
-      const branchStocks: BranchStockResponse[] = [];
+      let branchStocks: BranchStockResponse[] = [];
       if (input.branchStocks && input.branchStocks.length > 0) {
-        for (const bs of input.branchStocks) {
-          const [newBranchStock] = await tx
-            .insert(branchStock)
-            .values({
+        const insertedBranchStocks = await tx
+          .insert(branchStock)
+          .values(
+            input.branchStocks.map((bs) => ({
               stockItemId: newStockItem.id,
               branchId: bs.branchId,
               quantity: bs.quantity,
-            })
-            .returning();
+            }))
+          )
+          .returning();
 
-          if (newBranchStock) {
-            branchStocks.push(
-              this.serializeBranchStock(newBranchStock, newStockItem.lowStockThreshold)
-            );
-          }
-        }
+        branchStocks = insertedBranchStocks.map((bs) =>
+          this.serializeBranchStock(bs, newStockItem.lowStockThreshold)
+        );
       }
 
       return {
@@ -295,32 +293,38 @@ export class StockService {
   ): Promise<StockItemResponse> {
     await checkStockItemAccess(this.db, stockItemId, activeOrganizationId);
 
-    const item = await this.db.query.stockItem.findFirst({
-      where: (s, { eq }) => eq(s.id, stockItemId),
-      with: {
-        branchStocks: {
-          with: {
-            branch: {
-              columns: { name: true },
-            },
-          },
-        },
-      },
-    });
+    const rows = await this.db
+      .select({
+        stockItem: stockItem,
+        branchStock: branchStock,
+        branchName: branch.name,
+        totalQuantity: sql<number>`COALESCE(SUM(${branchStock.quantity}) OVER (), 0)::integer`.as(
+          'total_quantity'
+        ),
+      })
+      .from(stockItem)
+      .leftJoin(branchStock, eq(branchStock.stockItemId, stockItem.id))
+      .leftJoin(branch, eq(branch.id, branchStock.branchId))
+      .where(eq(stockItem.id, stockItemId));
 
-    if (!item) {
+    if (rows.length === 0) {
       throw new NotFoundException('Stock item not found');
     }
 
-    const branchStocks = item.branchStocks.map((bs) => ({
-      ...this.serializeBranchStock(bs, item.lowStockThreshold),
-      branchName: bs.branch?.name,
-    }));
+    const item = rows[0]!.stockItem;
+    const totalQuantity = Number(rows[0]!.totalQuantity);
+
+    const branchStocks = rows
+      .filter((row) => row.branchStock !== null)
+      .map((row) => ({
+        ...this.serializeBranchStock(row.branchStock!, item.lowStockThreshold),
+        branchName: row.branchName ?? undefined,
+      }));
 
     return {
       ...this.serializeStockItem(item),
       branchStocks,
-      totalQuantity: branchStocks.reduce((sum, bs) => sum + bs.quantity, 0),
+      totalQuantity,
     };
   }
 
@@ -377,26 +381,19 @@ export class StockService {
   ): Promise<BranchStockResponse[]> {
     await checkStockItemAccess(this.db, stockItemId, activeOrganizationId);
 
-    const item = await this.db.query.stockItem.findFirst({
-      where: (s, { eq }) => eq(s.id, stockItemId),
-      columns: { lowStockThreshold: true },
-    });
-
-    if (!item) {
-      throw new NotFoundException('Stock item not found');
-    }
-
     const stocks = await this.db
       .select({
         branchStock: branchStock,
         branchName: branch.name,
+        lowStockThreshold: stockItem.lowStockThreshold,
       })
       .from(branchStock)
       .innerJoin(branch, eq(branch.id, branchStock.branchId))
+      .innerJoin(stockItem, eq(stockItem.id, branchStock.stockItemId))
       .where(eq(branchStock.stockItemId, stockItemId));
 
     return stocks.map((row) => ({
-      ...this.serializeBranchStock(row.branchStock, item.lowStockThreshold),
+      ...this.serializeBranchStock(row.branchStock, row.lowStockThreshold),
       branchName: row.branchName,
     }));
   }
@@ -408,21 +405,25 @@ export class StockService {
   ): Promise<BranchStockResponse> {
     await checkStockItemAccess(this.db, stockItemId, activeOrganizationId);
 
-    const item = await this.db.query.stockItem.findFirst({
-      where: (s, { eq }) => eq(s.id, stockItemId),
-      columns: { lowStockThreshold: true },
-    });
+    const [checkResult] = await this.db
+      .select({
+        lowStockThreshold: stockItem.lowStockThreshold,
+        existingBranchStockId: sql<string | null>`(
+          SELECT id FROM ${branchStock}
+          WHERE ${branchStock.stockItemId} = ${stockItemId}
+            AND ${branchStock.branchId} = ${input.branchId}
+          LIMIT 1
+        )`.as('existing_bs_id'),
+      })
+      .from(stockItem)
+      .where(eq(stockItem.id, stockItemId))
+      .limit(1);
 
-    if (!item) {
+    if (!checkResult) {
       throw new NotFoundException('Stock item not found');
     }
 
-    const existing = await this.db.query.branchStock.findFirst({
-      where: (bs, { and, eq }) =>
-        and(eq(bs.stockItemId, stockItemId), eq(bs.branchId, input.branchId)),
-    });
-
-    if (existing) {
+    if (checkResult.existingBranchStockId) {
       throw new BadRequestException('Stock already exists for this branch');
     }
 
@@ -445,7 +446,7 @@ export class StockService {
     });
 
     return {
-      ...this.serializeBranchStock(newBranchStock, item.lowStockThreshold),
+      ...this.serializeBranchStock(newBranchStock, checkResult.lowStockThreshold),
       branchName: branchData?.name,
     };
   }
@@ -458,20 +459,19 @@ export class StockService {
   ): Promise<BranchStockResponse> {
     await checkStockItemAccess(this.db, stockItemId, activeOrganizationId);
 
-    const item = await this.db.query.stockItem.findFirst({
-      where: (s, { eq }) => eq(s.id, stockItemId),
-      columns: { lowStockThreshold: true },
-    });
+    const [existingRow] = await this.db
+      .select({
+        branchStockId: branchStock.id,
+        lowStockThreshold: stockItem.lowStockThreshold,
+        branchName: branch.name,
+      })
+      .from(branchStock)
+      .innerJoin(stockItem, eq(stockItem.id, branchStock.stockItemId))
+      .innerJoin(branch, eq(branch.id, branchStock.branchId))
+      .where(and(eq(branchStock.stockItemId, stockItemId), eq(branchStock.branchId, branchId)))
+      .limit(1);
 
-    if (!item) {
-      throw new NotFoundException('Stock item not found');
-    }
-
-    const existing = await this.db.query.branchStock.findFirst({
-      where: (bs, { and, eq }) => and(eq(bs.stockItemId, stockItemId), eq(bs.branchId, branchId)),
-    });
-
-    if (!existing) {
+    if (!existingRow) {
       throw new NotFoundException('Branch stock not found');
     }
 
@@ -480,21 +480,16 @@ export class StockService {
     const [updated] = await this.db
       .update(branchStock)
       .set(updateData)
-      .where(eq(branchStock.id, existing.id))
+      .where(eq(branchStock.id, existingRow.branchStockId))
       .returning();
 
     if (!updated) {
       throw new BadRequestException('Failed to update branch stock');
     }
 
-    const branchData = await this.db.query.branch.findFirst({
-      where: (b, { eq }) => eq(b.id, branchId),
-      columns: { name: true },
-    });
-
     return {
-      ...this.serializeBranchStock(updated, item.lowStockThreshold),
-      branchName: branchData?.name,
+      ...this.serializeBranchStock(updated, existingRow.lowStockThreshold),
+      branchName: existingRow.branchName,
     };
   }
 
@@ -522,55 +517,36 @@ export class StockService {
     let expenseId: string | undefined;
 
     await this.db.transaction(async (tx) => {
-      for (const item of input.items) {
-        const existing = await tx.query.branchStock.findFirst({
-          where: (bs, { and: andWhere, eq: eqWhere }) =>
-            andWhere(
-              eqWhere(bs.stockItemId, item.stockItemId),
-              eqWhere(bs.branchId, input.branchId)
-            ),
-        });
-
-        if (existing) {
-          await tx
-            .update(branchStock)
-            .set({
-              quantity: sql`${branchStock.quantity} + ${item.quantity}`,
-            })
-            .where(eq(branchStock.id, existing.id));
-        } else {
-          await tx.insert(branchStock).values({
+      await tx
+        .insert(branchStock)
+        .values(
+          input.items.map((item) => ({
             stockItemId: item.stockItemId,
             branchId: input.branchId,
             quantity: item.quantity,
-          });
-        }
+          }))
+        )
+        .onConflictDoUpdate({
+          target: [branchStock.stockItemId, branchStock.branchId],
+          set: { quantity: sql`${branchStock.quantity} + excluded.quantity` },
+        });
 
-        updatedCount++;
-      }
+      updatedCount = input.items.length;
 
       if (input.recordExpense) {
-        let totalAmount = 0;
-        const expenseItems: Array<{
-          stockItemId: string;
-          quantity: number;
-          unitPrice: number;
-          totalPrice: number;
-        }> = [];
-
-        for (const item of input.items) {
+        const expenseItems = input.items.map((item) => {
           const stockItemData = stockItemMap.get(item.stockItemId);
           const unitPrice = stockItemData?.assetValue ?? 0;
           const totalPrice = unitPrice * item.quantity;
-          totalAmount += totalPrice;
-
-          expenseItems.push({
+          return {
             stockItemId: item.stockItemId,
             quantity: item.quantity,
             unitPrice,
             totalPrice,
-          });
-        }
+          };
+        });
+
+        const totalAmount = expenseItems.reduce((sum, item) => sum + item.totalPrice, 0);
 
         const [newExpense] = await tx
           .insert(expense)
@@ -585,16 +561,15 @@ export class StockService {
 
         if (newExpense) {
           expenseId = newExpense.id;
-
-          for (const expItem of expenseItems) {
-            await tx.insert(expenseItem).values({
+          await tx.insert(expenseItem).values(
+            expenseItems.map((expItem) => ({
               expenseId: newExpense.id,
               stockItemId: expItem.stockItemId,
               quantity: expItem.quantity,
               unitPrice: expItem.unitPrice,
               totalPrice: expItem.totalPrice,
-            });
-          }
+            }))
+          );
         }
       }
     });
@@ -618,7 +593,7 @@ export class StockService {
       )
       .orderBy(stockItem.category);
 
-    return results.map((r) => r.category!).filter(Boolean);
+    return results.map((r) => r.category!);
   }
 
   async getVendors(activeOrganizationId: string | null): Promise<string[]> {
@@ -632,7 +607,7 @@ export class StockService {
       )
       .orderBy(stockItem.vendor);
 
-    return results.map((r) => r.vendor!).filter(Boolean);
+    return results.map((r) => r.vendor!);
   }
 
   async assignStockToProcedure(
@@ -640,52 +615,73 @@ export class StockService {
     procedureId: string,
     items: Array<{ stockItemId: string; branchId: string; quantity: number }>
   ): Promise<void> {
-    await this.db.transaction(async (tx) => {
-      for (const item of items) {
-        const stockItemData = await tx.query.stockItem.findFirst({
-          where: (s, { and, eq }) =>
-            and(eq(s.id, item.stockItemId), eq(s.organizationId, organizationId)),
-        });
+    if (items.length === 0) return;
 
-        if (!stockItemData) {
+    await this.db.transaction(async (tx) => {
+      const uniqueStockItemIds = [...new Set(items.map((i) => i.stockItemId))];
+      const stockItems = await tx.query.stockItem.findMany({
+        where: (s, { and, inArray }) =>
+          and(inArray(s.id, uniqueStockItemIds), eq(s.organizationId, organizationId)),
+      });
+      const stockItemMap = new Map(stockItems.map((s) => [s.id, s]));
+
+      for (const item of items) {
+        if (!stockItemMap.has(item.stockItemId)) {
           throw new NotFoundException(`Stock item ${item.stockItemId} not found`);
         }
+      }
 
-        const [branchStockData] = await tx
-          .select()
-          .from(branchStock)
-          .where(
-            and(
-              eq(branchStock.stockItemId, item.stockItemId),
-              eq(branchStock.branchId, item.branchId)
-            )
-          )
-          .for('update');
+      const branchStockConditions = items.map((item) =>
+        and(eq(branchStock.stockItemId, item.stockItemId), eq(branchStock.branchId, item.branchId))
+      );
+      const allBranchStocks = await tx
+        .select()
+        .from(branchStock)
+        .where(or(...branchStockConditions))
+        .for('update');
 
-        if (!branchStockData) {
+      const branchStockMap = new Map(
+        allBranchStocks.map((bs) => [`${bs.stockItemId}:${bs.branchId}`, bs])
+      );
+
+      const requestedQuantities = new Map<string, number>();
+      for (const item of items) {
+        const key = `${item.stockItemId}:${item.branchId}`;
+        requestedQuantities.set(key, (requestedQuantities.get(key) ?? 0) + item.quantity);
+      }
+
+      for (const [key, totalRequested] of requestedQuantities) {
+        const bsData = branchStockMap.get(key);
+        const [itemStockItemId] = key.split(':');
+        if (!bsData) {
           throw new NotFoundException(
-            `Stock for item ${item.stockItemId} not found in the specified branch`
+            `Stock for item ${itemStockItemId} not found in the specified branch`
           );
         }
-
-        if (branchStockData.quantity < item.quantity) {
+        if (bsData.quantity < totalRequested) {
+          const stockItemData = stockItemMap.get(itemStockItemId!)!;
           throw new BadRequestException(
-            `Insufficient stock for item "${stockItemData.name}". Available: ${branchStockData.quantity}, Requested: ${item.quantity}`
+            `Insufficient stock for item "${stockItemData.name}". Available: ${bsData.quantity}, Requested: ${totalRequested}`
           );
         }
+      }
 
+      for (const [key, totalRequested] of requestedQuantities) {
+        const bsData = branchStockMap.get(key)!;
         await tx
           .update(branchStock)
-          .set({ quantity: sql`${branchStock.quantity} - ${item.quantity}` })
-          .where(eq(branchStock.id, branchStockData.id));
+          .set({ quantity: sql`${branchStock.quantity} - ${totalRequested}` })
+          .where(eq(branchStock.id, bsData.id));
+      }
 
-        await tx.insert(procedureStockItem).values({
+      await tx.insert(procedureStockItem).values(
+        items.map((item) => ({
           procedureId,
           stockItemId: item.stockItemId,
           branchId: item.branchId,
           quantity: item.quantity,
-        });
-      }
+        }))
+      );
     });
   }
 

@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 
@@ -21,29 +21,20 @@ export const createTestDb = () => {
 };
 
 export const cleanTestOrganization = async (db: TestDatabase, organizationId: string) => {
-  const invoices = await db
-    .select({ id: schema.invoice.id })
-    .from(schema.invoice)
-    .where(eq(schema.invoice.organizationId, organizationId));
-
-  if (invoices.length > 0) {
-    const invoiceIds = invoices.map((i) => i.id);
-    await db.delete(schema.payment).where(inArray(schema.payment.invoiceId, invoiceIds));
-  }
+  await db.execute(sql`
+    delete from payment
+    where invoice_id in (
+      select id from invoice where organization_id = ${organizationId}
+    )
+  `);
 
   await db.delete(schema.invoice).where(eq(schema.invoice.organizationId, organizationId));
-
-  const plans = await db
-    .select({ id: schema.treatmentPlan.id })
-    .from(schema.treatmentPlan)
-    .where(eq(schema.treatmentPlan.organizationId, organizationId));
-
-  if (plans.length > 0) {
-    const planIds = plans.map((p) => p.id);
-    await db
-      .delete(schema.treatmentProcedure)
-      .where(inArray(schema.treatmentProcedure.treatmentPlanId, planIds));
-  }
+  await db.execute(sql`
+    delete from treatment_procedure
+    where treatment_plan_id in (
+      select id from treatment_plan where organization_id = ${organizationId}
+    )
+  `);
 
   await db
     .delete(schema.treatmentPlan)

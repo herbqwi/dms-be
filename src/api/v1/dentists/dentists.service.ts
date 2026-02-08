@@ -12,9 +12,10 @@ import {
   isNull,
   notInArray,
   or,
+  sql,
 } from 'drizzle-orm';
 
-import type { auth as authType } from '../../../config/auth';
+import type { auth as authType } from '../../../auth';
 import type { Database } from '../../../db';
 import { appointment, dentist, member, patient, treatmentPlan, user } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
@@ -220,7 +221,10 @@ export class DentistsService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
-    const baseCondition = and(eq(dentist.organizationId, organizationId), isNull(dentist.deletedAt));
+    const baseCondition = and(
+      eq(dentist.organizationId, organizationId),
+      isNull(dentist.deletedAt)
+    );
     const searchTerms = query.search
       ? query.search
           .trim()
@@ -279,18 +283,18 @@ export class DentistsService {
   ): Promise<DentistScheduleResponse> {
     await checkDentistAccess(this.db, dentistId, activeOrganizationId);
 
-    const appointments = await this.db
+    const slots = await this.db
       .select({
-        appointment: appointment,
-        patient: {
-          id: patient.id,
-          firstName: patient.firstName,
-          lastName: patient.lastName,
-        },
-        treatmentPlan: {
-          id: treatmentPlan.id,
-          title: treatmentPlan.title,
-        },
+        appointmentId: appointment.id,
+        patientId: patient.id,
+        patientName: sql<string>`TRIM(CONCAT(${patient.firstName}, ' ', ${patient.lastName}))`.as(
+          'patient_name'
+        ),
+        startTime: appointment.startTime,
+        endTime: appointment.endTime,
+        status: appointment.status,
+        treatmentPlanId: treatmentPlan.id,
+        treatmentPlanTitle: treatmentPlan.title,
       })
       .from(appointment)
       .innerJoin(patient, eq(appointment.patientId, patient.id))
@@ -302,17 +306,6 @@ export class DentistsService {
         )
       )
       .orderBy(appointment.startTime);
-
-    const slots = appointments.map((row) => ({
-      appointmentId: row.appointment.id,
-      patientId: row.patient.id,
-      patientName: `${row.patient.firstName} ${row.patient.lastName}`,
-      startTime: row.appointment.startTime,
-      endTime: row.appointment.endTime,
-      status: row.appointment.status,
-      treatmentPlanId: row.treatmentPlan?.id || null,
-      treatmentPlanTitle: row.treatmentPlan?.title || null,
-    }));
 
     return {
       dentistId,

@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 
-import { auth } from '../config/auth';
+import { auth } from '../auth';
 import { env } from '../config/env';
 
 export const generateCombinedOpenAPISchema = async (v1Router: OpenAPIHono) => {

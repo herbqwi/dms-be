@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { appointment, dentist, invoice, patient, treatmentPlan, user } from '../../../db/schema';
@@ -44,7 +44,7 @@ export const fetchInvoiceWithRelations = async (
   includePayments = true,
   includeAppointments = true
 ): Promise<InvoiceResponse> => {
-  const [invoiceData, payments] = await Promise.all([
+  const [invoiceData, payments, appointmentsData] = await Promise.all([
     db
       .select({
         invoice: invoice,
@@ -70,6 +70,30 @@ export const fetchInvoiceWithRelations = async (
           orderBy: (p, { desc }) => [desc(p.receivedAt)],
         })
       : Promise.resolve([]),
+    includeAppointments
+      ? db.execute<{
+          id: string;
+          title: string;
+          start_time: Date;
+          end_time: Date;
+          dentist_name: string;
+          total_duration_minutes: number;
+        }>(sql`
+          SELECT
+            a.id,
+            a.title,
+            a.start_time,
+            a.end_time,
+            u.name AS dentist_name,
+            COALESCE((SUM(EXTRACT(EPOCH FROM (a.end_time - a.start_time)) / 60) OVER ())::integer, 0) AS total_duration_minutes
+          FROM ${appointment} a
+          INNER JOIN ${dentist} d ON d.id = a.dentist_id
+          INNER JOIN ${user} u ON u.id = d.user_id
+          INNER JOIN ${invoice} i ON i.treatment_plan_id = a.treatment_plan_id
+          WHERE i.id = ${invoiceId} AND i.treatment_plan_id IS NOT NULL
+          ORDER BY a.start_time DESC
+        `)
+      : Promise.resolve([]),
   ]);
 
   const row = invoiceData[0];
@@ -77,37 +101,19 @@ export const fetchInvoiceWithRelations = async (
     throw new NotFoundException('Invoice not found');
   }
 
-  let appointments: InvoiceAppointmentResponse[] | undefined;
-  let totalDurationMinutes: number | undefined;
+  const appointments: InvoiceAppointmentResponse[] | undefined =
+    appointmentsData.length > 0
+      ? appointmentsData.map((apt) => ({
+          id: apt.id,
+          title: apt.title,
+          startTime: apt.start_time,
+          endTime: apt.end_time,
+          dentistName: apt.dentist_name,
+        }))
+      : undefined;
 
-  if (includeAppointments && row.invoice.treatmentPlanId) {
-    const treatmentPlanAppointments = await db
-      .select({
-        id: appointment.id,
-        title: appointment.title,
-        startTime: appointment.startTime,
-        endTime: appointment.endTime,
-        dentistName: user.name,
-      })
-      .from(appointment)
-      .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
-      .innerJoin(user, eq(dentist.userId, user.id))
-      .where(eq(appointment.treatmentPlanId, row.invoice.treatmentPlanId))
-      .orderBy(desc(appointment.startTime));
-
-    appointments = treatmentPlanAppointments.map((apt) => ({
-      id: apt.id,
-      title: apt.title,
-      startTime: apt.startTime,
-      endTime: apt.endTime,
-      dentistName: apt.dentistName,
-    }));
-
-    totalDurationMinutes = treatmentPlanAppointments.reduce((total, apt) => {
-      const durationMs = new Date(apt.endTime).getTime() - new Date(apt.startTime).getTime();
-      return total + Math.round(durationMs / (1000 * 60));
-    }, 0);
-  }
+  const totalDurationMinutes: number | undefined =
+    appointmentsData.length > 0 ? Number(appointmentsData[0]!.total_duration_minutes) : undefined;
 
   return {
     ...row.invoice,

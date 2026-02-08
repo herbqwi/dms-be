@@ -103,10 +103,7 @@ async function validateTreatmentAssignments(
     })
     .from(treatment)
     .where(
-      and(
-        eq(treatment.organizationId, organizationId),
-        inArray(treatment.id, nextTreatmentIds)
-      )
+      and(eq(treatment.organizationId, organizationId), inArray(treatment.id, nextTreatmentIds))
     );
 
   if (existingTreatments.length !== nextTreatmentIds.length) {
@@ -420,61 +417,50 @@ export class TreatmentPlansService {
 
     if (planIds.length > 0) {
       if (includeProcedures) {
-        const allProcedures = await this.db.query.treatmentProcedure.findMany({
-          where: (procs, { inArray: inArrayOp }) => inArrayOp(procs.treatmentPlanId, planIds),
-          orderBy: (procs, { asc }) => [asc(procs.stepOrder)],
-        });
+        const allProcedures = await this.db
+          .select({
+            procedure: treatmentProcedure,
+            paidAmount: sql<number>`COALESCE(SUM(${paymentDistribution.amount}), 0)::integer`.as(
+              'paid_amount'
+            ),
+          })
+          .from(treatmentProcedure)
+          .leftJoin(paymentDistribution, eq(paymentDistribution.procedureId, treatmentProcedure.id))
+          .where(inArray(treatmentProcedure.treatmentPlanId, planIds))
+          .groupBy(treatmentProcedure.id)
+          .orderBy(asc(treatmentProcedure.stepOrder));
 
-        const allProcedureIds = allProcedures.map((p) => p.id);
-        const procedurePaidAmountsMap = new Map<string, number>();
-
-        if (allProcedureIds.length > 0) {
-          const paidAmounts = await this.db
-            .select({
-              procedureId: paymentDistribution.procedureId,
-              totalPaid: sum(paymentDistribution.amount),
-            })
-            .from(paymentDistribution)
-            .where(inArray(paymentDistribution.procedureId, allProcedureIds))
-            .groupBy(paymentDistribution.procedureId);
-
-          for (const dist of paidAmounts) {
-            if (dist.procedureId) {
-              procedurePaidAmountsMap.set(dist.procedureId, Number(dist.totalPaid) || 0);
-            }
-          }
-        }
-
-        for (const proc of allProcedures) {
-          const existing = proceduresMap.get(proc.treatmentPlanId) ?? [];
+        for (const row of allProcedures) {
+          const existing = proceduresMap.get(row.procedure.treatmentPlanId) ?? [];
           existing.push({
-            ...proc,
-            paidAmount: procedurePaidAmountsMap.get(proc.id) ?? 0,
+            ...row.procedure,
+            paidAmount: Number(row.paidAmount),
           });
-          proceduresMap.set(proc.treatmentPlanId, existing);
+          proceduresMap.set(row.procedure.treatmentPlanId, existing);
         }
       }
 
-      const allInvoices = await this.db
-        .select({
-          id: invoice.id,
-          invoiceNumber: invoice.invoiceNumber,
-          status: invoice.status,
-          treatmentPlanId: invoice.treatmentPlanId,
-          createdAt: invoice.createdAt,
-        })
-        .from(invoice)
-        .where(inArray(invoice.treatmentPlanId, planIds))
-        .orderBy(desc(invoice.createdAt));
+      const latestInvoices = await this.db.execute<{
+        id: string;
+        invoice_number: string;
+        status: string;
+        treatment_plan_id: string;
+      }>(sql`
+        SELECT DISTINCT ON (treatment_plan_id) id, invoice_number, status, treatment_plan_id
+        FROM invoice
+        WHERE treatment_plan_id IN (${sql.join(
+          planIds.map((id) => sql`${id}`),
+          sql`, `
+        )})
+        ORDER BY treatment_plan_id, created_at DESC
+      `);
 
-      for (const inv of allInvoices) {
-        if (inv.treatmentPlanId && !invoicesMap.has(inv.treatmentPlanId)) {
-          invoicesMap.set(inv.treatmentPlanId, {
-            id: inv.id,
-            invoiceNumber: inv.invoiceNumber,
-            status: inv.status as InvoiceStatus,
-          });
-        }
+      for (const inv of latestInvoices) {
+        invoicesMap.set(inv.treatment_plan_id, {
+          id: inv.id,
+          invoiceNumber: inv.invoice_number,
+          status: inv.status as InvoiceStatus,
+        });
       }
     }
 

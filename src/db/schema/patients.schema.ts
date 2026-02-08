@@ -24,7 +24,9 @@ export const patient = pgTable(
     country: text('country'),
     photoUrl: text('photo_url'),
     notes: text('notes'),
-    primaryDentistId: uuid('primary_dentist_id').references(() => dentist.id, { onDelete: 'set null' }),
+    primaryDentistId: uuid('primary_dentist_id').references(() => dentist.id, {
+      onDelete: 'set null',
+    }),
     isActive: boolean('is_active').notNull().default(true),
     organizationId: text('organization_id')
       .notNull()
@@ -32,9 +34,12 @@ export const patient = pgTable(
     ...timestamps,
   },
   (table) => [
-    index('patient_organization_idx').on(table.organizationId),
+    index('patient_org_active_created_idx').on(
+      table.organizationId,
+      table.isActive,
+      table.createdAt
+    ),
     index('patient_primary_dentist_idx').on(table.primaryDentistId),
-    index('patient_name_idx').on(table.firstName, table.lastName),
     unique('patient_organization_custom_id_unique').on(table.organizationId, table.customId),
   ]
 );

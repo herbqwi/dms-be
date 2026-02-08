@@ -31,11 +31,17 @@ export const notification = pgTable(
     ...timestamps,
   },
   (table) => [
-    index('notification_user_idx').on(table.userId),
-    index('notification_organization_idx').on(table.organizationId),
-    index('notification_type_idx').on(table.type),
-    index('notification_is_read_idx').on(table.isRead),
-    index('notification_created_at_idx').on(table.createdAt),
+    index('notification_user_org_created_idx').on(
+      table.userId,
+      table.organizationId,
+      table.createdAt
+    ),
+    index('notification_user_org_read_created_idx').on(
+      table.userId,
+      table.organizationId,
+      table.isRead,
+      table.createdAt
+    ),
   ]
 );
 

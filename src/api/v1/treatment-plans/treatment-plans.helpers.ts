@@ -2,12 +2,10 @@ import { and, eq, inArray, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
-  appointment,
   branch,
   dentist,
   invoice,
   patient,
-  paymentDistribution,
   treatmentPlan,
   treatmentProcedure,
   user,
@@ -15,10 +13,7 @@ import {
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
 import type { AppointmentStatus } from '../appointments/appointments.schema';
-import type {
-  TreatmentPlanReadOnlyReason,
-  TreatmentPlanResponse,
-} from './treatment-plans.schema';
+import type { TreatmentPlanReadOnlyReason, TreatmentPlanResponse } from './treatment-plans.schema';
 
 export { ensureOrganizationAccess };
 
@@ -64,7 +59,23 @@ export const fetchTreatmentPlanWithRelations = async (
   db: Database,
   treatmentPlanId: string
 ): Promise<TreatmentPlanResponse> => {
-  const [planData, procedures, linkedInvoice] = await Promise.all([
+  const planAlias = dentist;
+  const planUserAlias = user;
+
+  const latestInvoiceSq = db
+    .select({
+      treatmentPlanId: invoice.treatmentPlanId,
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      invoiceStatus: invoice.status,
+      rn: sql<number>`ROW_NUMBER() OVER (PARTITION BY ${invoice.treatmentPlanId} ORDER BY ${invoice.createdAt} DESC)`.as(
+        'rn'
+      ),
+    })
+    .from(invoice)
+    .as('latest_invoice_sq');
+
+  const [planData, procedureRows] = await Promise.all([
     db
       .select({
         treatmentPlan: treatmentPlan,
@@ -74,139 +85,140 @@ export const fetchTreatmentPlanWithRelations = async (
           lastName: patient.lastName,
         },
         dentist: {
-          id: dentist.id,
+          id: planAlias.id,
         },
         user: {
-          id: user.id,
-          name: user.name,
+          id: planUserAlias.id,
+          name: planUserAlias.name,
         },
         branch: {
           isActive: branch.isActive,
         },
         totalPaid: sql<number>`COALESCE(${sum(invoice.paidAmount)}, 0)::integer`.as('total_paid'),
+        linkedInvoiceId: latestInvoiceSq.invoiceId,
+        linkedInvoiceNumber: latestInvoiceSq.invoiceNumber,
+        linkedInvoiceStatus: latestInvoiceSq.invoiceStatus,
       })
       .from(treatmentPlan)
       .innerJoin(patient, eq(treatmentPlan.patientId, patient.id))
-      .innerJoin(dentist, eq(treatmentPlan.dentistId, dentist.id))
-      .innerJoin(user, eq(dentist.userId, user.id))
+      .innerJoin(planAlias, eq(treatmentPlan.dentistId, planAlias.id))
+      .innerJoin(planUserAlias, eq(planAlias.userId, planUserAlias.id))
       .leftJoin(branch, eq(treatmentPlan.branchId, branch.id))
       .leftJoin(invoice, eq(invoice.treatmentPlanId, treatmentPlan.id))
+      .leftJoin(
+        latestInvoiceSq,
+        sql`${latestInvoiceSq.treatmentPlanId} = ${treatmentPlan.id} AND ${latestInvoiceSq.rn} = 1`
+      )
       .where(eq(treatmentPlan.id, treatmentPlanId))
       .groupBy(
         treatmentPlan.id,
         patient.id,
         patient.firstName,
         patient.lastName,
-        dentist.id,
-        user.id,
-        user.name,
-        branch.isActive
+        planAlias.id,
+        planUserAlias.id,
+        planUserAlias.name,
+        branch.isActive,
+        latestInvoiceSq.invoiceId,
+        latestInvoiceSq.invoiceNumber,
+        latestInvoiceSq.invoiceStatus
       )
       .limit(1),
-    db.query.treatmentProcedure.findMany({
-      where: (procs, { eq }) => eq(procs.treatmentPlanId, treatmentPlanId),
-      orderBy: (procs, { asc }) => [asc(procs.stepOrder)],
-    }),
-    db.query.invoice.findFirst({
-      where: (inv, { eq }) => eq(inv.treatmentPlanId, treatmentPlanId),
-      columns: { id: true, invoiceNumber: true, status: true },
-      orderBy: (inv, { desc }) => [desc(inv.createdAt)],
-    }),
+    db.execute<{
+      proc_id: string;
+      treatment_plan_id: string;
+      dentist_id: string | null;
+      name: string;
+      tooth_number: string | null;
+      teeth_data: Record<
+        string,
+        { toothNumber: number; status: 'healthy' | 'warning' | 'danger'; comment?: string | null }
+      > | null;
+      description: string | null;
+      cost: number;
+      status: 'pending' | 'in_progress' | 'completed' | 'cancelled';
+      step_order: number;
+      scheduled_at: Date | null;
+      notes: string | null;
+      created_at: Date;
+      updated_at: Date;
+      paid_amount: number;
+      appt_id: string | null;
+      appt_start_time: Date | null;
+      appt_end_time: Date | null;
+      appt_status: string | null;
+      dentist_name: string | null;
+    }>(sql`
+      SELECT
+        tp.id AS proc_id,
+        tp.treatment_plan_id,
+        tp.dentist_id,
+        tp.name,
+        tp.tooth_number,
+        tp.teeth_data,
+        tp.description,
+        tp.cost,
+        tp.status,
+        tp.step_order,
+        tp.scheduled_at,
+        tp.notes,
+        tp.created_at,
+        tp.updated_at,
+        COALESCE(pd_agg.total_paid, 0)::integer AS paid_amount,
+        a.id AS appt_id,
+        a.start_time AS appt_start_time,
+        a.end_time AS appt_end_time,
+        a.status AS appt_status,
+        u.name AS dentist_name
+      FROM treatment_procedure tp
+      LEFT JOIN (
+        SELECT procedure_id, SUM(amount) AS total_paid
+        FROM payment_distribution
+        GROUP BY procedure_id
+      ) pd_agg ON pd_agg.procedure_id = tp.id
+      LEFT JOIN appointment a ON a.procedure_id = tp.id
+      LEFT JOIN dentist d ON d.id = tp.dentist_id
+      LEFT JOIN "user" u ON u.id = d.user_id
+      WHERE tp.treatment_plan_id = ${treatmentPlanId}
+      ORDER BY tp.step_order ASC
+    `),
   ]);
 
   const row = planData[0];
   if (!row) {
     throw new NotFoundException('Treatment plan not found');
   }
+
   const readOnlyReasons = getTreatmentPlanReadOnlyReasons(
     row.treatmentPlan.branchId,
     row.branch?.isActive
   );
 
-  const procedureIds = procedures.map((p) => p.id);
-  const procedureDentistIds = [
-    ...new Set(procedures.map((p) => p.dentistId).filter((id): id is string => id !== null)),
-  ];
-  const appointmentsMap = new Map<
-    string,
-    { id: string; startTime: Date; endTime: Date; status: AppointmentStatus }
-  >();
-  const procedurePaidAmountsMap = new Map<string, number>();
-  const dentistNamesMap = new Map<string, string>();
-
-  if (procedureIds.length > 0) {
-    const queries: Promise<unknown>[] = [
-      db
-        .select({
-          id: appointment.id,
-          procedureId: appointment.procedureId,
-          startTime: appointment.startTime,
-          endTime: appointment.endTime,
-          status: appointment.status,
-        })
-        .from(appointment)
-        .where(inArray(appointment.procedureId, procedureIds)),
-      db
-        .select({
-          procedureId: paymentDistribution.procedureId,
-          totalPaid: sum(paymentDistribution.amount),
-        })
-        .from(paymentDistribution)
-        .where(inArray(paymentDistribution.procedureId, procedureIds))
-        .groupBy(paymentDistribution.procedureId),
-    ];
-
-    if (procedureDentistIds.length > 0) {
-      queries.push(
-        db
-          .select({
-            dentistId: dentist.id,
-            name: user.name,
-          })
-          .from(dentist)
-          .innerJoin(user, eq(dentist.userId, user.id))
-          .where(inArray(dentist.id, procedureDentistIds))
-      );
-    }
-
-    const results = await Promise.all(queries);
-    const linkedAppointments = results[0] as {
-      id: string;
-      procedureId: string | null;
-      startTime: Date;
-      endTime: Date;
-      status: AppointmentStatus;
-    }[];
-    const paidAmounts = results[1] as { procedureId: string | null; totalPaid: string | null }[];
-    const dentistNames = (results[2] ?? []) as { dentistId: string; name: string }[];
-
-    for (const appt of linkedAppointments) {
-      if (appt.procedureId) {
-        appointmentsMap.set(appt.procedureId, {
-          id: appt.id,
-          startTime: appt.startTime,
-          endTime: appt.endTime,
-          status: appt.status,
-        });
-      }
-    }
-
-    for (const dist of paidAmounts) {
-      if (dist.procedureId) {
-        procedurePaidAmountsMap.set(dist.procedureId, Number(dist.totalPaid) || 0);
-      }
-    }
-
-    for (const d of dentistNames) {
-      dentistNamesMap.set(d.dentistId, d.name);
-    }
-  }
-
-  const proceduresWithAppointments = procedures.map((proc) => ({
-    ...proc,
-    dentistName: proc.dentistId ? (dentistNamesMap.get(proc.dentistId) ?? null) : null,
-    paidAmount: procedurePaidAmountsMap.get(proc.id) ?? 0,
-    appointment: appointmentsMap.get(proc.id) ?? null,
+  const proceduresWithAppointments = procedureRows.map((proc) => ({
+    id: proc.proc_id,
+    treatmentPlanId: proc.treatment_plan_id,
+    dentistId: proc.dentist_id,
+    name: proc.name,
+    toothNumber: proc.tooth_number,
+    teethData: proc.teeth_data,
+    description: proc.description,
+    cost: proc.cost,
+    status: proc.status,
+    stepOrder: proc.step_order,
+    scheduledAt: proc.scheduled_at,
+    notes: proc.notes,
+    createdAt: proc.created_at,
+    updatedAt: proc.updated_at,
+    dentistName: proc.dentist_name ?? null,
+    paidAmount: Number(proc.paid_amount),
+    appointment: proc.appt_id
+      ? {
+          id: proc.appt_id,
+          startTime: proc.appt_start_time!,
+          endTime: proc.appt_end_time!,
+          status: proc.appt_status as AppointmentStatus,
+        }
+      : null,
   }));
 
   return {
@@ -218,7 +230,13 @@ export const fetchTreatmentPlanWithRelations = async (
       user: row.user,
     },
     procedures: proceduresWithAppointments,
-    invoice: linkedInvoice ?? null,
+    invoice: row.linkedInvoiceId
+      ? {
+          id: row.linkedInvoiceId,
+          invoiceNumber: row.linkedInvoiceNumber!,
+          status: row.linkedInvoiceStatus!,
+        }
+      : null,
     isReadOnly: readOnlyReasons.length > 0,
     readOnlyReasons,
   };
