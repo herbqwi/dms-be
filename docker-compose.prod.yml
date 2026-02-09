@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   app:
     build:
@@ -8,22 +6,14 @@ services:
     container_name: dms-app
     restart: always
     ports:
-      - '3000:3000'
+      - '127.0.0.1:3000:3000'
+    env_file: .env
     environment:
       NODE_ENV: production
       PORT: 3000
       HOST: 0.0.0.0
       DATABASE_URL: postgresql://dms_user:${DB_PASSWORD}@postgres:5432/dms_db
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET}
-      BETTER_AUTH_URL: ${BETTER_AUTH_URL}
-      CORS_ORIGIN: ${CORS_ORIGIN}
       LOG_LEVEL: info
-      AWS_SES_REGION: ${AWS_SES_REGION}
-      AWS_SES_ACCESS_KEY_ID: ${AWS_SES_ACCESS_KEY_ID}
-      AWS_SES_SECRET_ACCESS_KEY: ${AWS_SES_SECRET_ACCESS_KEY}
-      AWS_SES_FROM_EMAIL: ${AWS_SES_FROM_EMAIL}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
     depends_on:
       postgres:
         condition: service_healthy
@@ -32,25 +22,13 @@ services:
     healthcheck:
       test:
         [
-          'CMD',
-          'wget',
-          '--no-verbose',
-          '--tries=1',
-          '--spider',
-          'http://localhost:3000/api/v1/health',
+          'CMD-SHELL',
+          'bun -e "const r = await fetch(\"http://localhost:3000/api/v1/health\"); process.exit(r.ok ? 0 : 1)"',
         ]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 40s
-    deploy:
-      resources:
-        limits:
-          cpus: '1'
-          memory: 512M
-        reservations:
-          cpus: '0.5'
-          memory: 256M
 
   postgres:
     image: postgres:16-alpine
@@ -64,7 +42,6 @@ services:
       POSTGRES_HOST_AUTH_METHOD: scram-sha-256
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./backups:/backups
     networks:
       - dms-network
     healthcheck:
@@ -73,40 +50,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
-    deploy:
-      resources:
-        limits:
-          cpus: '1'
-          memory: 1G
-        reservations:
-          cpus: '0.5'
-          memory: 512M
-    command:
-      - 'postgres'
-      - '-c'
-      - 'max_connections=100'
-      - '-c'
-      - 'shared_buffers=256MB'
-      - '-c'
-      - 'effective_cache_size=1GB'
-      - '-c'
-      - 'maintenance_work_mem=64MB'
-      - '-c'
-      - 'checkpoint_completion_target=0.9'
-      - '-c'
-      - 'wal_buffers=16MB'
-      - '-c'
-      - 'default_statistics_target=100'
-      - '-c'
-      - 'random_page_cost=1.1'
-      - '-c'
-      - 'effective_io_concurrency=200'
-      - '-c'
-      - 'work_mem=2621kB'
-      - '-c'
-      - 'min_wal_size=1GB'
-      - '-c'
-      - 'max_wal_size=4GB'
 
 networks:
   dms-network:
