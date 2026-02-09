@@ -76,7 +76,7 @@ export const createHealthOpenAPIRoutes = () => {
   app.openapi(healthRoute, (c) => {
     return c.json(
       createSuccessResponse({
-        status: 'okkkkkkkkkkk',
+        status: 'ok',
         timestamp: getCurrentUTC(),
         uptime: process.uptime(),
       }),
