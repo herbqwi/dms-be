@@ -36,6 +36,15 @@ import type {
 
 const DEFAULT_VISIT_DURATION_MINUTES = 15;
 
+const ACTIVE_VISIT_STATUSES = ['draft', 'scheduled', 'confirmed', 'in_progress'];
+
+function computeEffectiveStatus(status: string, endTime: Date | null): string {
+  if (ACTIVE_VISIT_STATUSES.includes(status) && endTime && new Date(endTime) < new Date()) {
+    return 'late';
+  }
+  return status;
+}
+
 interface VisitWindow {
   start: Date;
   end: Date;
@@ -358,7 +367,7 @@ export class VisitsService {
         organizationId: v.organizationId,
         title: this.resolveVisitTitle(v.title, v.patientFirstName, v.patientLastName),
         notes: v.notes,
-        status: v.status,
+        status: computeEffectiveStatus(v.status, v.endTime),
         scheduledAt: v.scheduledAt,
         endTime: v.endTime,
         completedAt: v.completedAt,
@@ -597,7 +606,7 @@ export class VisitsService {
         organizationId: v.organizationId,
         title: this.resolveVisitTitle(v.title, v.patientFirstName, v.patientLastName),
         notes: v.notes,
-        status: v.status,
+        status: computeEffectiveStatus(v.status, v.endTime),
         scheduledAt: v.scheduledAt,
         endTime: v.endTime,
         completedAt: v.completedAt,
@@ -728,7 +737,7 @@ export class VisitsService {
       organizationId: v.organizationId,
       title: this.resolveVisitTitle(v.title, v.patientFirstName, v.patientLastName),
       notes: v.notes,
-      status: v.status,
+      status: computeEffectiveStatus(v.status, v.endTime),
       scheduledAt: v.scheduledAt,
       endTime: v.endTime,
       completedAt: v.completedAt,
@@ -1005,6 +1014,7 @@ export class VisitsService {
         visitId: visit.id,
         visitTitle: visit.title,
         visitStatus: visit.status,
+        visitEndTime: visit.endTime,
         visitScheduledAt: visit.scheduledAt,
         visitCreatedAt: visit.createdAt,
         patientFirstName: patient.firstName,
@@ -1031,7 +1041,7 @@ export class VisitsService {
       effectivePrice: row.priceOverride ?? row.catalogPrice,
       visitId: row.visitId,
       visitTitle: this.resolveVisitTitle(row.visitTitle, row.patientFirstName, row.patientLastName),
-      visitStatus: row.visitStatus,
+      visitStatus: computeEffectiveStatus(row.visitStatus, row.visitEndTime),
       visitDate: row.visitScheduledAt ?? row.visitCreatedAt,
       dentistName: row.dentistName,
     }));

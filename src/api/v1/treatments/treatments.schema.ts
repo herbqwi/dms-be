@@ -75,6 +75,7 @@ export const treatmentQuerySchema = createFilterableQuerySchema(TREATMENT_FILTER
 
 export const treatmentSummaryQuerySchema = z.object({
   isActive: booleanQueryParam().optional(),
+  search: sanitizedString(undefined, 100).optional(),
 });
 
 export type CreateTreatmentInput = z.infer<typeof createTreatmentSchema>;

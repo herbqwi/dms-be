@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, or } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { treatment } from '../../../db/schema';
@@ -111,6 +111,16 @@ export class TreatmentsService {
 
     if (query.isActive !== undefined) {
       conditions.push(eq(treatment.isActive, query.isActive));
+    }
+
+    if (query.search) {
+      const searchPattern = `%${query.search}%`;
+      conditions.push(
+        or(
+          ilike(treatment.name, searchPattern),
+          ilike(treatment.code, searchPattern)
+        )!
+      );
     }
 
     const whereClause = and(...conditions);

@@ -96,15 +96,15 @@ interface VisitWindow {
 
 function getFocusedVisitDay(status: schema.VisitStatus): number {
   if (status === 'completed') {
-    return randomElement([7, 8, 9, 9, VISIT_FOCUS_DAY]);
+    return randomElement([7, 8, 9, VISIT_FOCUS_DAY - 1]);
   }
   if (status === 'in_progress') {
-    return randomElement([9, VISIT_FOCUS_DAY, VISIT_FOCUS_DAY, 11]);
+    return randomElement([7, 8, 9, VISIT_FOCUS_DAY - 1]);
   }
   if (status === 'scheduled') {
-    return randomElement([VISIT_FOCUS_DAY, VISIT_FOCUS_DAY, 11, 12, 13]);
+    return randomElement([7, 8, 9, VISIT_FOCUS_DAY - 1, VISIT_FOCUS_DAY]);
   }
-  return randomElement([8, 9, VISIT_FOCUS_DAY, VISIT_FOCUS_DAY, 11, 12]);
+  return randomElement([8, 9, VISIT_FOCUS_DAY - 1, VISIT_FOCUS_DAY]);
 }
 
 function buildFocusedVisitDate(status: schema.VisitStatus): Date {
@@ -125,16 +125,16 @@ function getVisitSchedulingPriority(status: schema.VisitStatus): number {
 
 function getVisitDayCandidates(status: schema.VisitStatus): number[] {
   if (status === 'completed') {
-    return [7, 8, 9, VISIT_FOCUS_DAY, 6, 11];
+    return [7, 8, 9, VISIT_FOCUS_DAY - 1, 6];
   }
   if (status === 'in_progress') {
-    return [9, VISIT_FOCUS_DAY, 11, 12, 8];
+    return [7, 8, 9, VISIT_FOCUS_DAY - 1];
   }
   if (status === 'scheduled' || status === 'confirmed') {
-    return [VISIT_FOCUS_DAY, 11, 12, 13, 14, 15];
+    return [7, 8, 9, VISIT_FOCUS_DAY - 1, VISIT_FOCUS_DAY];
   }
   if (status === 'late' || status === 'no_show') {
-    return [VISIT_FOCUS_DAY, 11, 12, 9, 13];
+    return [7, 8, 9, VISIT_FOCUS_DAY - 1];
   }
   if (status === 'cancelled') {
     return [8, 9, VISIT_FOCUS_DAY, 11, 12, 13, 14];
@@ -450,10 +450,12 @@ async function seedVisits() {
     let status: schema.VisitStatus;
     if (i < 3) {
       status = 'completed';
-    } else if (i < 8) {
+    } else if (i < 6) {
       status = 'in_progress';
-    } else if (i < 13) {
+    } else if (i < 10) {
       status = 'scheduled';
+    } else if (i < 13) {
+      status = 'confirmed';
     } else {
       status = 'cancelled';
     }
