@@ -1,4 +1,4 @@
-# Naab - Dental Management System
+# Naab - Dental Management System.
 
 ## Getting Started
 
