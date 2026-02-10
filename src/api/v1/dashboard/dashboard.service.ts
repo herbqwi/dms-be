@@ -9,11 +9,10 @@ import {
   subMonths,
   subWeeks,
 } from 'date-fns';
-import { and, count, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, count, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
-  appointment,
   branch,
   branchStock,
   dentist,
@@ -22,6 +21,8 @@ import {
   member,
   payment,
   stockItem,
+  toothTreatment,
+  treatment,
   visit,
 } from '../../../db/schema';
 import type {
@@ -81,12 +82,9 @@ export class DashboardService {
         this.db
           .select({
             count: count(),
-            total:
-              sql<number>`GREATEST(COALESCE(SUM(
+            total: sql<number>`GREATEST(COALESCE(SUM(
                 ${invoice.totalAmount} - COALESCE((SELECT SUM(p.amount) FROM payment p WHERE p.invoice_id = ${invoice.id}), 0)
-              ), 0), 0)::integer`.as(
-                'total'
-              ),
+              ), 0), 0)::integer`.as('total'),
           })
           .from(invoice)
           .innerJoin(visit, eq(invoice.visitId, visit.id))
@@ -104,7 +102,7 @@ export class DashboardService {
             and(
               eq(visit.organizationId, organizationId),
               eq(visit.dentistId, dentistId),
-              inArray(visit.status, ['draft', 'scheduled', 'in_progress'])
+              inArray(visit.status, ['draft', 'scheduled', 'confirmed', 'in_progress', 'late'])
             )
           ),
       ]);
@@ -144,24 +142,24 @@ export class DashboardService {
     }
     const results = await this.db
       .select({
-        title: appointment.title,
+        title: treatment.name,
         count: count(),
       })
-      .from(appointment)
+      .from(toothTreatment)
+      .innerJoin(visit, eq(toothTreatment.visitId, visit.id))
+      .innerJoin(treatment, eq(toothTreatment.treatmentId, treatment.id))
       .where(
         and(
-          eq(appointment.organizationId, organizationId),
-          eq(appointment.dentistId, dentistId),
-          isNotNull(appointment.title),
-          sql`${appointment.title} != ''`
+          eq(toothTreatment.organizationId, organizationId),
+          eq(visit.dentistId, dentistId)
         )
       )
-      .groupBy(appointment.title)
+      .groupBy(treatment.id, treatment.name)
       .orderBy(sql`count(*) DESC`)
       .limit(10);
     return {
       data: results.map((r) => ({
-        title: r.title ?? '',
+        title: r.title,
         count: r.count,
       })),
     };
@@ -189,14 +187,14 @@ export class DashboardService {
     }>(sql`
       SELECT
         d.dt::date::text AS date,
-        COUNT(DISTINCT a.patient_id)::integer AS visitors,
-        COUNT(DISTINCT a.patient_id) FILTER (
+        COUNT(DISTINCT v.patient_id)::integer AS visitors,
+        COUNT(DISTINCT v.patient_id) FILTER (
           WHERE EXISTS (
-            SELECT 1 FROM appointment a2
-            WHERE a2.patient_id = a.patient_id
-              AND a2.organization_id = ${organizationId}
-              AND a2.dentist_id = ${dentistId}
-              AND a2.start_time < d.dt::timestamp with time zone
+            SELECT 1 FROM visit v2
+            WHERE v2.patient_id = v.patient_id
+              AND v2.organization_id = ${organizationId}
+              AND v2.dentist_id = ${dentistId}
+              AND v2.created_at < d.dt::timestamp with time zone
           )
         )::integer AS returning
       FROM generate_series(
@@ -204,10 +202,10 @@ export class DashboardService {
         ${subDays(now, 0)}::timestamp with time zone,
         '1 day'::interval
       ) d(dt)
-      LEFT JOIN appointment a
-        ON DATE(a.start_time) = d.dt::date
-        AND a.organization_id = ${organizationId}
-        AND a.dentist_id = ${dentistId}
+      LEFT JOIN visit v
+        ON DATE(COALESCE(v.scheduled_at, v.created_at)) = d.dt::date
+        AND v.organization_id = ${organizationId}
+        AND v.dentist_id = ${dentistId}
       GROUP BY d.dt
       ORDER BY d.dt
     `);
@@ -254,19 +252,11 @@ export class DashboardService {
       return { data: [], total: 0, totalExpense: 0 };
     }
 
-    const paymentTrunc =
+    const paymentPeriodExpr =
       period === 'weekly'
         ? sql`DATE_TRUNC('week', ${payment.receivedAt} + INTERVAL '1 day') - INTERVAL '1 day'`
         : sql`DATE_TRUNC('month', ${payment.receivedAt})`;
-    const paymentTruncGroup =
-      period === 'weekly'
-        ? sql`DATE_TRUNC('week', ${payment.receivedAt} + INTERVAL '1 day') - INTERVAL '1 day'`
-        : sql`DATE_TRUNC('month', ${payment.receivedAt})`;
-    const expenseTrunc =
-      period === 'weekly'
-        ? sql`DATE_TRUNC('week', ${expense.createdAt} + INTERVAL '1 day') - INTERVAL '1 day'`
-        : sql`DATE_TRUNC('month', ${expense.createdAt})`;
-    const expenseTruncGroup =
+    const expensePeriodExpr =
       period === 'weekly'
         ? sql`DATE_TRUNC('week', ${expense.createdAt} + INTERVAL '1 day') - INTERVAL '1 day'`
         : sql`DATE_TRUNC('month', ${expense.createdAt})`;
@@ -274,7 +264,7 @@ export class DashboardService {
     const [paymentsByPeriod, expensesByPeriod] = await Promise.all([
       this.db
         .select({
-          periodStart: sql<string>`${paymentTrunc}`.as('period_start'),
+          periodStart: sql<string>`${paymentPeriodExpr}`.as('period_start'),
           amount: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer`.as('amount'),
         })
         .from(payment)
@@ -287,10 +277,10 @@ export class DashboardService {
             lt(payment.receivedAt, addDays(endDate, 1))
           )
         )
-        .groupBy(paymentTruncGroup),
+        .groupBy(paymentPeriodExpr),
       this.db
         .select({
-          periodStart: sql<string>`${expenseTrunc}`.as('period_start'),
+          periodStart: sql<string>`${expensePeriodExpr}`.as('period_start'),
           amount: sql<number>`COALESCE(SUM(${expense.totalAmount}), 0)::integer`.as('amount'),
         })
         .from(expense)
@@ -301,29 +291,26 @@ export class DashboardService {
             lt(expense.createdAt, addDays(endDate, 1))
           )
         )
-        .groupBy(expenseTruncGroup),
+        .groupBy(expensePeriodExpr),
     ]);
 
     const paymentMap = new Map(
-      paymentsByPeriod.map((r) => [new Date(r.periodStart).getTime(), Number(r.amount)])
+      paymentsByPeriod.map((r) => [format(new Date(r.periodStart), 'yyyy-MM-dd'), Number(r.amount)])
     );
     const expenseMap = new Map(
-      expensesByPeriod.map((r) => [new Date(r.periodStart).getTime(), Number(r.amount)])
+      expensesByPeriod.map((r) => [format(new Date(r.periodStart), 'yyyy-MM-dd'), Number(r.amount)])
     );
 
     let total = 0;
     let totalExpense = 0;
     const data: CashFlowResponse['data'] = periods.map((p) => {
-      const key =
-        period === 'weekly'
-          ? startOfWeek(p.start, { weekStartsOn: 0 }).getTime()
-          : startOfMonth(p.start).getTime();
-      const amount = paymentMap.get(key) ?? 0;
-      const expenseAmount = expenseMap.get(key) ?? 0;
+      const periodStartKey = format(p.start, 'yyyy-MM-dd');
+      const amount = paymentMap.get(periodStartKey) ?? 0;
+      const expenseAmount = expenseMap.get(periodStartKey) ?? 0;
       total += amount;
       totalExpense += expenseAmount;
       return {
-        periodStart: format(p.start, 'yyyy-MM-dd'),
+        periodStart: periodStartKey,
         periodEnd: format(p.end, 'yyyy-MM-dd'),
         label: p.label,
         amount,
@@ -370,12 +357,9 @@ export class DashboardService {
         ),
       this.db
         .select({
-          totalUnpaid:
-            sql<number>`GREATEST(COALESCE(SUM(
+          totalUnpaid: sql<number>`GREATEST(COALESCE(SUM(
               ${invoice.totalAmount} - COALESCE((SELECT SUM(p.amount) FROM payment p WHERE p.invoice_id = ${invoice.id}), 0)
-            ), 0), 0)::integer`.as(
-              'totalUnpaid'
-            ),
+            ), 0), 0)::integer`.as('totalUnpaid'),
         })
         .from(invoice)
         .innerJoin(visit, eq(invoice.visitId, visit.id))

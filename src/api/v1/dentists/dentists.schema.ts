@@ -1,13 +1,13 @@
 import { z } from '@hono/zod-openapi';
 
 import { DENTIST } from '../../../config/constants';
+import { createFilterableQuerySchema } from '../../../lib/filters';
 import {
   createPaginatedResponseSchema,
-  createSortBySchema,
   sanitizedString,
-  sortOrderSchema,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
+import { DENTIST_FILTER_REGISTRY } from './dentists.helpers';
 
 const phoneSchema = z
   .string()
@@ -38,7 +38,10 @@ export const updateDentistSchema = z.object({
   phone: phoneSchema,
   bio: sanitizedString(undefined, DENTIST.BIO_MAX_LENGTH).optional().nullable(),
   commissionRate: z.number().int().min(0).max(100).optional(),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
 });
 
 export const dentistResponseSchema = z.object({
@@ -75,14 +78,12 @@ export const dentistSummarySchema = z.object({
 });
 
 export const dentistScheduleSlotSchema = z.object({
-  appointmentId: z.uuid(),
+  visitId: z.uuid(),
   patientId: z.uuid(),
   patientName: z.string(),
-  startTime: z.coerce.date(),
-  endTime: z.coerce.date(),
+  scheduledAt: z.coerce.date().nullish(),
   status: z.string(),
-  visitId: z.uuid().nullish(),
-  visitTitle: z.string().nullish(),
+  title: z.string().nullish(),
 });
 
 export const dentistScheduleResponseSchema = z.object({
@@ -93,16 +94,10 @@ export const dentistScheduleResponseSchema = z.object({
 export const dentistListResponseSchema = createPaginatedResponseSchema(dentistResponseSchema);
 export const dentistSummaryListResponseSchema = createPaginatedResponseSchema(dentistSummarySchema);
 
-export const dentistSortByValues = ['createdAt', 'name', 'phone', 'commissionRate'] as const;
-export type DentistSortBy = (typeof dentistSortByValues)[number];
-
-export const dentistQuerySchema = z.object({
-  search: z.string().optional(),
+export const dentistQuerySchema = createFilterableQuerySchema(DENTIST_FILTER_REGISTRY).extend({
   specialization: z.string().optional(),
   hasCommission: z.enum(['true', 'false']).optional(),
   mustInclude: z.string().optional(),
-  sortBy: createSortBySchema(dentistSortByValues),
-  sortOrder: sortOrderSchema,
 });
 
 export const scheduleQuerySchema = z.object({

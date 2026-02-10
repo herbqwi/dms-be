@@ -1,14 +1,5 @@
 import { sql } from 'drizzle-orm';
-import {
-  check,
-  index,
-  integer,
-  pgEnum,
-  pgTable,
-  text,
-  timestamp,
-  uuid,
-} from 'drizzle-orm/pg-core';
+import { check, index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { branch } from './branches.schema';
 import { dentist } from './dentists.schema';
@@ -20,9 +11,12 @@ import { treatment } from './treatments.schema';
 export const visitStatusEnum = pgEnum('visit_status', [
   'draft',
   'scheduled',
+  'confirmed',
   'in_progress',
   'completed',
   'cancelled',
+  'no_show',
+  'late',
 ]);
 
 export const visit = pgTable(
@@ -45,6 +39,7 @@ export const visit = pgTable(
     notes: text('notes'),
     status: visitStatusEnum('status').notNull().default('draft'),
     scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
+    endTime: timestamp('end_time', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     ...timestamps,
   },
@@ -79,8 +74,14 @@ export const toothTreatment = pgTable(
     index('tooth_treatment_org_idx').on(table.organizationId),
     index('tooth_treatment_tooth_idx').on(table.toothNumber),
     index('tooth_treatment_treatment_idx').on(table.treatmentId),
-    check('tooth_treatment_tooth_number_check', sql`${table.toothNumber} >= 11 AND ${table.toothNumber} <= 48`),
-    check('tooth_treatment_price_override_check', sql`${table.priceOverride} IS NULL OR ${table.priceOverride} >= 0`),
+    check(
+      'tooth_treatment_tooth_number_check',
+      sql`${table.toothNumber} >= 11 AND ${table.toothNumber} <= 48`
+    ),
+    check(
+      'tooth_treatment_price_override_check',
+      sql`${table.priceOverride} IS NULL OR ${table.priceOverride} >= 0`
+    ),
   ]
 );
 

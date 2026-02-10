@@ -248,9 +248,10 @@ export class TreasuryService {
         ),
         totalAmount: payment.amount,
         receivedAt: payment.receivedAt,
-        clinicShare: sql<number>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::numeric(12,2)`.as(
-          'clinic_share'
-        ),
+        clinicShare:
+          sql<number>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::numeric(12,2)`.as(
+            'clinic_share'
+          ),
         dentistShare:
           sql<number>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::numeric(12,2)`.as(
             'dentist_share'

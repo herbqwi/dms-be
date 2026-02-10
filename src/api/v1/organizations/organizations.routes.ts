@@ -10,8 +10,8 @@ import {
   confirmTransferRoute,
   deleteMemberRoute,
   getEligibleOwnersRoute,
-  getOrganizationsRoute,
   getOrganizationStaffRoute,
+  getOrganizationsRoute,
   requestTransferOtpRoute,
 } from './organizations.openapi';
 import { OrganizationsService } from './organizations.service';

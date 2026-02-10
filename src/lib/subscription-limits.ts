@@ -1,8 +1,8 @@
-import { and, count, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, ne } from 'drizzle-orm';
 
-import { SUBSCRIPTION } from '../config/constants';
+import { SUBSCRIPTION, SYSTEM_ROLES } from '../config/constants';
 import type { Database } from '../db';
-import { appointment, branch, dentist, member, patient, subscription } from '../db/schema';
+import { branch, dentist, member, patient, subscription, visit } from '../db/schema';
 import { ensureOrganizationAccess } from './access-control';
 import { ForbiddenException } from './exceptions';
 
@@ -27,7 +27,7 @@ export interface SubscriptionLimits {
   maxBranches: number;
   maxDentists: number;
   maxPatients: number;
-  maxAppointments: number;
+  maxVisits: number;
   maxStorageMb: number;
   maxTeamMembers: number;
 }
@@ -36,7 +36,7 @@ export interface CurrentUsage {
   branches: number;
   dentists: number;
   patients: number;
-  appointments: number;
+  visits: number;
   teamMembers: number;
 }
 
@@ -73,7 +73,6 @@ const getPlanLimits = (planName: string): SubscriptionLimits => {
 
 const isUnlimited = (limit: number): boolean => limit === -1;
 
-
 const hasActiveSubscription = (
   status: SubscriptionStatus,
   periodEnd: Date | null = null
@@ -106,7 +105,7 @@ const getGracePeriodEnd = (status: SubscriptionStatus, periodEnd: Date | null): 
   return new Date(periodEnd.getTime() + GRACE_PERIOD_MS);
 };
 
-export type LimitType = 'branches' | 'dentists' | 'patients' | 'appointments' | 'teamMembers';
+export type LimitType = 'branches' | 'dentists' | 'patients' | 'visits' | 'teamMembers';
 
 const LIMIT_CONFIG: Record<
   LimitType,
@@ -130,11 +129,10 @@ const LIMIT_CONFIG: Record<
     message:
       'Patient limit reached for your subscription plan. Please upgrade to add more patients.',
   },
-  appointments: {
-    limitKey: 'maxAppointments',
-    usageKey: 'appointments',
-    message:
-      'Appointment limit reached for your subscription plan. Please upgrade to add more appointments.',
+  visits: {
+    limitKey: 'maxVisits',
+    usageKey: 'visits',
+    message: 'Visit limit reached for your subscription plan. Please upgrade to add more visits.',
   },
   teamMembers: {
     limitKey: 'maxTeamMembers',
@@ -188,35 +186,37 @@ export const getCurrentUsage = async (
   db: Database,
   organizationId: string
 ): Promise<CurrentUsage> => {
-  const [branchCount, dentistCount, patientCount, appointmentCount, memberCount] =
-    await Promise.all([
-      db.select({ count: count() }).from(branch).where(eq(branch.organizationId, organizationId)),
-      db
-        .select({ count: count() })
-        .from(dentist)
-        .innerJoin(member, eq(dentist.memberId, member.id))
-        .where(and(eq(member.organizationId, organizationId), isNull(dentist.deletedAt))),
-      db
-        .select({ count: count() })
-        .from(patient)
-        .where(and(eq(patient.organizationId, organizationId), eq(patient.isActive, true))),
-      db
-        .select({ count: count() })
-        .from(appointment)
-        .where(
-          and(
-            eq(appointment.organizationId, organizationId),
-            inArray(appointment.status, ['scheduled', 'confirmed', 'in_progress'])
-          )
-        ),
-      db.select({ count: count() }).from(member).where(eq(member.organizationId, organizationId)),
-    ]);
+  const [branchCount, dentistCount, patientCount, visitCount, memberCount] = await Promise.all([
+    db.select({ count: count() }).from(branch).where(eq(branch.organizationId, organizationId)),
+    db
+      .select({ count: count() })
+      .from(dentist)
+      .innerJoin(member, eq(dentist.memberId, member.id))
+      .where(and(eq(member.organizationId, organizationId), isNull(dentist.deletedAt))),
+    db
+      .select({ count: count() })
+      .from(patient)
+      .where(and(eq(patient.organizationId, organizationId), eq(patient.isActive, true))),
+    db
+      .select({ count: count() })
+      .from(visit)
+      .where(
+        and(
+          eq(visit.organizationId, organizationId),
+          inArray(visit.status, ['draft', 'scheduled', 'confirmed', 'in_progress', 'late'])
+        )
+      ),
+    db
+      .select({ count: count() })
+      .from(member)
+      .where(and(eq(member.organizationId, organizationId), ne(member.role, SYSTEM_ROLES.PATIENT))),
+  ]);
 
   return {
     branches: branchCount[0]?.count ?? 0,
     dentists: dentistCount[0]?.count ?? 0,
     patients: patientCount[0]?.count ?? 0,
-    appointments: appointmentCount[0]?.count ?? 0,
+    visits: visitCount[0]?.count ?? 0,
     teamMembers: memberCount[0]?.count ?? 0,
   };
 };

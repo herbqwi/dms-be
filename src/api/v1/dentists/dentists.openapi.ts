@@ -166,7 +166,7 @@ export const getDentistScheduleRoute = createRoute({
   path: '/{dentistId}/schedule',
   tags,
   summary: 'Get dentist schedule',
-  description: 'Retrieves the schedule/appointments for a dentist within a date range',
+  description: 'Retrieves the schedule/visits for a dentist within a date range',
   request: {
     params: createUuidParamSchema('dentistId'),
     query: scheduleQuerySchema,
@@ -247,7 +247,7 @@ export const deleteDentistRoute = createRoute({
   path: '/{dentistId}',
   tags,
   summary: 'Archive dentist profile',
-  description: 'Archives a dentist profile and hard-deletes only future appointments',
+  description: 'Archives a dentist profile and cancels future scheduled visits',
   request: {
     params: createUuidParamSchema('dentistId'),
   },

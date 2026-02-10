@@ -33,9 +33,6 @@ const applyPendingMigrations = async () => {
     console.info('Creating index on dentist.deleted_at...');
     await client`CREATE INDEX IF NOT EXISTS "dentist_deleted_at_idx" ON "dentist" ("deleted_at")`;
 
-    console.info('Adding teeth_data column to treatment_procedure table...');
-    await client`ALTER TABLE "treatment_procedure" ADD COLUMN IF NOT EXISTS "teeth_data" jsonb`;
-
     console.info('Adding invitation_code column to user table...');
     await client`ALTER TABLE "user" ADD COLUMN IF NOT EXISTS "invitation_code" text UNIQUE`;
 

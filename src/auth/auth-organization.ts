@@ -252,9 +252,7 @@ export function createOrganizationPlugin() {
 
         if (previousRole === 'dentist' && newRole !== 'dentist') {
           try {
-            await db
-              .delete(dentist)
-              .where(eq(dentist.memberId, memberId));
+            await db.delete(dentist).where(eq(dentist.memberId, memberId));
 
             logger.info({
               event: 'dentist_removed_from_role_change',

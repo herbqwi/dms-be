@@ -15,10 +15,7 @@ export const createPermissionCache = (): PermissionCache => new Map();
 const buildCacheKey = (userId: string, organizationId: string): string =>
   `${userId}${RBAC.CACHE_KEY_SEPARATOR}${organizationId}`;
 
-const findDentistByMember = async (
-  db: Database,
-  memberId: string
-): Promise<string | null> => {
+const findDentistByMember = async (db: Database, memberId: string): Promise<string | null> => {
   const result = await db
     .select({ id: dentist.id })
     .from(dentist)

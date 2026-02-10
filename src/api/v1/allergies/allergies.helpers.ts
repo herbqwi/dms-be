@@ -3,13 +3,11 @@ import { ConflictException } from '../../../lib/exceptions';
 
 export { ensureOrganizationAccess };
 
-export const checkAllergyAccess = createAccessChecker(
-  'Allergy',
-  async (db, allergyId) =>
-    db.query.allergy.findFirst({
-      where: (a, { eq }) => eq(a.id, allergyId),
-      columns: { id: true, organizationId: true },
-    })
+export const checkAllergyAccess = createAccessChecker('Allergy', async (db, allergyId) =>
+  db.query.allergy.findFirst({
+    where: (a, { eq }) => eq(a.id, allergyId),
+    columns: { id: true, organizationId: true },
+  })
 );
 
 export const handleAllergyDuplicateError = (error: unknown): never => {

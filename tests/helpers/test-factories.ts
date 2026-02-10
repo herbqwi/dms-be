@@ -74,7 +74,10 @@ export const createTestDentist = async (
   }
 
   let memberRecord = await db.query.member.findFirst({
-    where: and(eq(schema.member.userId, dentistUserId), eq(schema.member.organizationId, organizationId)),
+    where: and(
+      eq(schema.member.userId, dentistUserId),
+      eq(schema.member.organizationId, organizationId)
+    ),
     columns: { id: true },
   });
 
@@ -112,6 +115,12 @@ export const createTestPatient = async (
   overrides?: Partial<schema.NewPatient>
 ) => {
   const id = uniqueId();
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let linkCode = '';
+  for (let i = 0; i < 8; i++) {
+    linkCode += chars[Math.floor(Math.random() * chars.length)];
+  }
+
   const [patient] = await db
     .insert(schema.patient)
     .values({
@@ -127,6 +136,8 @@ export const createTestPatient = async (
       postalCode: '54321',
       country: 'Test Country',
       organizationId,
+      linkCode,
+      linkToken: crypto.randomUUID(),
       ...overrides,
     })
     .returning();
@@ -134,78 +145,29 @@ export const createTestPatient = async (
   return patient!;
 };
 
-export const createTestAppointment = async (
+export const createTestVisit = async (
   db: TestDatabase,
   organizationId: string,
   patientId: string,
   dentistId: string,
-  overrides?: Partial<schema.NewAppointment>
+  branchId: string,
+  overrides?: Partial<schema.NewVisit>
 ) => {
-  const startTime = overrides?.startTime || new Date(Date.now() + 24 * 60 * 60 * 1000);
-  const endTime = overrides?.endTime || new Date(startTime.getTime() + 60 * 60 * 1000);
-
-  const [appointment] = await db
-    .insert(schema.appointment)
+  const [visit] = await db
+    .insert(schema.visit)
     .values({
       patientId,
       dentistId,
+      branchId,
       organizationId,
-      startTime,
-      endTime,
-      status: 'scheduled',
-      notes: 'Test appointment',
+      status: overrides?.status || 'scheduled',
+      scheduledAt: overrides?.scheduledAt || new Date(Date.now() + 24 * 60 * 60 * 1000),
+      notes: 'Test visit',
       ...overrides,
     })
     .returning();
 
-  return appointment!;
-};
-
-export const createTestTreatmentPlan = async (
-  db: TestDatabase,
-  organizationId: string,
-  patientId: string,
-  dentistId: string,
-  overrides?: Partial<schema.NewTreatmentPlan>
-) => {
-  const id = uniqueId();
-  const [treatmentPlan] = await db
-    .insert(schema.treatmentPlan)
-    .values({
-      patientId,
-      dentistId,
-      organizationId,
-      title: overrides?.title || `Treatment Plan ${id}`,
-      description: 'Test treatment plan description',
-      status: 'pending',
-      estimatedCost: 50000,
-      ...overrides,
-    })
-    .returning();
-
-  return treatmentPlan!;
-};
-
-export const createTestProcedure = async (
-  db: TestDatabase,
-  treatmentPlanId: string,
-  overrides?: Partial<schema.NewTreatmentProcedure>
-) => {
-  const id = uniqueId();
-  const [procedure] = await db
-    .insert(schema.treatmentProcedure)
-    .values({
-      treatmentPlanId,
-      name: overrides?.name || `Procedure ${id}`,
-      description: 'Test procedure description',
-      status: 'pending',
-      stepOrder: 1,
-      cost: 10000,
-      ...overrides,
-    })
-    .returning();
-
-  return procedure!;
+  return visit!;
 };
 
 export const createTestTreatment = async (
@@ -392,7 +354,7 @@ export const createFullTestContext = async (
   await db.insert(schema.member).values({
     id: `member-${id}`,
     userId: user.id,
-    organizationId: organization!.id,
+    organizationId: organization?.id,
     role: 'owner',
   });
 
@@ -403,7 +365,7 @@ export const createFullTestContext = async (
   await db.insert(schema.subscription).values({
     id: `sub-${id}`,
     plan,
-    referenceId: organization!.id,
+    referenceId: organization?.id,
     status: 'active',
     periodStart: new Date(),
     periodEnd,
@@ -414,21 +376,21 @@ export const createFullTestContext = async (
   let patient: schema.Patient | undefined;
 
   if (options?.withBranch) {
-    branch = await createTestBranch(db, organization!.id, { isMain: true });
+    branch = await createTestBranch(db, organization?.id, { isMain: true });
   }
 
   if (options?.withDentist) {
-    dentist = await createTestDentist(db, organization!.id, user.id);
+    dentist = await createTestDentist(db, organization?.id, user.id);
   }
 
   if (options?.withPatient) {
-    patient = await createTestPatient(db, organization!.id);
+    patient = await createTestPatient(db, organization?.id);
   }
 
   const cleanup = async () => {
     const { db: cleanupDb, client: cleanupClient } = createTestDb();
     try {
-      await cleanTestOrganization(cleanupDb, organization!.id);
+      await cleanTestOrganization(cleanupDb, organization?.id);
       await cleanupTestUsers(cleanupDb, [user.id]);
     } finally {
       await cleanupClient.end();

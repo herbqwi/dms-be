@@ -1,4 +1,4 @@
-export { auth, type AuthSession, generateInvitationCode, stripeClient } from './auth';
+export { type AuthSession, auth, generateInvitationCode, stripeClient } from './auth';
 export {
   hasStripeSecretKey,
   hasStripeWebhookSecret,

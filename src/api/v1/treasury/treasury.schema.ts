@@ -2,10 +2,21 @@ import { z } from '@hono/zod-openapi';
 
 import { createSortBySchema, createSortOrderSchema } from '../../../lib/schema-helpers';
 
-export const dentistSortByValues = ['dentistName', 'commissionRate', 'visitCount', 'totalEarnings'] as const;
+export const dentistSortByValues = [
+  'dentistName',
+  'commissionRate',
+  'visitCount',
+  'totalEarnings',
+] as const;
 export type DentistSortBy = (typeof dentistSortByValues)[number];
 
-export const transactionSortByValues = ['receivedAt', 'invoiceNumber', 'totalAmount', 'clinicShare', 'dentistShare'] as const;
+export const transactionSortByValues = [
+  'receivedAt',
+  'invoiceNumber',
+  'totalAmount',
+  'clinicShare',
+  'dentistShare',
+] as const;
 export type TransactionSortBy = (typeof transactionSortByValues)[number];
 
 export const treasuryQuerySchema = z.object({

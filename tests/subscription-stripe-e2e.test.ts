@@ -1,4 +1,3 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 
 import { auth, stripeClient } from '../src/auth';
@@ -6,6 +5,7 @@ import { SUBSCRIPTION } from '../src/config/constants';
 import { env } from '../src/config/env';
 import { db } from '../src/db';
 import { member, organization, session, subscription, user } from '../src/db/schema';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 const isStripeFullyConfigured = !!(
   env.STRIPE_SECRET_KEY &&
@@ -99,7 +99,7 @@ describe('Stripe E2E Tests (requires Stripe CLI)', () => {
         });
 
         expect(response?.id).toBeDefined();
-        testOrganizationId = response!.id;
+        testOrganizationId = response?.id;
       }
     );
 
@@ -112,8 +112,9 @@ describe('Stripe E2E Tests (requires Stripe CLI)', () => {
 
       expect(dbUser?.stripeCustomerId).toBeDefined();
 
-      const stripeCustomer = await stripeClient.customers.retrieve(dbUser!.stripeCustomerId!);
-      expect(stripeCustomer.id).toBe(dbUser!.stripeCustomerId!);
+      const customerId = dbUser?.stripeCustomerId!;
+      const stripeCustomer = await stripeClient.customers.retrieve(customerId);
+      expect(stripeCustomer.id).toBe(customerId);
     });
   });
 
@@ -126,7 +127,6 @@ describe('Stripe E2E Tests (requires Stripe CLI)', () => {
           return;
         }
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const response = await (auth.api as any).upgradeSubscription({
           body: {
             plan: SUBSCRIPTION.PLANS.STARTER,

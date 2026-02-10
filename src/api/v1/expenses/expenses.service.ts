@@ -2,13 +2,18 @@ import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { branch, expense, expenseItem, stockItem } from '../../../db/schema';
-import { NotFoundException } from '../../../lib/exceptions';
+import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
+import { buildSimpleConditions, compileFilteredQuery } from '../../../lib/filters';
 import {
   calculateOffset,
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
-import { checkExpenseAccess, ensureOrganizationAccess } from './expenses.helpers';
+import {
+  checkExpenseAccess,
+  EXPENSE_FILTER_REGISTRY,
+  ensureOrganizationAccess,
+} from './expenses.helpers';
 import type { CreateExpenseInput, ExpenseQuery, ExpenseResponse } from './expenses.schema';
 
 export class ExpensesService {
@@ -23,27 +28,31 @@ export class ExpensesService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
-    const conditions = [eq(expense.organizationId, organizationId)];
+    const legacyConditions = buildSimpleConditions(EXPENSE_FILTER_REGISTRY, {
+      category: query.category,
+      branchId: query.branchId,
+    });
 
-    if (query.category) {
-      conditions.push(eq(expense.category, query.category));
-    }
-
-    if (query.branchId) {
-      conditions.push(eq(expense.branchId, query.branchId));
-    }
-
+    const dateConditions: ReturnType<typeof eq>[] = [];
     if (query.startDate) {
-      conditions.push(gte(expense.createdAt, new Date(query.startDate)));
+      dateConditions.push(gte(expense.createdAt, new Date(query.startDate)));
     }
-
     if (query.endDate) {
       const endDate = new Date(query.endDate);
       endDate.setDate(endDate.getDate() + 1);
-      conditions.push(lt(expense.createdAt, endDate));
+      dateConditions.push(lt(expense.createdAt, endDate));
     }
 
-    const whereClause = and(...conditions);
+    const { where: whereClause, orderBy } = compileFilteredQuery(
+      EXPENSE_FILTER_REGISTRY,
+      {
+        search: query.search,
+        filter: query.filter,
+        sortBy: query.sortBy,
+        sortOrder: query.sortOrder,
+      },
+      [eq(expense.organizationId, organizationId), ...legacyConditions, ...dateConditions]
+    );
 
     const [expenses, countResult] = await Promise.all([
       this.db
@@ -54,13 +63,10 @@ export class ExpensesService {
         .from(expense)
         .leftJoin(branch, eq(expense.branchId, branch.id))
         .where(whereClause)
-        .orderBy(desc(expense.createdAt))
+        .orderBy(...(orderBy.length > 0 ? orderBy : [desc(expense.createdAt)]))
         .limit(limit)
         .offset(offset),
-      this.db
-        .select({ count: sql<number>`count(*)::integer` })
-        .from(expense)
-        .where(whereClause),
+      this.db.select({ count: sql<number>`count(*)::integer` }).from(expense).where(whereClause),
     ]);
 
     const serializedExpenses = expenses.map((row) =>
@@ -133,7 +139,7 @@ export class ExpensesService {
         .returning();
 
       if (!newExpense) {
-        throw new Error('Failed to create expense');
+        throw new BadRequestException('Failed to create expense');
       }
 
       let items: Array<{

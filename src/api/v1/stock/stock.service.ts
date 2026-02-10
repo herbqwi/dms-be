@@ -1,22 +1,28 @@
-import { and, asc, count, desc, eq, ilike, or, sql, sum } from 'drizzle-orm';
+import type { SQL, SQLWrapper } from 'drizzle-orm';
+import { and, asc, count, desc, eq, sql, sum } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { branch, branchStock, expense, expenseItem, stockItem } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
+import { buildSimpleConditions, compileFilteredQuery } from '../../../lib/filters';
 import {
   calculateOffset,
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
 import { pickDefinedFields } from '../../../lib/schema-helpers';
-import { checkStockItemAccess, ensureOrganizationAccess } from './stock.helpers';
+import {
+  checkStockItemAccess,
+  ensureOrganizationAccess,
+  STOCK_FILTER_REGISTRY,
+} from './stock.helpers';
 import {
   type AddBranchStockInput,
   type BranchStockResponse,
   type BulkRestockInput,
   type BulkRestockResponse,
-  computeStockStatus,
   type CreateStockItemInput,
+  computeStockStatus,
   type StockItemQueryFilters,
   type StockItemResponse,
   type StockStatus,
@@ -89,33 +95,26 @@ export class StockService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
-    const conditions = [eq(stockItem.organizationId, organizationId)];
+    const legacyConditions = buildSimpleConditions(STOCK_FILTER_REGISTRY, {
+      category: query.category,
+      vendor: query.vendor,
+    });
 
-    if (query.search) {
-      conditions.push(
-        or(
-          ilike(stockItem.name, `%${query.search}%`),
-          ilike(stockItem.sku, `%${query.search}%`),
-          ilike(stockItem.vendor, `%${query.search}%`),
-          ilike(stockItem.category, `%${query.search}%`)
-        )!
-      );
-    }
-
-    if (query.category) {
-      conditions.push(eq(stockItem.category, query.category));
-    }
-
-    if (query.vendor) {
-      conditions.push(eq(stockItem.vendor, query.vendor));
-    }
-
-    const whereClause = and(...conditions);
+    const { where: whereClause, orderBy: _orderBy } = compileFilteredQuery(
+      STOCK_FILTER_REGISTRY,
+      {
+        search: query.search,
+        filter: query.filter,
+        sortBy: query.sortBy,
+        sortOrder: query.sortOrder,
+      },
+      [eq(stockItem.organizationId, organizationId), ...legacyConditions]
+    );
 
     const sortDir = query.sortOrder === 'asc' ? asc : desc;
     const sortBy = query.sortBy ?? 'createdAt';
 
-    const sortFieldMap = {
+    const sortFieldMap: Record<string, SQLWrapper> = {
       createdAt: stockItem.createdAt,
       name: stockItem.name,
       category: stockItem.category,
@@ -123,7 +122,7 @@ export class StockService {
       vendor: stockItem.vendor,
       quantity: sql`quantity`,
       assetValue: stockItem.assetValue,
-    } as const;
+    };
 
     if (query.branchId && !query.status) {
       const baseQuery = this.db
@@ -138,11 +137,11 @@ export class StockService {
         )
         .where(whereClause);
 
-      const branchSortFieldMap = {
+      const branchSortFieldMap: Record<string, SQLWrapper> = {
         ...sortFieldMap,
         quantity: sql`quantity`,
       };
-      const orderByField = branchSortFieldMap[sortBy];
+      const orderByField = branchSortFieldMap[sortBy] ?? stockItem.createdAt;
 
       const [items, totalResult] = await Promise.all([
         baseQuery.orderBy(sortDir(orderByField)).limit(limit).offset(offset),
@@ -183,7 +182,7 @@ export class StockService {
         .where(whereClause)
         .groupBy(stockItem.id);
 
-      let havingClause;
+      let havingClause: SQL | undefined;
       if (query.status === 'out_of_stock') {
         havingClause = sql`COUNT(${branchStock.id}) = 0 OR MIN(${branchStock.quantity}) = 0`;
       } else if (query.status === 'low_stock') {
@@ -192,7 +191,7 @@ export class StockService {
         havingClause = sql`COUNT(${branchStock.id}) > 0 AND MIN(${branchStock.quantity}) > ${stockItem.lowStockThreshold}`;
       }
 
-      const statusSortFieldMap = {
+      const statusSortFieldMap: Record<string, SQLWrapper> = {
         createdAt: stockItem.createdAt,
         name: stockItem.name,
         category: stockItem.category,
@@ -200,8 +199,8 @@ export class StockService {
         vendor: stockItem.vendor,
         quantity: sql`min_quantity`,
         assetValue: stockItem.assetValue,
-      } as const;
-      const statusOrderByField = statusSortFieldMap[sortBy];
+      };
+      const statusOrderByField = statusSortFieldMap[sortBy] ?? stockItem.createdAt;
 
       const [items, totalResult] = await Promise.all([
         baseQuery
@@ -239,7 +238,7 @@ export class StockService {
       return createPaginatedResponse(serializedItems, totalResult[0]?.count ?? 0, page, limit);
     }
 
-    const defaultSortFieldMap = {
+    const defaultSortFieldMap: Record<string, SQLWrapper> = {
       createdAt: stockItem.createdAt,
       name: stockItem.name,
       category: stockItem.category,
@@ -247,8 +246,8 @@ export class StockService {
       vendor: stockItem.vendor,
       quantity: sql`total_quantity`,
       assetValue: stockItem.assetValue,
-    } as const;
-    const defaultOrderByField = defaultSortFieldMap[sortBy];
+    };
+    const defaultOrderByField = defaultSortFieldMap[sortBy] ?? stockItem.createdAt;
 
     const [items, totalResult] = await Promise.all([
       this.db
@@ -304,8 +303,8 @@ export class StockService {
       throw new NotFoundException('Stock item not found');
     }
 
-    const item = rows[0]!.stockItem;
-    const totalQuantity = Number(rows[0]!.totalQuantity);
+    const item = rows[0]?.stockItem;
+    const totalQuantity = Number(rows[0]?.totalQuantity);
 
     const branchStocks = rows
       .filter((row) => row.branchStock !== null)

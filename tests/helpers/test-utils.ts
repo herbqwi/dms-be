@@ -1,18 +1,18 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 
-import { appointmentsRoutes } from '../../src/api/v1/appointments';
 import { branchesRoutes } from '../../src/api/v1/branches';
 import { dashboardRoutes } from '../../src/api/v1/dashboard';
 import { dentistsRoutes } from '../../src/api/v1/dentists';
 import { exportsRoutes } from '../../src/api/v1/exports';
 import { invoicesRoutes } from '../../src/api/v1/invoices';
 import { organizationsRoutes } from '../../src/api/v1/organizations';
+import { patientPortalRoutes } from '../../src/api/v1/patient-portal';
 import { patientsRoutes } from '../../src/api/v1/patients';
 import { rolesRoutes } from '../../src/api/v1/roles';
 import { subscriptionRoutes } from '../../src/api/v1/subscription';
 import { treasuryRoutes } from '../../src/api/v1/treasury';
-import { treatmentPlansRoutes } from '../../src/api/v1/treatment-plans';
 import { treatmentsRoutes } from '../../src/api/v1/treatments';
+import { visitsRoutes } from '../../src/api/v1/visits';
 import type { Database } from '../../src/db';
 import { createPermissionCache, getUserPermissionsCached } from '../../src/lib/rbac';
 import { createSubscriptionCache } from '../../src/lib/subscription-limits';
@@ -151,16 +151,16 @@ export const createTestApp = (db: Database, options: TestAppOptions = {}) => {
   app.route('/patients', patientsRoutes(db));
   app.route('/dentists', dentistsRoutes(db));
   app.route('/branches', branchesRoutes(db));
-  app.route('/appointments', appointmentsRoutes(db));
+  app.route('/visits', visitsRoutes(db));
   app.route('/invoices', invoicesRoutes(db));
   app.route('/organizations', organizationsRoutes(db));
-  app.route('/treatment-plans', treatmentPlansRoutes(db));
   app.route('/treatments', treatmentsRoutes(db));
   app.route('/subscription', subscriptionRoutes(db));
   app.route('/roles', rolesRoutes(db));
   app.route('/dashboard', dashboardRoutes(db));
   app.route('/treasury', treasuryRoutes(db));
   app.route('/exports', exportsRoutes(db));
+  app.route('/patient-portal', patientPortalRoutes(db));
 
   app.onError(errorHandler);
   app.notFound(notFoundHandler);

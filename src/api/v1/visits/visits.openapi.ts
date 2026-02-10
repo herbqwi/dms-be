@@ -10,6 +10,8 @@ import {
   toothTreatmentResponseSchema,
   updateToothTreatmentSchema,
   updateVisitSchema,
+  visitByDateQuerySchema,
+  visitByDateRangeQuerySchema,
   visitListResponseSchema,
   visitQuerySchema,
   visitResponseSchema,
@@ -200,6 +202,42 @@ export const removeToothTreatmentRoute = createRoute({
     401: commonErrorResponses[401],
     403: commonErrorResponses[403],
     404: commonErrorResponses[404],
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getVisitsByDateRangeRoute = createRoute({
+  method: 'get',
+  path: '/by-date-range',
+  tags: ['Visits'],
+  summary: 'Get visits within a date range',
+  request: {
+    query: visitByDateRangeQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'Visits retrieved successfully',
+      content: { 'application/json': { schema: visitListResponseSchema } },
+    },
+    ...authErrorResponses,
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getVisitsByDateRoute = createRoute({
+  method: 'get',
+  path: '/by-date',
+  tags: ['Visits'],
+  summary: 'Get visits for a specific date',
+  request: {
+    query: visitByDateQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'Visits retrieved successfully',
+      content: { 'application/json': { schema: visitListResponseSchema } },
+    },
+    ...authErrorResponses,
   },
   security: [{ cookieAuth: [] }],
 });

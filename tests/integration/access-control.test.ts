@@ -1,17 +1,16 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Sql } from 'postgres';
 
 import { createTestDb, type TestDatabase } from '../helpers/test-db';
 import {
   createFullTestContext,
-  createTestAppointment,
   createTestBranch,
   createTestDentist,
   createTestInvoice,
   createTestPatient,
-  createTestTreatmentPlan,
+  createTestVisit,
 } from '../helpers/test-factories';
 import { createTestApp, testRoute } from '../helpers/test-utils';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 describe('Access Control', () => {
   let db: TestDatabase;
@@ -27,16 +26,14 @@ describe('Access Control', () => {
   let orgAPatientId: string;
   let orgADentistId: string;
   let orgABranchId: string;
-  let orgAAppointmentId: string;
+  let orgAVisitId: string;
   let orgAInvoiceId: string;
-  let orgATreatmentPlanId: string;
 
   let orgBPatientId: string;
   let orgBDentistId: string;
   let orgBBranchId: string;
-  let orgBAppointmentId: string;
+  let orgBVisitId: string;
   let orgBInvoiceId: string;
-  let orgBTreatmentPlanId: string;
 
   beforeAll(async () => {
     const testDb = createTestDb();
@@ -61,19 +58,11 @@ describe('Access Control', () => {
     const orgABranch = await createTestBranch(db, orgAId);
     orgABranchId = orgABranch.id;
 
-    const orgAAppointment = await createTestAppointment(db, orgAId, orgAPatientId, orgADentistId);
-    orgAAppointmentId = orgAAppointment.id;
+    const orgAVisit = await createTestVisit(db, orgAId, orgAPatientId, orgADentistId, orgABranchId);
+    orgAVisitId = orgAVisit.id;
 
     const orgAInvoice = await createTestInvoice(db, orgAId, orgAPatientId);
     orgAInvoiceId = orgAInvoice.id;
-
-    const orgATreatmentPlan = await createTestTreatmentPlan(
-      db,
-      orgAId,
-      orgAPatientId,
-      orgADentistId
-    );
-    orgATreatmentPlanId = orgATreatmentPlan.id;
 
     const orgBPatient = await createTestPatient(db, orgBId);
     orgBPatientId = orgBPatient.id;
@@ -84,19 +73,11 @@ describe('Access Control', () => {
     const orgBBranch = await createTestBranch(db, orgBId);
     orgBBranchId = orgBBranch.id;
 
-    const orgBAppointment = await createTestAppointment(db, orgBId, orgBPatientId, orgBDentistId);
-    orgBAppointmentId = orgBAppointment.id;
+    const orgBVisit = await createTestVisit(db, orgBId, orgBPatientId, orgBDentistId, orgBBranchId);
+    orgBVisitId = orgBVisit.id;
 
     const orgBInvoice = await createTestInvoice(db, orgBId, orgBPatientId);
     orgBInvoiceId = orgBInvoice.id;
-
-    const orgBTreatmentPlan = await createTestTreatmentPlan(
-      db,
-      orgBId,
-      orgBPatientId,
-      orgBDentistId
-    );
-    orgBTreatmentPlanId = orgBTreatmentPlan.id;
   });
 
   afterAll(async () => {
@@ -116,12 +97,10 @@ describe('Access Control', () => {
         { method: 'POST', path: '/dentists' },
         { method: 'GET', path: '/branches' },
         { method: 'POST', path: '/branches' },
-        { method: 'GET', path: '/appointments' },
-        { method: 'POST', path: '/appointments' },
+        { method: 'GET', path: '/visits' },
+        { method: 'POST', path: '/visits' },
         { method: 'GET', path: '/invoices' },
         { method: 'POST', path: '/invoices' },
-        { method: 'GET', path: '/treatment-plans' },
-        { method: 'POST', path: '/treatment-plans' },
       ];
 
       for (const endpoint of endpoints) {
@@ -142,9 +121,8 @@ describe('Access Control', () => {
         { method: 'POST', path: '/patients', body: { firstName: 'Test', lastName: 'User' } },
         { method: 'GET', path: '/dentists' },
         { method: 'GET', path: '/branches' },
-        { method: 'GET', path: '/appointments' },
+        { method: 'GET', path: '/visits' },
         { method: 'GET', path: '/invoices' },
-        { method: 'GET', path: '/treatment-plans' },
       ];
 
       for (const endpoint of endpoints) {
@@ -233,27 +211,27 @@ describe('Access Control', () => {
       });
     });
 
-    describe('Appointments', () => {
-      test('should return 403 when accessing appointment from another organization', async () => {
+    describe('Visits', () => {
+      test('should return 403 when accessing visit from another organization', async () => {
         const app = createTestApp(db, { userId: orgAUserId, organizationId: orgAId });
 
-        const response = await testRoute(app, 'GET', `/appointments/${orgBAppointmentId}`);
+        const response = await testRoute(app, 'GET', `/visits/${orgBVisitId}`);
         expect(response.status).toBe(403);
       });
 
-      test('should return 403 when updating appointment from another organization', async () => {
+      test('should return 403 when updating visit from another organization', async () => {
         const app = createTestApp(db, { userId: orgAUserId, organizationId: orgAId });
 
-        const response = await testRoute(app, 'PATCH', `/appointments/${orgBAppointmentId}`, {
+        const response = await testRoute(app, 'PATCH', `/visits/${orgBVisitId}`, {
           body: { status: 'cancelled' },
         });
         expect(response.status).toBe(403);
       });
 
-      test('should return 403 when deleting appointment from another organization', async () => {
+      test('should return 403 when deleting visit from another organization', async () => {
         const app = createTestApp(db, { userId: orgAUserId, organizationId: orgAId });
 
-        const response = await testRoute(app, 'DELETE', `/appointments/${orgBAppointmentId}`);
+        const response = await testRoute(app, 'DELETE', `/visits/${orgBVisitId}`);
         expect(response.status).toBe(403);
       });
     });
@@ -275,31 +253,6 @@ describe('Access Control', () => {
         expect(response.status).toBe(403);
       });
     });
-
-    describe('Treatment Plans', () => {
-      test('should return 403 when accessing treatment plan from another organization', async () => {
-        const app = createTestApp(db, { userId: orgAUserId, organizationId: orgAId });
-
-        const response = await testRoute(app, 'GET', `/treatment-plans/${orgBTreatmentPlanId}`);
-        expect(response.status).toBe(403);
-      });
-
-      test('should return 403 when updating treatment plan from another organization', async () => {
-        const app = createTestApp(db, { userId: orgAUserId, organizationId: orgAId });
-
-        const response = await testRoute(app, 'PATCH', `/treatment-plans/${orgBTreatmentPlanId}`, {
-          body: { title: 'Hacked Plan' },
-        });
-        expect(response.status).toBe(403);
-      });
-
-      test('should return 403 when deleting treatment plan from another organization', async () => {
-        const app = createTestApp(db, { userId: orgAUserId, organizationId: orgAId });
-
-        const response = await testRoute(app, 'DELETE', `/treatment-plans/${orgBTreatmentPlanId}`);
-        expect(response.status).toBe(403);
-      });
-    });
   });
 
   describe('Own Organization Access (200)', () => {
@@ -315,18 +268,11 @@ describe('Access Control', () => {
       const branchResponse = await testRoute(app, 'GET', `/branches/${orgABranchId}`);
       expect(branchResponse.status).toBe(200);
 
-      const appointmentResponse = await testRoute(app, 'GET', `/appointments/${orgAAppointmentId}`);
-      expect(appointmentResponse.status).toBe(200);
+      const visitResponse = await testRoute(app, 'GET', `/visits/${orgAVisitId}`);
+      expect(visitResponse.status).toBe(200);
 
       const invoiceResponse = await testRoute(app, 'GET', `/invoices/${orgAInvoiceId}`);
       expect(invoiceResponse.status).toBe(200);
-
-      const treatmentPlanResponse = await testRoute(
-        app,
-        'GET',
-        `/treatment-plans/${orgATreatmentPlanId}`
-      );
-      expect(treatmentPlanResponse.status).toBe(200);
     });
   });
 
@@ -364,15 +310,17 @@ describe('Access Control', () => {
       expect(data.every((b) => b.id !== orgBBranchId)).toBe(true);
     });
 
-    test('should only list appointments from own organization', async () => {
+    test('should only list visits from own organization', async () => {
       const app = createTestApp(db, { userId: orgAUserId, organizationId: orgAId });
 
-      const response = await testRoute(app, 'GET', '/appointments');
+      const response = await testRoute(app, 'GET', '/visits', {
+        query: { patientId: orgAPatientId },
+      });
 
       expect(response.status).toBe(200);
       const data = (response.body as { data: { id: string }[] }).data;
-      expect(data.some((a) => a.id === orgAAppointmentId)).toBe(true);
-      expect(data.every((a) => a.id !== orgBAppointmentId)).toBe(true);
+      expect(data.some((v) => v.id === orgAVisitId)).toBe(true);
+      expect(data.every((v) => v.id !== orgBVisitId)).toBe(true);
     });
 
     test('should only list invoices from own organization', async () => {
@@ -384,17 +332,6 @@ describe('Access Control', () => {
       const data = (response.body as { data: { id: string }[] }).data;
       expect(data.some((i) => i.id === orgAInvoiceId)).toBe(true);
       expect(data.every((i) => i.id !== orgBInvoiceId)).toBe(true);
-    });
-
-    test('should only list treatment plans from own organization', async () => {
-      const app = createTestApp(db, { userId: orgAUserId, organizationId: orgAId });
-
-      const response = await testRoute(app, 'GET', '/treatment-plans');
-
-      expect(response.status).toBe(200);
-      const data = (response.body as { data: { id: string }[] }).data;
-      expect(data.some((tp) => tp.id === orgATreatmentPlanId)).toBe(true);
-      expect(data.every((tp) => tp.id !== orgBTreatmentPlanId)).toBe(true);
     });
   });
 });

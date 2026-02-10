@@ -4,7 +4,7 @@ import { NotificationsService } from '../api/v1/notifications/notifications.serv
 import { logger } from '../config/logger';
 import type { Database } from '../db';
 import { dentist, member, patient } from '../db/schema';
-import { sseManager } from './sse-manager';
+import { broadcastNotification, broadcastPermissionChanged } from './sse';
 
 interface InvoiceNotificationData {
   invoiceId: string;
@@ -21,8 +21,8 @@ interface PaymentNotificationData {
   invoiceNumber: string;
 }
 
-interface AppointmentNotificationData {
-  appointmentId: string;
+interface VisitNotificationData {
+  visitId: string;
   patientFirstName: string;
   patientLastName: string;
   assignedByUserName: string;
@@ -59,7 +59,7 @@ export async function triggerInvoiceCreatedNotification(
       },
     });
 
-    await sseManager.broadcast(userId, organizationId, notification);
+    await broadcastNotification(userId, organizationId, notification);
   } catch (error) {
     logger.error('[Notification] Failed to trigger invoice_created notification', {
       userId,
@@ -93,7 +93,7 @@ export async function triggerPaymentReceivedNotification(
       },
     });
 
-    await sseManager.broadcast(userId, organizationId, notification);
+    await broadcastNotification(userId, organizationId, notification);
   } catch (error) {
     logger.error('[Notification] Failed to trigger payment_received notification', {
       userId,
@@ -130,7 +130,7 @@ export async function triggerFirstPatientNotification(
       metadata: {},
     });
 
-    await sseManager.broadcast(userId, organizationId, notification);
+    await broadcastNotification(userId, organizationId, notification);
   } catch (error) {
     logger.error('[Notification] Failed to trigger first_patient notification', {
       userId,
@@ -140,12 +140,12 @@ export async function triggerFirstPatientNotification(
   }
 }
 
-export async function triggerAppointmentAssignedNotification(
+export async function triggerVisitAssignedNotification(
   db: Database,
   creatorUserId: string,
   organizationId: string,
   dentistId: string,
-  data: AppointmentNotificationData
+  data: VisitNotificationData
 ): Promise<void> {
   try {
     const [dentistWithMember] = await db
@@ -168,23 +168,23 @@ export async function triggerAppointmentAssignedNotification(
     const notification = await service.createNotification({
       userId: dentistWithMember.userId,
       organizationId,
-      type: 'appointment_assigned',
-      titleKey: 'notifications.types.appointmentAssigned.title',
-      descriptionKey: 'notifications.types.appointmentAssigned.description',
+      type: 'visit_assigned',
+      titleKey: 'notifications.types.visitAssigned.title',
+      descriptionKey: 'notifications.types.visitAssigned.description',
       metadata: {
-        appointmentId: data.appointmentId,
+        visitId: data.visitId,
         patientName: `${data.patientFirstName} ${data.patientLastName}`,
         assignedBy: data.assignedByUserName,
       },
     });
 
-    await sseManager.broadcast(dentistWithMember.userId, organizationId, notification);
+    await broadcastNotification(dentistWithMember.userId, organizationId, notification);
   } catch (error) {
-    logger.error('[Notification] Failed to trigger appointment_assigned notification', {
+    logger.error('[Notification] Failed to trigger visit_assigned notification', {
       creatorUserId,
       organizationId,
       dentistId,
-      appointmentId: data.appointmentId,
+      visitId: data.visitId,
       error: error instanceof Error ? error.message : String(error),
     });
   }
@@ -220,7 +220,10 @@ export async function triggerPermissionChangedNotification(
       metadata: {},
     });
 
-    await sseManager.broadcast(memberRecord.userId, organizationId, notification);
+    await Promise.all([
+      broadcastNotification(memberRecord.userId, organizationId, notification),
+      broadcastPermissionChanged(memberRecord.userId, organizationId),
+    ]);
   } catch (error) {
     logger.error('[Notification] Failed to trigger permission_changed notification', {
       memberId,
@@ -247,7 +250,10 @@ export async function triggerPermissionChangedNotificationByUserId(
       metadata: {},
     });
 
-    await sseManager.broadcast(userId, organizationId, notification);
+    await Promise.all([
+      broadcastNotification(userId, organizationId, notification),
+      broadcastPermissionChanged(userId, organizationId),
+    ]);
   } catch (error) {
     logger.error('[Notification] Failed to trigger permission_changed notification', {
       userId,
@@ -281,7 +287,7 @@ export async function triggerExportReadyNotification(
       },
     });
 
-    await sseManager.broadcast(userId, organizationId, notification);
+    await broadcastNotification(userId, organizationId, notification);
   } catch (error) {
     logger.error('[Notification] Failed to trigger export_ready notification', {
       userId,

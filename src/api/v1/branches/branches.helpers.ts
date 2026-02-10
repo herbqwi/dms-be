@@ -1,8 +1,22 @@
 import { ERROR_MESSAGES } from '../../../config/constants';
+import { branch } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { ConflictException } from '../../../lib/exceptions';
+import type { FilterRegistry } from '../../../lib/filters';
 
 export { ensureOrganizationAccess };
+
+export const BRANCH_FILTER_REGISTRY: FilterRegistry = {
+  name: { type: 'text', column: branch.name, searchable: true, sortable: true },
+  code: { type: 'text', column: branch.code, searchable: true },
+  phone: { type: 'text', column: branch.phone, searchable: true, sortable: true },
+  email: { type: 'text', column: branch.email, searchable: true },
+  address: { type: 'text', column: branch.address, searchable: true, sortable: true },
+  city: { type: 'text', column: branch.city },
+  isActive: { type: 'boolean', column: branch.isActive, sortable: true },
+  isMain: { type: 'boolean', column: branch.isMain },
+  createdAt: { type: 'date', column: branch.createdAt, sortable: true },
+};
 
 export const checkBranchAccess = createAccessChecker('Branch', async (db, branchId) =>
   db.query.branch.findFirst({

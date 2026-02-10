@@ -1,6 +1,11 @@
 import { createRoute } from '@hono/zod-openapi';
 
-import { badRequestErrorSchema, forbiddenErrorSchema, notFoundErrorSchema, unauthorizedErrorSchema } from '../../../lib/error-schema';
+import {
+  badRequestErrorSchema,
+  forbiddenErrorSchema,
+  notFoundErrorSchema,
+  unauthorizedErrorSchema,
+} from '../../../lib/error-schema';
 import {
   changeSubscriptionRequestSchema,
   changeSubscriptionResponseSchema,
@@ -25,7 +30,8 @@ export const getStatsRoute = createRoute({
   path: '/stats',
   tags,
   summary: 'Get system-wide statistics',
-  description: 'Returns system-wide KPI metrics including total users, free trial users, total patients, and total cash managed',
+  description:
+    'Returns system-wide KPI metrics including total users, free trial users, total patients, and total cash managed',
   responses: {
     200: {
       description: 'System-wide statistics',
@@ -52,7 +58,8 @@ export const getUserChartRoute = createRoute({
   path: '/user-chart',
   tags,
   summary: 'Get user growth chart data',
-  description: 'Returns user registration counts aggregated by period (weekly or monthly) for the last 12 periods',
+  description:
+    'Returns user registration counts aggregated by period (weekly or monthly) for the last 12 periods',
   request: {
     query: userChartQuerySchema,
   },

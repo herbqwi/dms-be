@@ -30,20 +30,17 @@ export const cleanTestOrganization = async (db: TestDatabase, organizationId: st
 
   await db.delete(schema.invoice).where(eq(schema.invoice.organizationId, organizationId));
   await db.execute(sql`
-    delete from treatment_procedure
-    where treatment_plan_id in (
-      select id from treatment_plan where organization_id = ${organizationId}
-    )
+    delete from tooth_treatment where organization_id = ${organizationId}
   `);
-
-  await db
-    .delete(schema.treatmentPlan)
-    .where(eq(schema.treatmentPlan.organizationId, organizationId));
-  await db.delete(schema.appointment).where(eq(schema.appointment.organizationId, organizationId));
+  await db.execute(sql`
+    delete from visit where organization_id = ${organizationId}
+  `);
   await db.delete(schema.patient).where(eq(schema.patient.organizationId, organizationId));
-  await db.delete(schema.dentist).where(
-    sql`${schema.dentist.memberId} IN (SELECT id FROM member WHERE organization_id = ${organizationId})`
-  );
+  await db
+    .delete(schema.dentist)
+    .where(
+      sql`${schema.dentist.memberId} IN (SELECT id FROM member WHERE organization_id = ${organizationId})`
+    );
   await db.delete(schema.branch).where(eq(schema.branch.organizationId, organizationId));
   await db.delete(schema.subscription).where(eq(schema.subscription.referenceId, organizationId));
   await db.delete(schema.invitation).where(eq(schema.invitation.organizationId, organizationId));
@@ -92,8 +89,8 @@ export const seedTestOrganization = async (
 
   await db.insert(schema.member).values({
     id: `test-member-${uniqueId}`,
-    userId: testUser!.id,
-    organizationId: testOrg!.id,
+    userId: testUser?.id,
+    organizationId: testOrg?.id,
     role: 'owner',
   });
 
@@ -107,7 +104,7 @@ export const seedTestOrganization = async (
   await db.insert(schema.subscription).values({
     id: `test-sub-${uniqueId}`,
     plan: SUBSCRIPTION.PLANS[plan.toUpperCase() as keyof typeof SUBSCRIPTION.PLANS] || plan,
-    referenceId: testOrg!.id,
+    referenceId: testOrg?.id,
     status,
     periodStart: new Date(),
     periodEnd,
@@ -119,8 +116,8 @@ export const seedTestOrganization = async (
     user: testUser!,
     organization: testOrg!,
     cleanup: async () => {
-      await cleanTestOrganization(db, testOrg!.id);
-      await cleanupTestUsers(db, [testUser!.id]);
+      await cleanTestOrganization(db, testOrg?.id);
+      await cleanupTestUsers(db, [testUser?.id]);
     },
   };
 };

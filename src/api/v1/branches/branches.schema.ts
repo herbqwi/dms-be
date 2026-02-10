@@ -1,14 +1,14 @@
 import { z } from '@hono/zod-openapi';
 
 import { BRANCH, VALIDATION } from '../../../config/constants';
+import { createFilterableQuerySchema } from '../../../lib/filters';
 import {
   booleanQueryParam,
   createPaginatedResponseSchema,
-  createSortBySchema,
   sanitizedString,
-  sortOrderSchema,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
+import { BRANCH_FILTER_REGISTRY } from './branches.helpers';
 
 const phoneSchema = z
   .string()
@@ -63,15 +63,9 @@ export const branchResponseSchema = z.object({
 
 export const branchListResponseSchema = createPaginatedResponseSchema(branchResponseSchema);
 
-export const branchSortByValues = ['createdAt', 'name', 'phone', 'address', 'isActive'] as const;
-export type BranchSortBy = (typeof branchSortByValues)[number];
-
-export const branchQuerySchema = z.object({
-  search: z.string().optional(),
+export const branchQuerySchema = createFilterableQuerySchema(BRANCH_FILTER_REGISTRY).extend({
   isActive: booleanQueryParam().optional(),
   isMain: booleanQueryParam().optional(),
-  sortBy: createSortBySchema(branchSortByValues),
-  sortOrder: sortOrderSchema,
 });
 
 export type CreateBranchInput = z.infer<typeof createBranchSchema>;

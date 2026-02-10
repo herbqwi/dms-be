@@ -23,7 +23,7 @@
 - Import Zod from `@hono/zod-openapi`, not from `zod` directly
 - Group imports: external packages first, then internal modules
 - Use type imports for type-only imports: `import type { X } from 'y'`
-- ESLint auto-sorts imports - run `bun run lint:fix` if needed
+- Keep imports grouped and sorted consistently
 
 ### File Structure
 
@@ -173,8 +173,8 @@ For each endpoint, test:
 bun test                              # All tests
 bun test tests/integration/feature    # Specific feature
 bun run type-check                    # TypeScript check
-bun run lint                          # ESLint check
-bun run lint:fix                      # Auto-fix lint issues
+bun run lint                          # TypeScript validation
+bun run lint:fix                      # TypeScript validation
 ```
 
 ## OpenAPI Route Definitions

@@ -1,6 +1,5 @@
 import { accountDeletionRoutes } from './account-deletion';
 import { allergiesRoutes } from './allergies';
-import { appointmentsRoutes } from './appointments';
 import { branchesRoutes } from './branches';
 import { dashboardRoutes } from './dashboard';
 import { dentistsRoutes } from './dentists';
@@ -11,17 +10,19 @@ import { invoicesRoutes } from './invoices';
 import { notificationsRoutes } from './notifications';
 import { organizationsRoutes } from './organizations';
 import { patientAttachmentsRoutes } from './patient-attachments';
+import { patientPortalRoutes } from './patient-portal';
 import { patientsRoutes } from './patients';
 import { rolesRoutes } from './roles';
+import { sseRoutes } from './sse';
 import { stockRoutes } from './stock';
 import { subscriptionRoutes } from './subscription';
 import { superAdminRoutes } from './super-admin';
 import { treasuryRoutes } from './treasury';
 import { treatmentsRoutes } from './treatments';
-import { visitsRoutes } from './visits';
 import type { FeatureModule, PublicFeatureModule } from './types';
 import { uploadsRoutes } from './uploads';
 import { userPreferencesRoutes } from './user-preferences';
+import { visitsRoutes } from './visits';
 
 export const protectedFeatures: FeatureModule[] = [
   {
@@ -58,12 +59,6 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'dentists',
     path: '/dentists',
     routes: dentistsRoutes,
-    requiresAuth: true,
-  },
-  {
-    name: 'appointments',
-    path: '/appointments',
-    routes: appointmentsRoutes,
     requiresAuth: true,
   },
   {
@@ -154,6 +149,18 @@ export const protectedFeatures: FeatureModule[] = [
     name: 'super-admin',
     path: '/super-admin',
     routes: superAdminRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'patient-portal',
+    path: '/patient-portal',
+    routes: patientPortalRoutes,
+    requiresAuth: true,
+  },
+  {
+    name: 'sse',
+    path: '/sse',
+    routes: sseRoutes,
     requiresAuth: true,
   },
 ];

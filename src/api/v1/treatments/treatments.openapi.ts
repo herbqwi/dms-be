@@ -7,8 +7,8 @@ import {
   treatmentListResponseSchema,
   treatmentQuerySchema,
   treatmentResponseSchema,
-  treatmentsSummaryResponseSchema,
   treatmentSummaryQuerySchema,
+  treatmentsSummaryResponseSchema,
   updateTreatmentSchema,
 } from './treatments.schema';
 

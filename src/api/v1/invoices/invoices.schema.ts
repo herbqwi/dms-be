@@ -1,13 +1,13 @@
 import { z } from '@hono/zod-openapi';
 
 import { INVOICE } from '../../../config/constants';
+import { createFilterableQuerySchema } from '../../../lib/filters';
 import {
   createPaginatedResponseSchema,
-  createSortBySchema,
   sanitizedString,
-  sortOrderSchema,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
+import { INVOICE_FILTER_REGISTRY } from './invoices.helpers';
 
 const PAYMENT = {
   REFERENCE_MAX_LENGTH: 255,
@@ -62,14 +62,6 @@ export const paymentResponseSchema = z.object({
   ...timestampsSchema,
 });
 
-export const invoiceAppointmentSchema = z.object({
-  id: z.uuid(),
-  title: z.string().nullish(),
-  startTime: z.union([z.string(), z.date()]),
-  endTime: z.union([z.string(), z.date()]),
-  dentistName: z.string().nullish(),
-});
-
 export const invoiceTreatmentSchema = z.object({
   id: z.uuid(),
   treatmentName: z.string(),
@@ -105,9 +97,7 @@ export const invoiceResponseSchema = z.object({
     })
     .nullish(),
   payments: z.array(paymentResponseSchema).optional(),
-  appointments: z.array(invoiceAppointmentSchema).optional(),
   treatments: z.array(invoiceTreatmentSchema).optional(),
-  totalDurationMinutes: z.number().int().optional(),
   ...timestampsSchema,
 });
 
@@ -117,38 +107,25 @@ export const cancelInvoiceResponseSchema = invoiceResponseSchema.extend({
   refundedAmount: z.number().int(),
 });
 
-const validIncludes = ['payments', 'appointments'] as const;
+const validIncludes = ['payments', 'visitDetails'] as const;
 
 export const invoiceIncludeSchema = z
   .union([z.string(), z.array(z.string())])
   .transform((val) => {
-    if (Array.isArray(val)) {
-      return val
-        .filter((v) => validIncludes.includes(v as (typeof validIncludes)[number]))
-        .join(',');
-    }
-    return val;
+    const items = Array.isArray(val) ? val : val.split(',');
+    return items
+      .map((v) => v.trim())
+      .filter((v) => validIncludes.includes(v as (typeof validIncludes)[number]))
+      .join(',');
   })
-  .pipe(z.string().regex(/^(payments|appointments)(,(payments|appointments))*$/))
+  .pipe(z.string())
   .optional();
 
-export const invoiceSortByValues = [
-  'createdAt',
-  'invoiceNumber',
-  'totalAmount',
-  'balance',
-  'status',
-] as const;
-export type InvoiceSortBy = (typeof invoiceSortByValues)[number];
-
-export const invoiceQuerySchema = z.object({
+export const invoiceQuerySchema = createFilterableQuerySchema(INVOICE_FILTER_REGISTRY).extend({
   patientId: z.uuid().optional(),
   visitId: z.uuid().optional(),
   status: invoiceStatusSchema.optional(),
-  search: z.string().optional(),
   include: invoiceIncludeSchema,
-  sortBy: createSortBySchema(invoiceSortByValues),
-  sortOrder: sortOrderSchema,
 });
 
 export type InvoiceQueryFilters = z.infer<typeof invoiceQuerySchema>;
@@ -160,5 +137,4 @@ export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
 export type InvoiceResponse = z.infer<typeof invoiceResponseSchema>;
 export type CancelInvoiceResponse = z.infer<typeof cancelInvoiceResponseSchema>;
 export type PaymentResponse = z.infer<typeof paymentResponseSchema>;
-export type InvoiceAppointmentResponse = z.infer<typeof invoiceAppointmentSchema>;
 export type InvoiceTreatmentResponse = z.infer<typeof invoiceTreatmentSchema>;

@@ -294,7 +294,8 @@ export const getMyPermissionsRoute = createRoute({
   path: '/me/permissions',
   tags,
   summary: 'Get current user permissions',
-  description: 'Retrieves the permissions of the currently authenticated user for the active organization',
+  description:
+    'Retrieves the permissions of the currently authenticated user for the active organization',
   responses: {
     200: {
       description: 'User permissions',
@@ -344,7 +345,7 @@ export const getMemberPermissionsRoute = createRoute({
   path: '/members/{memberId}/permissions',
   tags,
   summary: 'Get member permissions',
-  description: 'Retrieves a member\'s effective permissions and custom override status',
+  description: "Retrieves a member's effective permissions and custom override status",
   request: {
     params: createTextIdParamSchema('memberId'),
   },

@@ -145,9 +145,7 @@ export class AllergiesService {
         const existingAllergies = await tx
           .select({ id: allergy.id })
           .from(allergy)
-          .where(
-            and(eq(allergy.organizationId, organizationId), inArray(allergy.id, allergyIds))
-          );
+          .where(and(eq(allergy.organizationId, organizationId), inArray(allergy.id, allergyIds)));
 
         const validIds = new Set(existingAllergies.map((a) => a.id));
 

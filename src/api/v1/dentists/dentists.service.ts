@@ -1,6 +1,5 @@
 import {
   and,
-  asc,
   between,
   count,
   desc,
@@ -16,10 +15,11 @@ import {
 } from 'drizzle-orm';
 
 import type { auth as authType } from '../../../auth';
-import type { Database } from '../../../db';
-import { appointment, dentist, member, patient, user, visit } from '../../../db/schema';
 import { DENTIST } from '../../../config/constants';
+import type { Database } from '../../../db';
+import { dentist, member, patient, user, visit } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
+import { compileFilteredQuery } from '../../../lib/filters';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -30,6 +30,7 @@ import { checkSubscriptionLimit, type SubscriptionCache } from '../../../lib/sub
 import { archiveDentistProfile } from './dentists.archive';
 import {
   checkDentistAccess,
+  DENTIST_FILTER_REGISTRY,
   ensureOrganizationAccess,
   fetchDentistWithUser,
 } from './dentists.helpers';
@@ -44,47 +45,11 @@ import type {
 } from './dentists.schema';
 
 function generateRandomDentistColor(): string {
-  return DENTIST.COLORS[Math.floor(Math.random() * DENTIST.COLORS.length)];
+  return DENTIST.COLORS[Math.floor(Math.random() * DENTIST.COLORS.length)]!;
 }
 
 export class DentistsService {
   constructor(private db: Database) {}
-
-  private buildDentistWhereClause(
-    organizationId: string,
-    query: DentistQueryFilters
-  ): ReturnType<typeof and> {
-    const conditions = [eq(member.organizationId, organizationId), isNull(dentist.deletedAt)];
-
-    if (query.specialization) {
-      conditions.push(ilike(dentist.specialization, `%${query.specialization}%`));
-    }
-
-    if (query.hasCommission === 'true') {
-      conditions.push(gt(dentist.commissionRate, 0));
-    } else if (query.hasCommission === 'false') {
-      conditions.push(eq(dentist.commissionRate, 0));
-    }
-
-    const baseWhereClause = and(...conditions);
-
-    if (query.search) {
-      const searchTerms = query.search
-        .trim()
-        .split(/\s+/)
-        .filter((term) => term.length > 0);
-
-      if (searchTerms.length > 0) {
-        const searchConditions = searchTerms.map((term) =>
-          or(ilike(user.name, `%${term}%`), ilike(user.email, `%${term}%`))
-        );
-
-        return and(baseWhereClause, ...searchConditions);
-      }
-    }
-
-    return baseWhereClause;
-  }
 
   async createDentist(
     activeOrganizationId: string | null,
@@ -165,19 +130,31 @@ export class DentistsService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
-    const whereClause = this.buildDentistWhereClause(organizationId, query);
+    const specialConditions = [
+      eq(member.organizationId, organizationId),
+      isNull(dentist.deletedAt),
+    ];
 
-    const sortDir = query.sortOrder === 'asc' ? asc : desc;
-    const sortBy = query.sortBy ?? 'createdAt';
+    if (query.specialization) {
+      specialConditions.push(ilike(dentist.specialization, `%${query.specialization}%`));
+    }
 
-    const sortFieldMap = {
-      createdAt: dentist.createdAt,
-      name: user.name,
-      phone: dentist.phone,
-      commissionRate: dentist.commissionRate,
-    } as const;
+    if (query.hasCommission === 'true') {
+      specialConditions.push(gt(dentist.commissionRate, 0));
+    } else if (query.hasCommission === 'false') {
+      specialConditions.push(eq(dentist.commissionRate, 0));
+    }
 
-    const orderByField = sortFieldMap[sortBy];
+    const { where: whereClause, orderBy } = compileFilteredQuery(
+      DENTIST_FILTER_REGISTRY,
+      {
+        search: query.search,
+        filter: query.filter,
+        sortBy: query.sortBy,
+        sortOrder: query.sortOrder,
+      },
+      specialConditions
+    );
 
     const dentistColumns = getTableColumns(dentist);
 
@@ -198,7 +175,7 @@ export class DentistsService {
         .innerJoin(member, eq(dentist.memberId, member.id))
         .innerJoin(user, eq(member.userId, user.id))
         .where(whereClause)
-        .orderBy(sortDir(orderByField))
+        .orderBy(...(orderBy.length > 0 ? orderBy : [desc(dentist.createdAt)]))
         .limit(limit)
         .offset(offset),
       this.db
@@ -242,12 +219,7 @@ export class DentistsService {
             .from(dentist)
             .innerJoin(member, eq(dentist.memberId, member.id))
             .innerJoin(user, eq(member.userId, user.id))
-            .where(
-              and(
-                eq(member.organizationId, organizationId),
-                inArray(dentist.id, missingIds)
-              )
-            );
+            .where(and(eq(member.organizationId, organizationId), inArray(dentist.id, missingIds)));
 
           result.data.push(...missingDentists);
         }
@@ -266,10 +238,7 @@ export class DentistsService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
-    const baseCondition = and(
-      eq(member.organizationId, organizationId),
-      isNull(dentist.deletedAt)
-    );
+    const baseCondition = and(eq(member.organizationId, organizationId), isNull(dentist.deletedAt));
     const searchTerms = query.search
       ? query.search
           .trim()
@@ -334,27 +303,19 @@ export class DentistsService {
 
     const slots = await this.db
       .select({
-        appointmentId: appointment.id,
+        visitId: visit.id,
         patientId: patient.id,
         patientName: sql<string>`TRIM(CONCAT(${patient.firstName}, ' ', ${patient.lastName}))`.as(
           'patient_name'
         ),
-        startTime: appointment.startTime,
-        endTime: appointment.endTime,
-        status: appointment.status,
-        visitId: visit.id,
-        visitTitle: visit.title,
+        scheduledAt: visit.scheduledAt,
+        status: visit.status,
+        title: visit.title,
       })
-      .from(appointment)
-      .innerJoin(patient, eq(appointment.patientId, patient.id))
-      .leftJoin(visit, eq(appointment.visitId, visit.id))
-      .where(
-        and(
-          eq(appointment.dentistId, dentistId),
-          between(appointment.startTime, startDate, endDate)
-        )
-      )
-      .orderBy(appointment.startTime);
+      .from(visit)
+      .innerJoin(patient, eq(visit.patientId, patient.id))
+      .where(and(eq(visit.dentistId, dentistId), between(visit.scheduledAt, startDate, endDate)))
+      .orderBy(visit.scheduledAt);
 
     return {
       dentistId,

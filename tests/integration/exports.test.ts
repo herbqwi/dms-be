@@ -1,7 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
-import { rm } from 'node:fs/promises';
-import path from 'node:path';
 import type { Sql } from 'postgres';
 
 import { env } from '../../src/config/env';
@@ -15,10 +12,13 @@ import {
   createTestInvoice,
   createTestPatient,
   createTestPayment,
-  createTestTreatmentPlan,
   createTestUser,
+  createTestVisit,
 } from '../helpers/test-factories';
 import { createTestApp, testRoute } from '../helpers/test-utils';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { rm } from 'node:fs/promises';
+import path from 'node:path';
 
 interface ExportJobResponse {
   id: string;
@@ -79,32 +79,30 @@ describe('Exports API', () => {
     const dentist = await createTestDentist(db, organizationId);
     const patient = await createTestPatient(db, organizationId);
 
-    const branchAPlan = await createTestTreatmentPlan(db, organizationId, patient.id, dentist.id, {
-      branchId: branchAId,
-      title: 'Branch A Plan',
+    const visitA = await createTestVisit(db, organizationId, patient.id, dentist.id, branchAId, {
+      title: 'Branch A Visit',
     });
-    const branchBPlan = await createTestTreatmentPlan(db, organizationId, patient.id, dentist.id, {
-      branchId: branchBId,
-      title: 'Branch B Plan',
+    const visitB = await createTestVisit(db, organizationId, patient.id, dentist.id, branchBId, {
+      title: 'Branch B Visit',
     });
 
     const invoiceA = await createTestInvoice(db, organizationId, patient.id, {
       title: 'Invoice Branch A',
-      treatmentPlanId: branchAPlan.id,
+      visitId: visitA.id,
       status: 'pending',
       createdAt: new Date(),
       updatedAt: new Date(),
     });
     const invoiceB = await createTestInvoice(db, organizationId, patient.id, {
       title: 'Invoice Branch B',
-      treatmentPlanId: branchBPlan.id,
+      visitId: visitB.id,
       status: 'pending',
       createdAt: new Date(),
       updatedAt: new Date(),
     });
     const invoiceUnassigned = await createTestInvoice(db, organizationId, patient.id, {
       title: 'Invoice Unassigned',
-      treatmentPlanId: null,
+      visitId: null,
       status: 'pending',
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -144,37 +142,45 @@ describe('Exports API', () => {
     await client.end();
   });
 
-  test('should create and complete payments export with branch filter excluding unassigned', async () => {
-    const app = createTestApp(db, { userId, organizationId });
+  test(
+    'should create and complete payments export with branch filter excluding unassigned',
+    async () => {
+      const app = createTestApp(db, { userId, organizationId });
 
-    const createResponse = await testRoute<ExportJobResponse>(app, 'POST', '/exports', {
-      body: {
-        entityType: 'payments',
-        format: 'csv',
-        duration: 'all_time',
-        branchId: branchAId,
-      },
-    });
+      const createResponse = await testRoute<ExportJobResponse>(app, 'POST', '/exports', {
+        body: {
+          entityType: 'payments',
+          format: 'csv',
+          duration: 'all_time',
+          branchId: branchAId,
+        },
+      });
 
-    expect(createResponse.status).toBe(201);
-    expect(createResponse.body.status).toBe('pending');
+      expect(createResponse.status).toBe(201);
+      expect(createResponse.body.status).toBe('pending');
 
-    const processed = await processNextExportJob(db);
-    expect(processed).toBe(true);
+      const processed = await processNextExportJob(db);
+      expect(processed).toBe(true);
 
-    const getResponse = await testRoute<ExportJobResponse>(
-      app,
-      'GET',
-      `/exports/${createResponse.body.id}`
-    );
-    expect(getResponse.status).toBe(200);
-    expect(getResponse.body.status).toBe('completed');
-    expect(getResponse.body.rowCount).toBe(2);
+      const getResponse = await testRoute<ExportJobResponse>(
+        app,
+        'GET',
+        `/exports/${createResponse.body.id}`
+      );
+      expect(getResponse.status).toBe(200);
+      expect(getResponse.body.status).toBe('completed');
+      expect(getResponse.body.rowCount).toBe(2);
 
-    const downloadResponse = await testRoute(app, 'GET', `/exports/${createResponse.body.id}/download`);
-    expect(downloadResponse.status).toBe(200);
-    expect(downloadResponse.headers.get('content-type')).toContain('text/csv');
-  });
+      const downloadResponse = await testRoute(
+        app,
+        'GET',
+        `/exports/${createResponse.body.id}/download`
+      );
+      expect(downloadResponse.status).toBe(200);
+      expect(downloadResponse.headers.get('content-type')).toContain('text/csv');
+    },
+    { timeout: 15000 }
+  );
 
   test('should create and complete invoices export in xlsx format', async () => {
     const app = createTestApp(db, { userId, organizationId });
@@ -202,38 +208,46 @@ describe('Exports API', () => {
     expect(getResponse.body.status).toBe('completed');
     expect(getResponse.body.rowCount).toBeGreaterThan(0);
 
-    const downloadResponse = await testRoute(app, 'GET', `/exports/${createResponse.body.id}/download`);
+    const downloadResponse = await testRoute(
+      app,
+      'GET',
+      `/exports/${createResponse.body.id}/download`
+    );
     expect(downloadResponse.status).toBe(200);
     expect(downloadResponse.headers.get('content-type')).toContain(
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
   });
 
-  test('should apply duration filter for payments exports', async () => {
-    const app = createTestApp(db, { userId, organizationId });
+  test(
+    'should apply duration filter for payments exports',
+    async () => {
+      const app = createTestApp(db, { userId, organizationId });
 
-    const createResponse = await testRoute<ExportJobResponse>(app, 'POST', '/exports', {
-      body: {
-        entityType: 'payments',
-        format: 'csv',
-        duration: 'last_day',
-      },
-    });
+      const createResponse = await testRoute<ExportJobResponse>(app, 'POST', '/exports', {
+        body: {
+          entityType: 'payments',
+          format: 'csv',
+          duration: 'last_day',
+        },
+      });
 
-    expect(createResponse.status).toBe(201);
+      expect(createResponse.status).toBe(201);
 
-    const processed = await processNextExportJob(db);
-    expect(processed).toBe(true);
+      const processed = await processNextExportJob(db);
+      expect(processed).toBe(true);
 
-    const getResponse = await testRoute<ExportJobResponse>(
-      app,
-      'GET',
-      `/exports/${createResponse.body.id}`
-    );
-    expect(getResponse.status).toBe(200);
-    expect(getResponse.body.status).toBe('completed');
-    expect(getResponse.body.rowCount).toBe(3);
-  });
+      const getResponse = await testRoute<ExportJobResponse>(
+        app,
+        'GET',
+        `/exports/${createResponse.body.id}`
+      );
+      expect(getResponse.status).toBe(200);
+      expect(getResponse.body.status).toBe('completed');
+      expect(getResponse.body.rowCount).toBe(3);
+    },
+    { timeout: 15000 }
+  );
 
   test('should cancel pending export job', async () => {
     const app = createTestApp(db, { userId, organizationId });

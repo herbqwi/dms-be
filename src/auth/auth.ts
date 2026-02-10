@@ -15,6 +15,7 @@ import {
   getOtpVerificationEmailTemplate,
   getVerificationEmailTemplate,
 } from '../services/email-templates';
+import { downloadAndUploadImage } from '../services/storage';
 import { createOrganizationPlugin } from './auth-organization';
 import { createStripePlugin, stripeClient } from './auth-stripe';
 
@@ -33,6 +34,7 @@ const sendEmailSafe = async (to: string, subject: string, html: string): Promise
 export { stripeClient };
 
 const isGoogleOAuthEnabled = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+const isFacebookOAuthEnabled = true;
 
 export function generateInvitationCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -47,6 +49,90 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, {
     provider: 'pg',
   }),
+  databaseHooks: {
+    account: {
+      create: {
+        after: async (account) => {
+          if (account.providerId === 'google' || account.providerId === 'facebook') {
+            try {
+              await db
+                .update(user)
+                .set({ emailVerified: true })
+                .where(eq(user.id, account.userId));
+              logger.info('Auto-verified email for social login user', {
+                userId: account.userId,
+                provider: account.providerId,
+              });
+            } catch (error) {
+              logger.error('Failed to auto-verify email for social login user', {
+                userId: account.userId,
+                provider: account.providerId,
+                error: error instanceof Error ? error.message : 'Unknown error',
+              });
+            }
+          }
+        },
+      },
+    },
+    user: {
+      create: {
+        after: async (createdUser) => {
+          if (!createdUser.image) {
+            return;
+          }
+
+          const isFacebookDefaultAvatar = createdUser.image.includes(
+            'platform-lookaside.fbsbx.com/platform/profilepic'
+          );
+
+          if (isFacebookDefaultAvatar) {
+            await db.update(user).set({ image: null }).where(eq(user.id, createdUser.id));
+            logger.info('Cleared Facebook default avatar for user', {
+              userId: createdUser.id,
+            });
+            return;
+          }
+
+          const isSocialProviderImage =
+            createdUser.image.includes('facebook.com') ||
+            createdUser.image.includes('fbcdn.net') ||
+            createdUser.image.includes('googleusercontent.com') ||
+            createdUser.image.includes('graph.facebook.com');
+
+          if (!isSocialProviderImage) {
+            return;
+          }
+
+          try {
+            const uploadedImageUrl = await downloadAndUploadImage(createdUser.image, {
+              folder: `users/${createdUser.id}`,
+              fileName: 'avatar',
+              resize: 'medium',
+              outputFormat: 'webp',
+            });
+
+            if (uploadedImageUrl) {
+              await db
+                .update(user)
+                .set({ image: uploadedImageUrl })
+                .where(eq(user.id, createdUser.id));
+              logger.info('Uploaded social provider image to S3', {
+                userId: createdUser.id,
+                originalUrl: createdUser.image,
+                newUrl: uploadedImageUrl,
+              });
+            }
+          } catch (error) {
+            logger.error('Failed to upload social provider image', {
+              userId: createdUser.id,
+              imageUrl: createdUser.image,
+              error: error instanceof Error ? error.message : 'Unknown error',
+            });
+          }
+        },
+      },
+    },
+  },
   user: {
     deleteUser: {
       enabled: true,
@@ -79,6 +165,17 @@ export const auth = betterAuth({
       clientId: env.GOOGLE_CLIENT_ID || '',
       clientSecret: env.GOOGLE_CLIENT_SECRET || '',
       enabled: isGoogleOAuthEnabled,
+    },
+    facebook: {
+      clientId: '1845383339449456',
+      clientSecret: 'ea4a44df5bf615f8ab2f25a13ac448bc',
+      enabled: isFacebookOAuthEnabled,
+    },
+  },
+  account: {
+    accountLinking: {
+      enabled: true,
+      trustedProviders: ['google', 'facebook'],
     },
   },
   secret: env.BETTER_AUTH_SECRET,
@@ -120,6 +217,33 @@ export const auth = betterAuth({
       } catch (error) {
         logger.error('Error checking/deleting unverified user during sign-up', {
           email,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }),
+    after: createAuthMiddleware(async (ctx) => {
+      if (!ctx.path.startsWith('/callback/')) {
+        return;
+      }
+      const sessionUser = ctx.context.newSession?.user || ctx.context.session?.user;
+      if (!sessionUser?.id) {
+        return;
+      }
+      if (sessionUser.emailVerified) {
+        return;
+      }
+      try {
+        await db
+          .update(user)
+          .set({ emailVerified: true })
+          .where(eq(user.id, sessionUser.id));
+        logger.info('Auto-verified email for social login user on callback', {
+          userId: sessionUser.id,
+          email: sessionUser.email,
+        });
+      } catch (error) {
+        logger.error('Failed to auto-verify email on social callback', {
+          userId: sessionUser.id,
           error: error instanceof Error ? error.message : 'Unknown error',
         });
       }

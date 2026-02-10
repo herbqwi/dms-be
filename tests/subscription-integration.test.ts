@@ -1,4 +1,3 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 
 import { auth, stripeClient } from '../src/auth';
@@ -11,6 +10,7 @@ import {
   getActiveSubscription,
   getSubscriptionInfo,
 } from '../src/lib/subscription-limits';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 const isStripeConfigured = !!(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET);
 
@@ -79,7 +79,7 @@ describe('Subscription Limit Logic Tests', () => {
           periodEnd: trialEnd,
         })
         .returning();
-      trialSubId = created!.id;
+      trialSubId = created?.id;
     });
 
     afterAll(async () => {
@@ -137,7 +137,7 @@ describe('Subscription Limit Logic Tests', () => {
           periodEnd: expiredTrialEnd,
         })
         .returning();
-      expiredSubId = created!.id;
+      expiredSubId = created?.id;
     });
 
     afterAll(async () => {
@@ -184,7 +184,7 @@ describe('Subscription Limit Logic Tests', () => {
           periodEnd,
         })
         .returning();
-      activeSubId = created!.id;
+      activeSubId = created?.id;
     });
 
     afterAll(async () => {
@@ -229,7 +229,7 @@ describe('Subscription Limit Logic Tests', () => {
           periodEnd: periodEnd,
         })
         .returning();
-      upgradeSubId = created!.id;
+      upgradeSubId = created?.id;
     });
 
     afterAll(async () => {
@@ -294,7 +294,7 @@ describe('Subscription Limit Logic Tests', () => {
           cancelAtPeriodEnd: false,
         })
         .returning();
-      cancelSubId = created!.id;
+      cancelSubId = created?.id;
     });
 
     afterAll(async () => {
@@ -365,7 +365,7 @@ describe('Subscription Limit Logic Tests', () => {
           cancelAtPeriodEnd: true,
         })
         .returning();
-      restoreSubId = created!.id;
+      restoreSubId = created?.id;
     });
 
     afterAll(async () => {
@@ -416,7 +416,7 @@ describe('Subscription Limit Logic Tests', () => {
           periodEnd: periodEnd,
         })
         .returning();
-      paymentSubId = created!.id;
+      paymentSubId = created?.id;
     });
 
     afterAll(async () => {

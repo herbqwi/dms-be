@@ -79,11 +79,14 @@ export type NullableFieldsOf<T> = {
 export const sortOrderValues = ['asc', 'desc'] as const;
 export type SortOrder = (typeof sortOrderValues)[number];
 
-export const sortOrderSchema = z.enum(sortOrderValues).optional().openapi({
-  param: { name: 'sortOrder', in: 'query' },
-  example: 'desc',
-  description: 'Sort order (asc or desc, defaults to desc)',
-});
+export const sortOrderSchema = z
+  .enum(sortOrderValues)
+  .optional()
+  .openapi({
+    param: { name: 'sortOrder', in: 'query' },
+    example: 'desc',
+    description: 'Sort order (asc or desc, defaults to desc)',
+  });
 
 export const createSortBySchema = <T extends readonly [string, ...string[]]>(
   sortFields: T,
@@ -100,11 +103,14 @@ export const createSortBySchema = <T extends readonly [string, ...string[]]>(
 };
 
 export const createSortOrderSchema = (paramName = 'sortOrder') => {
-  return z.enum(sortOrderValues).optional().openapi({
-    param: { name: paramName, in: 'query' },
-    example: 'desc',
-    description: 'Sort order (asc or desc, defaults to desc)',
-  });
+  return z
+    .enum(sortOrderValues)
+    .optional()
+    .openapi({
+      param: { name: paramName, in: 'query' },
+      example: 'desc',
+      description: 'Sort order (asc or desc, defaults to desc)',
+    });
 };
 
 export type SortingQuery<T extends string = string> = {
@@ -112,5 +118,4 @@ export type SortingQuery<T extends string = string> = {
   sortOrder?: SortOrder;
 };
 
-export const booleanQueryParam = () =>
-  z.enum(['true', 'false']).transform((val) => val === 'true');
+export const booleanQueryParam = () => z.enum(['true', 'false']).transform((val) => val === 'true');

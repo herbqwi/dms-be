@@ -5,8 +5,8 @@ import {
   type ImageSize,
   isStorageEnabled,
   STORAGE_CONFIG,
-  uploadImage,
   type UploadResult,
+  uploadImage,
 } from '../../../services/storage';
 import type { PresignedUploadInput, UploadCategory, UploadImageInput } from './uploads.schema';
 

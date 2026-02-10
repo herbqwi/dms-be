@@ -1,9 +1,6 @@
 import { createRoute } from '@hono/zod-openapi';
 
-import {
-  badRequestErrorSchema,
-  unauthorizedErrorSchema,
-} from '../../../lib/error-schema';
+import { badRequestErrorSchema, unauthorizedErrorSchema } from '../../../lib/error-schema';
 import {
   updateUserPreferencesSchema,
   userPreferencesResponseSchema,

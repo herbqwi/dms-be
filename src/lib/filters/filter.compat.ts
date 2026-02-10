@@ -17,7 +17,8 @@ export const buildSearchCondition = (
     .filter((word) => word.length > 0);
   if (words.length === 0) return undefined;
   const wordConditions = words.map((word) => {
-    const searchPattern = `%${word}%`;
+    const escaped = word.replace(/[%_\\]/g, (char) => `\\${char}`);
+    const searchPattern = `%${escaped}%`;
     const columnConditions = columns.map((col) => ilike(col, searchPattern));
     return or(...columnConditions);
   });

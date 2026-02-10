@@ -1,14 +1,14 @@
 import { z } from '@hono/zod-openapi';
 
 import { PATIENT } from '../../../config/constants';
+import { createFilterableQuerySchema } from '../../../lib/filters';
 import {
   booleanQueryParam,
   createPaginatedResponseSchema,
-  createSortBySchema,
   sanitizedString,
-  sortOrderSchema,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
+import { PATIENT_FILTER_REGISTRY } from './patients.helpers';
 
 const phoneSchema = z
   .string()
@@ -64,6 +64,9 @@ export const patientResponseSchema = z.object({
   primaryDentistId: z.uuid().nullish(),
   organizationId: z.string(),
   isActive: z.boolean(),
+  userId: z.string().nullish(),
+  linkCode: z.string(),
+  linkToken: z.string(),
   status: patientStatusSchema.optional(),
   totalPaid: z.number().int().default(0),
   totalUnpaid: z.number().int().default(0),
@@ -83,6 +86,11 @@ export const patientResponseSchema = z.object({
   ...timestampsSchema,
 });
 
+export const regenerateLinkResponseSchema = z.object({
+  linkCode: z.string(),
+  linkToken: z.string(),
+});
+
 export const patientSummarySchema = z.object({
   id: z.uuid(),
   customId: z.string().nullish(),
@@ -94,26 +102,11 @@ export const patientSummarySchema = z.object({
 export const patientListResponseSchema = createPaginatedResponseSchema(patientResponseSchema);
 export const patientSummaryListResponseSchema = createPaginatedResponseSchema(patientSummarySchema);
 
-export const patientSortByValues = [
-  'createdAt',
-  'firstName',
-  'lastName',
-  'phone',
-  'totalPaid',
-  'totalUnpaid',
-  'status',
-  'lastVisitAt',
-] as const;
-export type PatientSortBy = (typeof patientSortByValues)[number];
-
-export const patientQuerySchema = z.object({
-  search: z.string().optional(),
+export const patientQuerySchema = createFilterableQuerySchema(PATIENT_FILTER_REGISTRY).extend({
   primaryDentistId: z.uuid().optional(),
   isActive: booleanQueryParam().optional(),
   status: patientStatusSchema.optional(),
   mustInclude: z.string().optional(),
-  sortBy: createSortBySchema(patientSortByValues),
-  sortOrder: sortOrderSchema,
 });
 
 export const toothHistoryQuerySchema = z.object({

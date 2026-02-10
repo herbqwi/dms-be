@@ -1,9 +1,6 @@
 import { z } from '@hono/zod-openapi';
 
-import {
-  createPaginatedResponseSchema,
-  timestampsSchema,
-} from '../../../lib/schema-helpers';
+import { createPaginatedResponseSchema, timestampsSchema } from '../../../lib/schema-helpers';
 
 export const exportEntityTypeSchema = z.enum(['payments', 'invoices']);
 export const exportFileFormatSchema = z.enum(['csv', 'xlsx']);

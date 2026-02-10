@@ -1,5 +1,9 @@
+import { eq } from 'drizzle-orm';
+
 import { PERMISSIONS } from '../../../config/constants';
 import type { Database } from '../../../db';
+import { patient, visit } from '../../../db/schema';
+import { triggerVisitAssignedNotification } from '../../../lib/notification-triggers';
 import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { requireParam, withOrganizationAndPermission } from '../../../lib/route-helpers';
 import { requireAuth } from '../../../middlewares/auth';
@@ -9,6 +13,8 @@ import {
   deleteVisitRoute,
   getToothHistoryRoute,
   getVisitRoute,
+  getVisitsByDateRangeRoute,
+  getVisitsByDateRoute,
   getVisitsRoute,
   removeToothTreatmentRoute,
   syncVisitInvoicesRoute,
@@ -24,40 +30,62 @@ export const visitsRoutes = (db: Database) => {
   app.use('*', requireAuth);
 
   app.openapi(createVisitRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_CREATE
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_CREATE);
+    const userId = c.get('user')?.id;
+    const userName = c.get('user')?.name ?? '';
     const input = c.req.valid('json');
     const result = await visitsService.createVisit(organizationId, input);
+
+    if (userId && input.dentistId) {
+      const [patientRow] = await db
+        .select({ firstName: patient.firstName, lastName: patient.lastName })
+        .from(patient)
+        .where(eq(patient.id, input.patientId))
+        .limit(1);
+
+      if (patientRow) {
+        triggerVisitAssignedNotification(db, userId, organizationId, input.dentistId, {
+          visitId: result.id,
+          patientFirstName: patientRow.firstName,
+          patientLastName: patientRow.lastName,
+          assignedByUserName: userName,
+        });
+      }
+    }
+
     return c.json(result, 201);
   });
 
   app.openapi(getVisitsRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_READ
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_READ);
     const { patientId, status } = c.req.valid('query');
     const result = await visitsService.getVisits(organizationId, patientId, status);
     return c.json(result, 200);
   });
 
+  app.openapi(getVisitsByDateRangeRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_READ);
+    const query = c.req.valid('query');
+    const result = await visitsService.getVisitsByDateRange(organizationId, query);
+    return c.json(result, 200);
+  });
+
+  app.openapi(getVisitsByDateRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_READ);
+    const query = c.req.valid('query');
+    const result = await visitsService.getVisitsByDate(organizationId, query);
+    return c.json(result, 200);
+  });
+
   app.openapi(syncVisitInvoicesRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.INVOICES_CREATE
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.INVOICES_CREATE);
     const input = c.req.valid('json');
     const result = await visitsService.syncVisitInvoices(organizationId, input);
     return c.json(result, 200);
   });
 
   app.openapi(getVisitRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_READ
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_READ);
     const params = c.req.valid('param');
     const visitId = requireParam(params, 'visitId');
     const result = await visitsService.getVisitById(organizationId, visitId);
@@ -65,22 +93,47 @@ export const visitsRoutes = (db: Database) => {
   });
 
   app.openapi(updateVisitRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_UPDATE
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_UPDATE);
+    const userId = c.get('user')?.id;
+    const userName = c.get('user')?.name ?? '';
     const params = c.req.valid('param');
     const visitId = requireParam(params, 'visitId');
     const input = c.req.valid('json');
+
+    let previousDentistId: string | null = null;
+    if (input.dentistId) {
+      const [existing] = await db
+        .select({ dentistId: visit.dentistId })
+        .from(visit)
+        .where(eq(visit.id, visitId))
+        .limit(1);
+      previousDentistId = existing?.dentistId ?? null;
+    }
+
     const result = await visitsService.updateVisit(organizationId, visitId, input);
+
+    if (userId && input.dentistId && input.dentistId !== previousDentistId) {
+      const [patientRow] = await db
+        .select({ firstName: patient.firstName, lastName: patient.lastName })
+        .from(patient)
+        .where(eq(patient.id, result.patientId))
+        .limit(1);
+
+      if (patientRow) {
+        triggerVisitAssignedNotification(db, userId, organizationId, input.dentistId, {
+          visitId: result.id,
+          patientFirstName: patientRow.firstName,
+          patientLastName: patientRow.lastName,
+          assignedByUserName: userName,
+        });
+      }
+    }
+
     return c.json(result, 200);
   });
 
   app.openapi(deleteVisitRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_DELETE
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_DELETE);
     const params = c.req.valid('param');
     const visitId = requireParam(params, 'visitId');
     await visitsService.deleteVisit(organizationId, visitId);
@@ -88,10 +141,7 @@ export const visitsRoutes = (db: Database) => {
   });
 
   app.openapi(addToothTreatmentRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_UPDATE
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_UPDATE);
     const params = c.req.valid('param');
     const visitId = requireParam(params, 'visitId');
     const input = c.req.valid('json');
@@ -100,10 +150,7 @@ export const visitsRoutes = (db: Database) => {
   });
 
   app.openapi(updateToothTreatmentRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_UPDATE
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_UPDATE);
     const params = c.req.valid('param');
     const visitId = requireParam(params, 'visitId');
     const toothTreatmentId = requireParam(params, 'toothTreatmentId');
@@ -118,10 +165,7 @@ export const visitsRoutes = (db: Database) => {
   });
 
   app.openapi(removeToothTreatmentRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_UPDATE
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_UPDATE);
     const params = c.req.valid('param');
     const visitId = requireParam(params, 'visitId');
     const toothTreatmentId = requireParam(params, 'toothTreatmentId');
@@ -130,10 +174,7 @@ export const visitsRoutes = (db: Database) => {
   });
 
   app.openapi(getToothHistoryRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_READ
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_READ);
     const params = c.req.valid('param');
     const patientId = requireParam(params, 'patientId');
     const result = await visitsService.getToothHistory(organizationId, patientId);

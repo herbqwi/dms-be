@@ -208,7 +208,7 @@ export const DEMO_BRANCHES = [
     code: 'HBN',
     phone: '+97022220000',
     email: 'hebron@demo-clinic.ps',
-    address: 'شارع عين سارة',
+    address: 'الخليل : طلعة دعيس - عمارة الصفا والمروة',
     city: 'الخليل',
     state: 'الخليل',
     postalCode: '00970',

@@ -4,7 +4,10 @@ export const superAdminStatsResponseSchema = z.object({
   totalUsers: z.number().int(),
   freeTrialUsers: z.number().int(),
   totalPatients: z.number().int(),
-  totalCashManaged: z.number().int().describe('Total paid amount from all invoices in agorot/cents'),
+  totalCashManaged: z
+    .number()
+    .int()
+    .describe('Total paid amount from all invoices in agorot/cents'),
 });
 
 export const userChartPeriodEnum = z.enum(['weekly', 'monthly']);

@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 
 import { dentist, patient } from '../../../db/schema';
-import { deleteFutureAppointmentsForDentist } from '../../../lib/appointment-archival';
+import { cancelFutureVisitsForDentist } from '../../../lib/visit-archival';
 
 interface DentistArchiveExecutor {
   update: (...args: any[]) => any;
@@ -13,7 +13,7 @@ export const archiveDentistProfile = async (
   organizationId: string,
   dentistId: string
 ): Promise<void> => {
-  await deleteFutureAppointmentsForDentist(db, organizationId, dentistId);
+  await cancelFutureVisitsForDentist(db, organizationId, dentistId);
 
   await db
     .update(dentist)

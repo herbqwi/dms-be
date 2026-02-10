@@ -2,12 +2,7 @@ import { rateLimiter as honoRateLimiter } from 'hono-rate-limiter';
 
 import { RATE_LIMIT } from '../config/constants';
 
-export const rateLimiter = (
-  options: {
-    windowMs?: number;
-    limit?: number;
-  } = {}
-) => {
+export const rateLimiter = (options: { windowMs?: number; limit?: number } = {}) => {
   return honoRateLimiter({
     windowMs: options.windowMs || RATE_LIMIT.WINDOW_MS,
     limit: options.limit || RATE_LIMIT.MAX_REQUESTS,

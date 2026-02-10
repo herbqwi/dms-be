@@ -8,9 +8,7 @@ export const dentist = pgTable(
   'dentist',
   {
     id: uuid('id').defaultRandom().primaryKey(),
-    memberId: text('member_id')
-      .notNull()
-      .references(() => member.id, { onDelete: 'cascade' }),
+    memberId: text('member_id').references(() => member.id, { onDelete: 'set null' }),
     licenseNumber: text('license_number'),
     specialization: text('specialization'),
     phone: text('phone'),
@@ -21,9 +19,7 @@ export const dentist = pgTable(
     ...timestamps,
   },
   (table) => [
-    index('dentist_member_active_idx')
-      .on(table.memberId)
-      .where(sql`${table.deletedAt} IS NULL`),
+    index('dentist_member_active_idx').on(table.memberId).where(sql`${table.deletedAt} IS NULL`),
     unique('dentist_member_unique').on(table.memberId),
     check(
       'dentist_commission_rate_check',

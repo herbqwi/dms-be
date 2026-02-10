@@ -1,7 +1,5 @@
 import { subDays, subMonths, subWeeks, subYears } from 'date-fns';
 import { and, asc, eq, gte, inArray, type SQL, sql } from 'drizzle-orm';
-import { mkdir, unlink } from 'node:fs/promises';
-import path from 'node:path';
 import XLSX from 'xlsx';
 
 import { env } from '../../config/env';
@@ -17,6 +15,8 @@ import {
   visit,
 } from '../../db/schema';
 import { triggerExportReadyNotification } from '../notification-triggers';
+import { mkdir, unlink } from 'node:fs/promises';
+import path from 'node:path';
 
 interface ExportDataset {
   headers: string[];
@@ -24,7 +24,7 @@ interface ExportDataset {
 }
 
 const EXPORT_ROOT = path.resolve(env.EXPORTS_DIR);
-const MIN_EXPORT_PROCESSING_TIME_MS = 2000;
+const MIN_EXPORT_PROCESSING_TIME_MS = 200;
 
 const sleep = async (ms: number): Promise<void> => {
   if (ms <= 0) {
@@ -151,7 +151,10 @@ const buildPaymentsDataset = async (
       invoiceTitle: invoice.title,
       invoiceStatus: invoice.status,
       invoiceTotalAmount: invoice.totalAmount,
-      invoicePaidAmount: sql<number>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::integer`.as('invoice_paid_amount'),
+      invoicePaidAmount:
+        sql<number>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::integer`.as(
+          'invoice_paid_amount'
+        ),
       invoiceDueDate: invoice.dueDate,
       patientId: patient.id,
       patientCustomId: patient.customId,
@@ -317,7 +320,10 @@ const buildInvoicesDataset = async (
       invoiceTitle: invoice.title,
       invoiceStatus: invoice.status,
       invoiceTotalAmount: invoice.totalAmount,
-      invoicePaidAmount: sql<number>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::integer`.as('invoice_paid_amount'),
+      invoicePaidAmount:
+        sql<number>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::integer`.as(
+          'invoice_paid_amount'
+        ),
       invoiceDueDate: invoice.dueDate,
       invoiceNotes: invoice.notes,
       invoiceCreatedAt: invoice.createdAt,

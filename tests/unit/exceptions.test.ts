@@ -1,5 +1,3 @@
-import { describe, expect, it } from 'bun:test';
-
 import {
   BadRequestException,
   ConflictException,
@@ -10,6 +8,7 @@ import {
   UnauthorizedException,
   ValidationException,
 } from '../../src/lib/exceptions';
+import { describe, expect, it } from 'bun:test';
 
 describe('Exception Classes', () => {
   describe('BadRequestException', () => {

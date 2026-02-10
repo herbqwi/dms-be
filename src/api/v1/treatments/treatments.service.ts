@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq } from 'drizzle-orm';
 import type { Database } from '../../../db';
 import { treatment } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
-import { buildSearchCondition } from '../../../lib/filters';
+import { buildSimpleConditions, compileFilteredQuery } from '../../../lib/filters';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -14,6 +14,7 @@ import {
   checkTreatmentAccess,
   ensureOrganizationAccess,
   handleTreatmentDuplicateError,
+  TREATMENT_FILTER_REGISTRY,
 } from './treatments.helpers';
 import type {
   CreateTreatmentInput,
@@ -66,42 +67,32 @@ export class TreatmentsService {
   ): Promise<PaginatedResponse<TreatmentResponse>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
-    const conditions = [eq(treatment.organizationId, organizationId)];
 
-    if (query.isActive !== undefined) {
-      conditions.push(eq(treatment.isActive, query.isActive));
-    }
+    const legacyConditions = buildSimpleConditions(TREATMENT_FILTER_REGISTRY, {
+      isActive: query.isActive,
+    });
 
-    const searchCondition = buildSearchCondition(query.search, [
-      treatment.name,
-      treatment.code,
-      treatment.description,
-    ]);
-    if (searchCondition) {
-      conditions.push(searchCondition);
-    }
-
-    const whereClause = and(...conditions);
-    const sortDir = query.sortOrder === 'asc' ? asc : desc;
-    const sortBy = query.sortBy ?? 'createdAt';
-    const sortFieldMap = {
-      createdAt: treatment.createdAt,
-      updatedAt: treatment.updatedAt,
-      name: treatment.name,
-      code: treatment.code,
-      price: treatment.price,
-      sortOrder: treatment.sortOrder,
-      isActive: treatment.isActive,
-    } as const;
-
-    const orderByField = sortFieldMap[sortBy];
+    const { where: whereClause, orderBy } = compileFilteredQuery(
+      TREATMENT_FILTER_REGISTRY,
+      {
+        search: query.search,
+        filter: query.filter,
+        sortBy: query.sortBy,
+        sortOrder: query.sortOrder,
+      },
+      [eq(treatment.organizationId, organizationId), ...legacyConditions]
+    );
 
     const [treatments, totalResult] = await Promise.all([
       this.db
         .select()
         .from(treatment)
         .where(whereClause)
-        .orderBy(sortDir(orderByField), asc(treatment.name))
+        .orderBy(
+          ...(orderBy.length > 0
+            ? [...orderBy, asc(treatment.name)]
+            : [desc(treatment.createdAt), asc(treatment.name)])
+        )
         .limit(limit)
         .offset(offset),
       this.db.select({ count: count() }).from(treatment).where(whereClause),

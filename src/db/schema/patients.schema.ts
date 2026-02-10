@@ -1,5 +1,6 @@
 import { boolean, date, index, pgEnum, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
 
+import { user } from './auth.schema';
 import { dentist } from './dentists.schema';
 import { timestamps } from './helpers';
 import { organization } from './organization.schema';
@@ -31,6 +32,9 @@ export const patient = pgTable(
     organizationId: text('organization_id')
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
+    userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
+    linkCode: text('link_code').notNull().unique(),
+    linkToken: uuid('link_token').notNull().defaultRandom().unique(),
     ...timestamps,
   },
   (table) => [
@@ -41,6 +45,9 @@ export const patient = pgTable(
     ),
     index('patient_primary_dentist_idx').on(table.primaryDentistId),
     unique('patient_organization_custom_id_unique').on(table.organizationId, table.customId),
+    index('patient_user_id_idx').on(table.userId),
+    index('patient_link_code_idx').on(table.linkCode),
+    index('patient_link_token_idx').on(table.linkToken),
   ]
 );
 
