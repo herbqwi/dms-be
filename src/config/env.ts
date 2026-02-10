@@ -36,7 +36,18 @@ const envSchema = z.object({
         message: 'BETTER_AUTH_SECRET must be changed from default in production',
       }
     ),
-  BETTER_AUTH_URL: z.url().default('http://localhost:3000'),
+  BETTER_AUTH_URL: z
+    .url()
+    .default('http://localhost:3000')
+    .refine((val) => !(process.env.NODE_ENV === 'production' && val.includes('localhost')), {
+      message: 'BETTER_AUTH_URL must be a public domain in production',
+    })
+    .refine(
+      (val) => !(process.env.NODE_ENV === 'production' && !val.startsWith('https://')),
+      {
+        message: 'BETTER_AUTH_URL must use HTTPS in production',
+      }
+    ),
   AWS_SES_REGION: z.string().default('us-east-1'),
   AWS_SES_ACCESS_KEY_ID: z.string().optional(),
   AWS_SES_SECRET_ACCESS_KEY: z.string().optional(),

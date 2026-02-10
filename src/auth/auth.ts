@@ -34,7 +34,7 @@ const sendEmailSafe = async (to: string, subject: string, html: string): Promise
 export { stripeClient };
 
 const isGoogleOAuthEnabled = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
-const isFacebookOAuthEnabled = true;
+const isFacebookOAuthEnabled = !!(env.FACEBOOK_CLIENT_ID && env.FACEBOOK_CLIENT_SECRET);
 
 export function generateInvitationCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -167,8 +167,8 @@ export const auth = betterAuth({
       enabled: isGoogleOAuthEnabled,
     },
     facebook: {
-      clientId: '1845383339449456',
-      clientSecret: 'ea4a44df5bf615f8ab2f25a13ac448bc',
+      clientId: env.FACEBOOK_CLIENT_ID || '',
+      clientSecret: env.FACEBOOK_CLIENT_SECRET || '',
       enabled: isFacebookOAuthEnabled,
     },
   },
