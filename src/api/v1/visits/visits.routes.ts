@@ -9,6 +9,8 @@ import { requireParam, withOrganizationAndPermission } from '../../../lib/route-
 import { requireAuth } from '../../../middlewares/auth';
 import {
   addToothTreatmentRoute,
+  addVisitStockItemRoute,
+  batchSyncRoute,
   createVisitRoute,
   deleteVisitRoute,
   getToothHistoryRoute,
@@ -17,9 +19,11 @@ import {
   getVisitsByDateRoute,
   getVisitsRoute,
   removeToothTreatmentRoute,
+  removeVisitStockItemRoute,
   syncVisitInvoicesRoute,
   updateToothTreatmentRoute,
   updateVisitRoute,
+  updateVisitStockItemRoute,
 } from './visits.openapi';
 import { VisitsService } from './visits.service';
 
@@ -178,6 +182,46 @@ export const visitsRoutes = (db: Database) => {
     const params = c.req.valid('param');
     const patientId = requireParam(params, 'patientId');
     const result = await visitsService.getToothHistory(organizationId, patientId);
+    return c.json(result, 200);
+  });
+
+  app.openapi(addVisitStockItemRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_UPDATE);
+    const params = c.req.valid('param');
+    const visitId = requireParam(params, 'visitId');
+    const input = c.req.valid('json');
+    const result = await visitsService.addStockItem(organizationId, visitId, input);
+    return c.json(result, 201);
+  });
+
+  app.openapi(updateVisitStockItemRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_UPDATE);
+    const params = c.req.valid('param');
+    const visitId = requireParam(params, 'visitId');
+    const visitStockItemId = requireParam(params, 'visitStockItemId');
+    const input = c.req.valid('json');
+    const result = await visitsService.updateStockItem(
+      organizationId,
+      visitId,
+      visitStockItemId,
+      input
+    );
+    return c.json(result, 200);
+  });
+
+  app.openapi(removeVisitStockItemRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_UPDATE);
+    const params = c.req.valid('param');
+    const visitId = requireParam(params, 'visitId');
+    const visitStockItemId = requireParam(params, 'visitStockItemId');
+    await visitsService.removeStockItem(organizationId, visitId, visitStockItemId);
+    return c.json({ success: true as const }, 200);
+  });
+
+  app.openapi(batchSyncRoute, async (c) => {
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_UPDATE);
+    const input = c.req.valid('json');
+    const result = await visitsService.batchSync(organizationId, input);
     return c.json(result, 200);
   });
 

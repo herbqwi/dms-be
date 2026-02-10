@@ -23,7 +23,7 @@ import { memberPermission, permission, role, rolePermission } from './rbac.schem
 import { branchStock, stockItem } from './stock.schema';
 import { treatment } from './treatments.schema';
 import { userPreferences } from './user-preferences.schema';
-import { toothTreatment, visit } from './visits.schema';
+import { toothTreatment, visit, visitStockItem } from './visits.schema';
 
 export const userRelations = relations(user, ({ one, many }) => ({
   sessions: many(session),
@@ -169,6 +169,7 @@ export const visitRelations = relations(visit, ({ one, many }) => ({
     references: [branch.id],
   }),
   toothTreatments: many(toothTreatment),
+  stockItems: many(visitStockItem),
   invoices: many(invoice),
   paymentDistributions: many(paymentDistribution),
 }));
@@ -313,6 +314,22 @@ export const stockItemRelations = relations(stockItem, ({ one, many }) => ({
   }),
   branchStocks: many(branchStock),
   expenseItems: many(expenseItem),
+  visitStockItems: many(visitStockItem),
+}));
+
+export const visitStockItemRelations = relations(visitStockItem, ({ one }) => ({
+  visit: one(visit, {
+    fields: [visitStockItem.visitId],
+    references: [visit.id],
+  }),
+  stockItem: one(stockItem, {
+    fields: [visitStockItem.stockItemId],
+    references: [stockItem.id],
+  }),
+  organization: one(organization, {
+    fields: [visitStockItem.organizationId],
+    references: [organization.id],
+  }),
 }));
 
 export const treatmentRelations = relations(treatment, ({ one, many }) => ({

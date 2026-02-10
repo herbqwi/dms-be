@@ -6,9 +6,11 @@ import {
   invoice,
   member,
   patient,
+  stockItem,
   toothTreatment,
   treatment,
   visit,
+  visitStockItem,
 } from '../../../db/schema';
 import { user } from '../../../db/schema/auth.schema';
 import { ensureOrganizationAccess } from '../../../lib/access-control';
@@ -17,15 +19,19 @@ import { generateInvoiceNumber } from '../invoices/invoices.helpers';
 import { checkVisitAccess } from './visits.helpers';
 import type {
   AddToothTreatmentInput,
+  AddVisitStockItemInput,
+  BatchSyncInput,
   CreateVisitInput,
   SyncVisitInvoicesInput,
   ToothHistoryItem,
   ToothTreatmentResponse,
   UpdateToothTreatmentInput,
   UpdateVisitInput,
+  UpdateVisitStockItemInput,
   VisitByDateQuery,
   VisitByDateRangeQuery,
   VisitResponse,
+  VisitStockItemResponse,
 } from './visits.schema';
 
 const DEFAULT_VISIT_DURATION_MINUTES = 15;
@@ -262,6 +268,50 @@ export class VisitsService {
       treatmentsByVisit.set(tt.visitId, existing);
     }
 
+    let allStockItems: {
+      id: string;
+      visitId: string;
+      stockItemId: string;
+      stockItemName: string;
+      stockItemImageUrl: string | null;
+      quantity: number;
+      unitPrice: number;
+      createdAt: Date;
+      updatedAt: Date;
+    }[] = [];
+
+    if (visitIds.length > 0) {
+      const siRows = await this.db
+        .select({
+          id: visitStockItem.id,
+          visitId: visitStockItem.visitId,
+          stockItemId: visitStockItem.stockItemId,
+          stockItemName: stockItem.name,
+          stockItemImageUrl: stockItem.imageUrl,
+          quantity: visitStockItem.quantity,
+          unitPrice: visitStockItem.unitPrice,
+          createdAt: visitStockItem.createdAt,
+          updatedAt: visitStockItem.updatedAt,
+        })
+        .from(visitStockItem)
+        .innerJoin(stockItem, eq(visitStockItem.stockItemId, stockItem.id))
+        .where(
+          sql`${visitStockItem.visitId} IN (${sql.join(
+            visitIds.map((id) => sql`${id}`),
+            sql`, `
+          )})`
+        );
+
+      allStockItems = siRows;
+    }
+
+    const stockItemsByVisit = new Map<string, typeof allStockItems>();
+    for (const si of allStockItems) {
+      const existing = stockItemsByVisit.get(si.visitId) ?? [];
+      existing.push(si);
+      stockItemsByVisit.set(si.visitId, existing);
+    }
+
     const data: VisitResponse[] = visits.map((v) => {
       const vTreatments = treatmentsByVisit.get(v.id) ?? [];
       const toothTreatmentsResponse: ToothTreatmentResponse[] = vTreatments.map((tt) => ({
@@ -278,7 +328,24 @@ export class VisitsService {
         createdAt: tt.createdAt,
         updatedAt: tt.updatedAt,
       }));
-      const totalPrice = toothTreatmentsResponse.reduce((sum, t) => sum + t.effectivePrice, 0);
+
+      const vStockItems = stockItemsByVisit.get(v.id) ?? [];
+      const stockItemsResponse: VisitStockItemResponse[] = vStockItems.map((si) => ({
+        id: si.id,
+        visitId: si.visitId,
+        stockItemId: si.stockItemId,
+        stockItemName: si.stockItemName,
+        stockItemImageUrl: si.stockItemImageUrl,
+        quantity: si.quantity,
+        unitPrice: si.unitPrice,
+        totalPrice: si.quantity * si.unitPrice,
+        createdAt: si.createdAt,
+        updatedAt: si.updatedAt,
+      }));
+
+      const treatmentTotal = toothTreatmentsResponse.reduce((sum, t) => sum + t.effectivePrice, 0);
+      const stockItemsTotal = stockItemsResponse.reduce((sum, s) => sum + s.totalPrice, 0);
+      const totalPrice = treatmentTotal + stockItemsTotal;
 
       return {
         id: v.id,
@@ -295,6 +362,7 @@ export class VisitsService {
         totalPrice,
         dentistName: v.dentistName,
         toothTreatments: toothTreatmentsResponse,
+        stockItems: stockItemsResponse,
         createdAt: v.createdAt,
         updatedAt: v.updatedAt,
       };
@@ -434,6 +502,50 @@ export class VisitsService {
       treatmentsByVisit.set(tt.visitId, existing);
     }
 
+    let allStockItems: {
+      id: string;
+      visitId: string;
+      stockItemId: string;
+      stockItemName: string;
+      stockItemImageUrl: string | null;
+      quantity: number;
+      unitPrice: number;
+      createdAt: Date;
+      updatedAt: Date;
+    }[] = [];
+
+    if (visitIds.length > 0) {
+      const siRows = await this.db
+        .select({
+          id: visitStockItem.id,
+          visitId: visitStockItem.visitId,
+          stockItemId: visitStockItem.stockItemId,
+          stockItemName: stockItem.name,
+          stockItemImageUrl: stockItem.imageUrl,
+          quantity: visitStockItem.quantity,
+          unitPrice: visitStockItem.unitPrice,
+          createdAt: visitStockItem.createdAt,
+          updatedAt: visitStockItem.updatedAt,
+        })
+        .from(visitStockItem)
+        .innerJoin(stockItem, eq(visitStockItem.stockItemId, stockItem.id))
+        .where(
+          sql`${visitStockItem.visitId} IN (${sql.join(
+            visitIds.map((id) => sql`${id}`),
+            sql`, `
+          )})`
+        );
+
+      allStockItems = siRows;
+    }
+
+    const stockItemsByVisit = new Map<string, typeof allStockItems>();
+    for (const si of allStockItems) {
+      const existing = stockItemsByVisit.get(si.visitId) ?? [];
+      existing.push(si);
+      stockItemsByVisit.set(si.visitId, existing);
+    }
+
     const data: VisitResponse[] = visits.map((v) => {
       const vTreatments = treatmentsByVisit.get(v.id) ?? [];
       const toothTreatmentsResponse: ToothTreatmentResponse[] = vTreatments.map((tt) => ({
@@ -450,7 +562,24 @@ export class VisitsService {
         createdAt: tt.createdAt,
         updatedAt: tt.updatedAt,
       }));
-      const totalPrice = toothTreatmentsResponse.reduce((sum, t) => sum + t.effectivePrice, 0);
+
+      const vStockItems = stockItemsByVisit.get(v.id) ?? [];
+      const stockItemsResponse: VisitStockItemResponse[] = vStockItems.map((si) => ({
+        id: si.id,
+        visitId: si.visitId,
+        stockItemId: si.stockItemId,
+        stockItemName: si.stockItemName,
+        stockItemImageUrl: si.stockItemImageUrl,
+        quantity: si.quantity,
+        unitPrice: si.unitPrice,
+        totalPrice: si.quantity * si.unitPrice,
+        createdAt: si.createdAt,
+        updatedAt: si.updatedAt,
+      }));
+
+      const treatmentTotal = toothTreatmentsResponse.reduce((sum, t) => sum + t.effectivePrice, 0);
+      const stockItemsTotal = stockItemsResponse.reduce((sum, s) => sum + s.totalPrice, 0);
+      const totalPrice = treatmentTotal + stockItemsTotal;
 
       return {
         id: v.id,
@@ -467,6 +596,7 @@ export class VisitsService {
         totalPrice,
         dentistName: v.dentistName,
         toothTreatments: toothTreatmentsResponse,
+        stockItems: stockItemsResponse,
         createdAt: v.createdAt,
         updatedAt: v.updatedAt,
       };
@@ -544,7 +674,38 @@ export class VisitsService {
       updatedAt: tt.updatedAt,
     }));
 
-    const totalPrice = toothTreatmentsResponse.reduce((sum, t) => sum + t.effectivePrice, 0);
+    const siRows = await this.db
+      .select({
+        id: visitStockItem.id,
+        visitId: visitStockItem.visitId,
+        stockItemId: visitStockItem.stockItemId,
+        stockItemName: stockItem.name,
+        stockItemImageUrl: stockItem.imageUrl,
+        quantity: visitStockItem.quantity,
+        unitPrice: visitStockItem.unitPrice,
+        createdAt: visitStockItem.createdAt,
+        updatedAt: visitStockItem.updatedAt,
+      })
+      .from(visitStockItem)
+      .innerJoin(stockItem, eq(visitStockItem.stockItemId, stockItem.id))
+      .where(eq(visitStockItem.visitId, visitId));
+
+    const stockItemsResponse: VisitStockItemResponse[] = siRows.map((si) => ({
+      id: si.id,
+      visitId: si.visitId,
+      stockItemId: si.stockItemId,
+      stockItemName: si.stockItemName,
+      stockItemImageUrl: si.stockItemImageUrl,
+      quantity: si.quantity,
+      unitPrice: si.unitPrice,
+      totalPrice: si.quantity * si.unitPrice,
+      createdAt: si.createdAt,
+      updatedAt: si.updatedAt,
+    }));
+
+    const treatmentTotal = toothTreatmentsResponse.reduce((sum, t) => sum + t.effectivePrice, 0);
+    const stockItemsTotal = stockItemsResponse.reduce((sum, s) => sum + s.totalPrice, 0);
+    const totalPrice = treatmentTotal + stockItemsTotal;
 
     return {
       id: v.id,
@@ -561,6 +722,7 @@ export class VisitsService {
       totalPrice,
       dentistName: v.dentistName,
       toothTreatments: toothTreatmentsResponse,
+      stockItems: stockItemsResponse,
       createdAt: v.createdAt,
       updatedAt: v.updatedAt,
     };
@@ -767,9 +929,11 @@ export class VisitsService {
     await this.db.transaction(async (tx) => {
       for (const v of visits) {
         if (v.status === 'cancelled') continue;
-        if (v.toothTreatments.length === 0) continue;
+        if (v.toothTreatments.length === 0 && v.stockItems.length === 0) continue;
 
-        const totalAmount = v.toothTreatments.reduce((sum, t) => sum + t.effectivePrice, 0);
+        const treatmentTotal = v.toothTreatments.reduce((sum, t) => sum + t.effectivePrice, 0);
+        const stockItemsTotal = v.stockItems.reduce((sum, s) => sum + s.totalPrice, 0);
+        const totalAmount = treatmentTotal + stockItemsTotal;
 
         const existingInvoice = await tx
           .select({ id: invoice.id })
@@ -858,5 +1022,326 @@ export class VisitsService {
     }));
 
     return { data };
+  }
+
+  async addStockItem(
+    organizationId: string,
+    visitId: string,
+    input: AddVisitStockItemInput
+  ): Promise<VisitStockItemResponse> {
+    const existingVisit = await this.db
+      .select({ id: visit.id })
+      .from(visit)
+      .where(and(eq(visit.id, visitId), eq(visit.organizationId, organizationId)))
+      .limit(1);
+
+    if (!existingVisit[0]) {
+      throw new NotFoundException('Visit not found');
+    }
+
+    const stockItemRow = await this.db
+      .select({
+        id: stockItem.id,
+        name: stockItem.name,
+        imageUrl: stockItem.imageUrl,
+        assetValue: stockItem.assetValue,
+      })
+      .from(stockItem)
+      .where(and(eq(stockItem.id, input.stockItemId), eq(stockItem.organizationId, organizationId)))
+      .limit(1);
+
+    const si = stockItemRow[0];
+    if (!si) {
+      throw new NotFoundException('Stock item not found');
+    }
+
+    const rows = await this.db
+      .insert(visitStockItem)
+      .values({
+        visitId,
+        stockItemId: input.stockItemId,
+        quantity: input.quantity,
+        unitPrice: si.assetValue,
+        organizationId,
+      })
+      .returning();
+
+    const created = rows[0];
+    if (!created) {
+      throw new NotFoundException('Failed to add stock item');
+    }
+
+    return {
+      id: created.id,
+      visitId: created.visitId,
+      stockItemId: created.stockItemId,
+      stockItemName: si.name,
+      stockItemImageUrl: si.imageUrl,
+      quantity: created.quantity,
+      unitPrice: created.unitPrice,
+      totalPrice: created.quantity * created.unitPrice,
+      createdAt: created.createdAt,
+      updatedAt: created.updatedAt,
+    };
+  }
+
+  async updateStockItem(
+    organizationId: string,
+    visitId: string,
+    visitStockItemId: string,
+    input: UpdateVisitStockItemInput
+  ): Promise<VisitStockItemResponse> {
+    const existing = await this.db
+      .select({
+        id: visitStockItem.id,
+        visitId: visitStockItem.visitId,
+      })
+      .from(visitStockItem)
+      .where(
+        and(
+          eq(visitStockItem.id, visitStockItemId),
+          eq(visitStockItem.visitId, visitId),
+          eq(visitStockItem.organizationId, organizationId)
+        )
+      )
+      .limit(1);
+
+    if (!existing[0]) {
+      throw new NotFoundException('Visit stock item not found');
+    }
+
+    await this.db
+      .update(visitStockItem)
+      .set({ quantity: input.quantity })
+      .where(eq(visitStockItem.id, visitStockItemId));
+
+    const rows = await this.db
+      .select({
+        id: visitStockItem.id,
+        visitId: visitStockItem.visitId,
+        stockItemId: visitStockItem.stockItemId,
+        stockItemName: stockItem.name,
+        stockItemImageUrl: stockItem.imageUrl,
+        quantity: visitStockItem.quantity,
+        unitPrice: visitStockItem.unitPrice,
+        createdAt: visitStockItem.createdAt,
+        updatedAt: visitStockItem.updatedAt,
+      })
+      .from(visitStockItem)
+      .innerJoin(stockItem, eq(visitStockItem.stockItemId, stockItem.id))
+      .where(eq(visitStockItem.id, visitStockItemId))
+      .limit(1);
+
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundException('Visit stock item not found');
+    }
+
+    return {
+      id: row.id,
+      visitId: row.visitId,
+      stockItemId: row.stockItemId,
+      stockItemName: row.stockItemName,
+      stockItemImageUrl: row.stockItemImageUrl,
+      quantity: row.quantity,
+      unitPrice: row.unitPrice,
+      totalPrice: row.quantity * row.unitPrice,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  async removeStockItem(
+    organizationId: string,
+    visitId: string,
+    visitStockItemId: string
+  ): Promise<void> {
+    const existing = await this.db
+      .select({ id: visitStockItem.id })
+      .from(visitStockItem)
+      .where(
+        and(
+          eq(visitStockItem.id, visitStockItemId),
+          eq(visitStockItem.visitId, visitId),
+          eq(visitStockItem.organizationId, organizationId)
+        )
+      )
+      .limit(1);
+
+    if (!existing[0]) {
+      throw new NotFoundException('Visit stock item not found');
+    }
+
+    await this.db.delete(visitStockItem).where(eq(visitStockItem.id, visitStockItemId));
+  }
+
+  async batchSync(
+    organizationId: string,
+    input: BatchSyncInput
+  ): Promise<{ data: VisitResponse[]; createdVisitIds: string[] }> {
+    const { patientId, operations, syncInvoices } = input;
+    const createdVisitIds: string[] = [];
+
+    await this.db.transaction(async (tx) => {
+      for (const createInput of operations.createVisits) {
+        const patientRows = await tx
+          .select({
+            firstName: patient.firstName,
+            lastName: patient.lastName,
+          })
+          .from(patient)
+          .where(and(eq(patient.id, createInput.patientId), eq(patient.organizationId, organizationId)))
+          .limit(1);
+        const patientRow = patientRows[0];
+        if (!patientRow) {
+          throw new NotFoundException('Patient not found');
+        }
+
+        let scheduledAt = createInput.scheduledAt ?? null;
+        let endTime = createInput.endTime ?? null;
+
+        if (scheduledAt && !endTime) {
+          endTime = new Date(scheduledAt.getTime() + 15 * 60000);
+        }
+
+        const resolvedTitle = this.resolveVisitTitle(
+          createInput.title,
+          patientRow.firstName,
+          patientRow.lastName
+        );
+
+        const rows = await tx
+          .insert(visit)
+          .values({
+            patientId: createInput.patientId,
+            dentistId: createInput.dentistId,
+            branchId: createInput.branchId,
+            organizationId,
+            title: resolvedTitle,
+            notes: createInput.notes ?? null,
+            status: 'draft',
+            scheduledAt,
+            endTime,
+          })
+          .returning();
+
+        const newVisit = rows[0];
+        if (newVisit) {
+          createdVisitIds.push(newVisit.id);
+        }
+      }
+
+      for (const { visitId, body } of operations.updateVisits) {
+        const updateData: Record<string, unknown> = {};
+        if (body.title !== undefined) updateData.title = body.title;
+        if (body.notes !== undefined) updateData.notes = body.notes;
+        if (body.scheduledAt !== undefined) updateData.scheduledAt = body.scheduledAt;
+        if (body.endTime !== undefined) updateData.endTime = body.endTime;
+        if (body.dentistId !== undefined) updateData.dentistId = body.dentistId;
+        if (body.status !== undefined) {
+          updateData.status = body.status;
+          if (body.status === 'completed') {
+            updateData.completedAt = new Date();
+          }
+        }
+
+        if (Object.keys(updateData).length > 0) {
+          await tx
+            .update(visit)
+            .set(updateData)
+            .where(and(eq(visit.id, visitId), eq(visit.organizationId, organizationId)));
+        }
+      }
+
+      for (const visitId of operations.deleteVisitIds) {
+        await tx
+          .delete(visit)
+          .where(and(eq(visit.id, visitId), eq(visit.organizationId, organizationId)));
+      }
+
+      for (const { visitId, body } of operations.addTreatments) {
+        const treatmentRow = await tx
+          .select({ id: treatment.id })
+          .from(treatment)
+          .where(and(eq(treatment.id, body.treatmentId), eq(treatment.organizationId, organizationId)))
+          .limit(1);
+
+        if (treatmentRow[0]) {
+          await tx.insert(toothTreatment).values({
+            visitId,
+            toothNumber: body.toothNumber,
+            treatmentId: body.treatmentId,
+            priceOverride: body.priceOverride ?? null,
+            organizationId,
+          });
+        }
+      }
+
+      for (const treatmentId of operations.removeTreatmentIds) {
+        await tx
+          .delete(toothTreatment)
+          .where(
+            and(eq(toothTreatment.id, treatmentId), eq(toothTreatment.organizationId, organizationId))
+          );
+      }
+
+      for (const { toothTreatmentId, priceOverride } of operations.updateTreatments) {
+        await tx
+          .update(toothTreatment)
+          .set({ priceOverride })
+          .where(
+            and(
+              eq(toothTreatment.id, toothTreatmentId),
+              eq(toothTreatment.organizationId, organizationId)
+            )
+          );
+      }
+
+      for (const { visitId, stockItemId, quantity } of operations.addStockItems) {
+        const stockItemRow = await tx
+          .select({ id: stockItem.id, assetValue: stockItem.assetValue })
+          .from(stockItem)
+          .where(and(eq(stockItem.id, stockItemId), eq(stockItem.organizationId, organizationId)))
+          .limit(1);
+
+        const si = stockItemRow[0];
+        if (si) {
+          await tx.insert(visitStockItem).values({
+            visitId,
+            stockItemId,
+            quantity,
+            unitPrice: si.assetValue,
+            organizationId,
+          });
+        }
+      }
+
+      for (const stockItemId of operations.removeStockItemIds) {
+        await tx
+          .delete(visitStockItem)
+          .where(
+            and(
+              eq(visitStockItem.id, stockItemId),
+              eq(visitStockItem.organizationId, organizationId)
+            )
+          );
+      }
+
+      for (const { id, quantity } of operations.updateStockItems) {
+        await tx
+          .update(visitStockItem)
+          .set({ quantity })
+          .where(
+            and(eq(visitStockItem.id, id), eq(visitStockItem.organizationId, organizationId))
+          );
+      }
+    });
+
+    if (syncInvoices) {
+      await this.syncVisitInvoices(organizationId, { patientId });
+    }
+
+    const result = await this.getVisits(organizationId, patientId);
+    return { data: result.data, createdVisitIds };
   }
 }

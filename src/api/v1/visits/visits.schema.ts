@@ -8,6 +8,8 @@ export const VISIT = {
   NOTES_MAX_LENGTH: 2000,
   TOOTH_NUMBER_MIN: 11,
   TOOTH_NUMBER_MAX: 48,
+  STOCK_ITEM_QUANTITY_MIN: 1,
+  STOCK_ITEM_QUANTITY_MAX: 1000,
 } as const;
 
 const visitStatuses = [
@@ -78,6 +80,27 @@ export const toothTreatmentResponseSchema = z.object({
   ...timestampsSchema,
 });
 
+export const visitStockItemResponseSchema = z.object({
+  id: z.uuid(),
+  visitId: z.uuid(),
+  stockItemId: z.uuid(),
+  stockItemName: z.string(),
+  stockItemImageUrl: z.string().nullish(),
+  quantity: z.number().int(),
+  unitPrice: z.number().int(),
+  totalPrice: z.number().int(),
+  ...timestampsSchema,
+});
+
+export const addVisitStockItemSchema = z.object({
+  stockItemId: z.uuid(),
+  quantity: z.number().int().min(VISIT.STOCK_ITEM_QUANTITY_MIN).max(VISIT.STOCK_ITEM_QUANTITY_MAX),
+});
+
+export const updateVisitStockItemSchema = z.object({
+  quantity: z.number().int().min(VISIT.STOCK_ITEM_QUANTITY_MIN).max(VISIT.STOCK_ITEM_QUANTITY_MAX),
+});
+
 export const visitResponseSchema = z.object({
   id: z.uuid(),
   patientId: z.uuid(),
@@ -93,6 +116,7 @@ export const visitResponseSchema = z.object({
   totalPrice: z.number().int(),
   dentistName: z.string().nullish(),
   toothTreatments: z.array(toothTreatmentResponseSchema),
+  stockItems: z.array(visitStockItemResponseSchema),
   ...timestampsSchema,
 });
 
@@ -145,13 +169,82 @@ export const syncVisitInvoicesResponseSchema = z.object({
   data: z.array(visitResponseSchema),
 });
 
+export const batchSyncOperationsSchema = z.object({
+  createVisits: z.array(createVisitSchema).optional().default([]),
+  updateVisits: z
+    .array(
+      z.object({
+        visitId: z.uuid(),
+        body: updateVisitSchema,
+      })
+    )
+    .optional()
+    .default([]),
+  deleteVisitIds: z.array(z.uuid()).optional().default([]),
+  addTreatments: z
+    .array(
+      z.object({
+        visitId: z.uuid(),
+        body: addToothTreatmentSchema,
+      })
+    )
+    .optional()
+    .default([]),
+  removeTreatmentIds: z.array(z.uuid()).optional().default([]),
+  updateTreatments: z
+    .array(
+      z.object({
+        toothTreatmentId: z.uuid(),
+        priceOverride: z.number().int().min(TREATMENT.PRICE_MIN).max(TREATMENT.PRICE_MAX).nullable(),
+      })
+    )
+    .optional()
+    .default([]),
+  addStockItems: z
+    .array(
+      z.object({
+        visitId: z.uuid(),
+        stockItemId: z.uuid(),
+        quantity: z.number().int().min(VISIT.STOCK_ITEM_QUANTITY_MIN).max(VISIT.STOCK_ITEM_QUANTITY_MAX),
+      })
+    )
+    .optional()
+    .default([]),
+  removeStockItemIds: z.array(z.uuid()).optional().default([]),
+  updateStockItems: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        quantity: z.number().int().min(VISIT.STOCK_ITEM_QUANTITY_MIN).max(VISIT.STOCK_ITEM_QUANTITY_MAX),
+      })
+    )
+    .optional()
+    .default([]),
+});
+
+export const batchSyncSchema = z.object({
+  patientId: z.uuid(),
+  operations: batchSyncOperationsSchema,
+  syncInvoices: z.boolean().optional().default(true),
+});
+
+export const batchSyncResponseSchema = z.object({
+  data: z.array(visitResponseSchema),
+  createdVisitIds: z.array(z.uuid()),
+});
+
 export type CreateVisitInput = z.infer<typeof createVisitSchema>;
 export type UpdateVisitInput = z.infer<typeof updateVisitSchema>;
 export type AddToothTreatmentInput = z.infer<typeof addToothTreatmentSchema>;
 export type UpdateToothTreatmentInput = z.infer<typeof updateToothTreatmentSchema>;
+export type AddVisitStockItemInput = z.infer<typeof addVisitStockItemSchema>;
+export type UpdateVisitStockItemInput = z.infer<typeof updateVisitStockItemSchema>;
 export type VisitByDateRangeQuery = z.infer<typeof visitByDateRangeQuerySchema>;
 export type VisitByDateQuery = z.infer<typeof visitByDateQuerySchema>;
 export type SyncVisitInvoicesInput = z.infer<typeof syncVisitInvoicesSchema>;
+export type BatchSyncInput = z.infer<typeof batchSyncSchema>;
+export type BatchSyncOperations = z.infer<typeof batchSyncOperationsSchema>;
 export type VisitResponse = z.infer<typeof visitResponseSchema>;
 export type ToothTreatmentResponse = z.infer<typeof toothTreatmentResponseSchema>;
+export type VisitStockItemResponse = z.infer<typeof visitStockItemResponseSchema>;
 export type ToothHistoryItem = z.infer<typeof toothHistoryItemSchema>;
