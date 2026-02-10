@@ -29,7 +29,7 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
-    command: ['sh', '-c', 'bun run db:nuke && exec bun run src/index.ts']
+    command: ['sh', '-c', 'exec bun run src/index.ts']
 
   postgres:
     image: postgres:16-alpine
