@@ -117,6 +117,8 @@ export const visitResponseSchema = z.object({
   dentistName: z.string().nullish(),
   toothTreatments: z.array(toothTreatmentResponseSchema),
   stockItems: z.array(visitStockItemResponseSchema),
+  invoiceId: z.uuid().nullish(),
+  invoiceStatus: z.enum(['draft', 'pending', 'partial', 'paid', 'overdue', 'cancelled']).nullish(),
   ...timestampsSchema,
 });
 

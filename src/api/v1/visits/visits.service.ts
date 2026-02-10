@@ -215,12 +215,15 @@ export class VisitsService {
         patientFirstName: patient.firstName,
         patientLastName: patient.lastName,
         dentistName: user.name,
+        invoiceId: invoice.id,
+        invoiceStatus: invoice.status,
       })
       .from(visit)
       .leftJoin(patient, eq(visit.patientId, patient.id))
       .leftJoin(dentist, eq(visit.dentistId, dentist.id))
       .leftJoin(member, eq(dentist.memberId, member.id))
       .leftJoin(user, eq(member.userId, user.id))
+      .leftJoin(invoice, eq(invoice.visitId, visit.id))
       .where(and(...conditions))
       .orderBy(desc(visit.createdAt));
 
@@ -363,6 +366,8 @@ export class VisitsService {
         dentistName: v.dentistName,
         toothTreatments: toothTreatmentsResponse,
         stockItems: stockItemsResponse,
+        invoiceId: v.invoiceId,
+        invoiceStatus: v.invoiceStatus,
         createdAt: v.createdAt,
         updatedAt: v.updatedAt,
       };
@@ -449,12 +454,15 @@ export class VisitsService {
         patientFirstName: patient.firstName,
         patientLastName: patient.lastName,
         dentistName: user.name,
+        invoiceId: invoice.id,
+        invoiceStatus: invoice.status,
       })
       .from(visit)
       .leftJoin(patient, eq(visit.patientId, patient.id))
       .leftJoin(dentist, eq(visit.dentistId, dentist.id))
       .leftJoin(member, eq(dentist.memberId, member.id))
       .leftJoin(user, eq(member.userId, user.id))
+      .leftJoin(invoice, eq(invoice.visitId, visit.id))
       .where(and(...conditions))
       .orderBy(desc(visit.scheduledAt));
 
@@ -597,6 +605,8 @@ export class VisitsService {
         dentistName: v.dentistName,
         toothTreatments: toothTreatmentsResponse,
         stockItems: stockItemsResponse,
+        invoiceId: v.invoiceId,
+        invoiceStatus: v.invoiceStatus,
         createdAt: v.createdAt,
         updatedAt: v.updatedAt,
       };
@@ -626,12 +636,15 @@ export class VisitsService {
         patientFirstName: patient.firstName,
         patientLastName: patient.lastName,
         dentistName: user.name,
+        invoiceId: invoice.id,
+        invoiceStatus: invoice.status,
       })
       .from(visit)
       .leftJoin(patient, eq(visit.patientId, patient.id))
       .leftJoin(dentist, eq(visit.dentistId, dentist.id))
       .leftJoin(member, eq(dentist.memberId, member.id))
       .leftJoin(user, eq(member.userId, user.id))
+      .leftJoin(invoice, eq(invoice.visitId, visit.id))
       .where(eq(visit.id, visitId))
       .limit(1);
 
@@ -723,6 +736,8 @@ export class VisitsService {
       dentistName: v.dentistName,
       toothTreatments: toothTreatmentsResponse,
       stockItems: stockItemsResponse,
+      invoiceId: v.invoiceId,
+      invoiceStatus: v.invoiceStatus,
       createdAt: v.createdAt,
       updatedAt: v.updatedAt,
     };
