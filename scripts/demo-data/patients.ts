@@ -10,7 +10,76 @@ export interface DemoPatient {
   state?: string;
   country?: string;
   notes?: string;
+  allergyKeys?: DemoAllergyKey[];
 }
+
+export type DemoAllergyKey =
+  | 'penicillin'
+  | 'latex'
+  | 'local_anesthetic'
+  | 'cephalosporin'
+  | 'chlorhexidine'
+  | 'ibuprofen'
+  | 'seasonal_pollen'
+  | 'dust_mite';
+
+export interface DemoAllergy {
+  key: DemoAllergyKey;
+  name: string;
+  description: string;
+  dangerLevel: 'danger' | 'normal';
+}
+
+export const DEMO_ALLERGIES: DemoAllergy[] = [
+  {
+    key: 'penicillin',
+    name: 'حساسية البنسلين',
+    description: 'تفاعل تحسسي شديد عند استخدام المضادات الحيوية من عائلة البنسلين',
+    dangerLevel: 'danger',
+  },
+  {
+    key: 'latex',
+    name: 'حساسية اللاتكس',
+    description: 'حساسية من القفازات أو الأدوات الطبية المحتوية على اللاتكس',
+    dangerLevel: 'danger',
+  },
+  {
+    key: 'local_anesthetic',
+    name: 'حساسية التخدير الموضعي',
+    description: 'حساسية محتملة تجاه بعض مواد التخدير الموضعي المستخدمة في العيادة',
+    dangerLevel: 'danger',
+  },
+  {
+    key: 'cephalosporin',
+    name: 'حساسية السيفالوسبورين',
+    description: 'تفاعل تحسسي تجاه المضادات الحيوية من عائلة السيفالوسبورين',
+    dangerLevel: 'danger',
+  },
+  {
+    key: 'chlorhexidine',
+    name: 'حساسية الكلورهكسيدين',
+    description: 'تحسس من مطهرات الفم والجلد التي تحتوي على الكلورهكسيدين',
+    dangerLevel: 'danger',
+  },
+  {
+    key: 'ibuprofen',
+    name: 'حساسية الإيبوبروفين',
+    description: 'تفاعل تحسسي عند تناول مسكنات من فئة مضادات الالتهاب غير الستيرويدية',
+    dangerLevel: 'normal',
+  },
+  {
+    key: 'seasonal_pollen',
+    name: 'حساسية موسمية (حبوب اللقاح)',
+    description: 'أعراض تحسسية موسمية مثل العطاس واحتقان الأنف',
+    dangerLevel: 'normal',
+  },
+  {
+    key: 'dust_mite',
+    name: 'حساسية عث الغبار',
+    description: 'تحسس من عث الغبار يسبب أعراض تنفسية متكررة',
+    dangerLevel: 'normal',
+  },
+];
 
 export const DEMO_PATIENTS: DemoPatient[] = [
   {
@@ -24,6 +93,7 @@ export const DEMO_PATIENTS: DemoPatient[] = [
     city: 'رام الله',
     state: 'رام الله والبيرة',
     country: 'فلسطين',
+    allergyKeys: ['seasonal_pollen'],
   },
   {
     firstName: 'آلاء',
@@ -36,6 +106,7 @@ export const DEMO_PATIENTS: DemoPatient[] = [
     city: 'نابلس',
     state: 'نابلس',
     country: 'فلسطين',
+    allergyKeys: ['latex'],
   },
   {
     firstName: 'خالد',
@@ -94,6 +165,7 @@ export const DEMO_PATIENTS: DemoPatient[] = [
     state: 'جنين',
     country: 'فلسطين',
     notes: 'مريض سكري - يحتاج عناية خاصة',
+    allergyKeys: ['penicillin'],
   },
   {
     firstName: 'لينا',
@@ -165,6 +237,7 @@ export const DEMO_PATIENTS: DemoPatient[] = [
     state: 'نابلس',
     country: 'فلسطين',
     notes: 'ضغط دم مرتفع',
+    allergyKeys: ['local_anesthetic', 'ibuprofen'],
   },
   {
     firstName: 'جنى',
@@ -177,6 +250,7 @@ export const DEMO_PATIENTS: DemoPatient[] = [
     city: 'بيت لحم',
     state: 'بيت لحم',
     country: 'فلسطين',
+    allergyKeys: ['chlorhexidine'],
   },
   {
     firstName: 'كرم',
@@ -211,6 +285,7 @@ export const DEMO_PATIENTS: DemoPatient[] = [
     city: 'نابلس',
     state: 'نابلس',
     country: 'فلسطين',
+    allergyKeys: ['dust_mite'],
   },
   {
     firstName: 'دعاء',
@@ -223,6 +298,7 @@ export const DEMO_PATIENTS: DemoPatient[] = [
     city: 'الخليل',
     state: 'الخليل',
     country: 'فلسطين',
+    allergyKeys: ['cephalosporin'],
   },
   {
     firstName: 'أنس',

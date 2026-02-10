@@ -29,6 +29,8 @@ jobs:
     env:
       RUN_DB_NUKE_ON_START: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.run_db_nuke || 'false' }}
       DEBUG_ENV: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.debug_env || 'false' }}
+      FACEBOOK_CLIENT_ID: ${{ secrets.FACEBOOK_CLIENT_ID }}
+      FACEBOOK_CLIENT_SECRET: ${{ secrets.FACEBOOK_CLIENT_SECRET }}
 
     steps:
       - name: Deploy to EC2 via SSH
@@ -38,7 +40,7 @@ jobs:
           username: ubuntu
           key: ${{ secrets.EC2_SSH_KEY }}
           command_timeout: 15m
-          envs: RUN_DB_NUKE_ON_START,DEBUG_ENV
+          envs: RUN_DB_NUKE_ON_START,DEBUG_ENV,FACEBOOK_CLIENT_ID,FACEBOOK_CLIENT_SECRET
           script: |
             # Ensure swap exists (prevents OOM on t2.micro)
             if [ ! -f /swapfile ]; then
@@ -51,11 +53,44 @@ jobs:
             sudo swapon /swapfile 2>/dev/null || true
 
             cd /home/ubuntu/dms-be
-            if [ "$DEBUG_ENV" = "true" ]; then
-              if [ ! -f .env ]; then
-                echo "ERROR: /home/ubuntu/dms-be/.env not found"
+            if [ ! -f .env ]; then
+              echo "ERROR: /home/ubuntu/dms-be/.env not found"
+              exit 1
+            fi
+
+            upsert_env() {
+              key="$1"
+              value="$2"
+              tmp_file="$(mktemp)"
+              awk -v key="$key" -v value="$value" '
+                BEGIN { replaced = 0 }
+                $0 ~ ("^" key "=") {
+                  print key "=" value
+                  replaced = 1
+                  next
+                }
+                { print }
+                END {
+                  if (!replaced) {
+                    print key "=" value
+                  }
+                }
+              ' .env > "$tmp_file" && mv "$tmp_file" .env
+            }
+
+            if [ -n "$FACEBOOK_CLIENT_ID" ] || [ -n "$FACEBOOK_CLIENT_SECRET" ]; then
+              if [ -z "$FACEBOOK_CLIENT_ID" ] || [ -z "$FACEBOOK_CLIENT_SECRET" ]; then
+                echo "ERROR: FACEBOOK_CLIENT_ID and FACEBOOK_CLIENT_SECRET must both be set in GitHub Secrets"
                 exit 1
               fi
+              upsert_env FACEBOOK_CLIENT_ID "$FACEBOOK_CLIENT_ID"
+              upsert_env FACEBOOK_CLIENT_SECRET "$FACEBOOK_CLIENT_SECRET"
+              echo "FACEBOOK_ENV_SYNC=UPDATED"
+            else
+              echo "FACEBOOK_ENV_SYNC=SKIPPED"
+            fi
+
+            if [ "$DEBUG_ENV" = "true" ]; then
               read_env() { sed -n "s/^$1=//p" .env | tail -n 1; }
               echo "AUTH_ENV_CHECK_START"
               echo "NODE_ENV=$(read_env NODE_ENV)"

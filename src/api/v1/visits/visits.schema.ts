@@ -134,6 +134,7 @@ export const visitByDateQuerySchema = z.object({
   date: z.string().openapi({ example: '2026-01-15' }),
   dentistId: z.uuid().optional(),
   excludeFinished: z.coerce.boolean().optional(),
+  upcomingOnly: z.coerce.boolean().optional(),
 });
 
 export const syncVisitInvoicesSchema = z.object({

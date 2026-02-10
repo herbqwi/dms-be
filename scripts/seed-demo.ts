@@ -5,6 +5,7 @@ import { SYSTEM_ROLES } from '../src/config/constants';
 import { db } from '../src/db';
 import * as schema from '../src/db/schema';
 import {
+  DEMO_ALLERGIES,
   DEMO_BRANCHES,
   DEMO_DENTISTS,
   DEMO_PATIENTS,
@@ -33,6 +34,8 @@ interface SeededData {
   userIds: string[];
   dentistIds: string[];
   patientIds: string[];
+  allergyIds: string[];
+  patientAllergyCount: number;
   treatmentIds: string[];
   visitIds: string[];
   toothTreatmentIds: string[];
@@ -48,6 +51,8 @@ const seededData: SeededData = {
   userIds: [],
   dentistIds: [],
   patientIds: [],
+  allergyIds: [],
+  patientAllergyCount: 0,
   treatmentIds: [],
   visitIds: [],
   toothTreatmentIds: [],
@@ -80,6 +85,14 @@ const TREATMENT_COLORS = [
 const VISIT_FOCUS_YEAR = 2026;
 const VISIT_FOCUS_MONTH_INDEX = 1;
 const VISIT_FOCUS_DAY = 10;
+const VISIT_DAY_START_HOUR = 9;
+const VISIT_DAY_END_HOUR = 17;
+const VISIT_SLOT_MINUTES = 30;
+
+interface VisitWindow {
+  start: Date;
+  end: Date;
+}
 
 function getFocusedVisitDay(status: schema.VisitStatus): number {
   if (status === 'completed') {
@@ -96,6 +109,97 @@ function getFocusedVisitDay(status: schema.VisitStatus): number {
 
 function buildFocusedVisitDate(status: schema.VisitStatus): Date {
   return new Date(VISIT_FOCUS_YEAR, VISIT_FOCUS_MONTH_INDEX, getFocusedVisitDay(status));
+}
+
+function getVisitSchedulingPriority(status: schema.VisitStatus): number {
+  if (status === 'completed') return 0;
+  if (status === 'in_progress') return 1;
+  if (status === 'scheduled') return 2;
+  if (status === 'confirmed') return 3;
+  if (status === 'late') return 4;
+  if (status === 'draft') return 5;
+  if (status === 'no_show') return 6;
+  if (status === 'cancelled') return 7;
+  return 8;
+}
+
+function getVisitDayCandidates(status: schema.VisitStatus): number[] {
+  if (status === 'completed') {
+    return [7, 8, 9, VISIT_FOCUS_DAY, 6, 11];
+  }
+  if (status === 'in_progress') {
+    return [9, VISIT_FOCUS_DAY, 11, 12, 8];
+  }
+  if (status === 'scheduled' || status === 'confirmed') {
+    return [VISIT_FOCUS_DAY, 11, 12, 13, 14, 15];
+  }
+  if (status === 'late' || status === 'no_show') {
+    return [VISIT_FOCUS_DAY, 11, 12, 9, 13];
+  }
+  if (status === 'cancelled') {
+    return [8, 9, VISIT_FOCUS_DAY, 11, 12, 13, 14];
+  }
+  return [VISIT_FOCUS_DAY, 11, 12, 13, 14];
+}
+
+function getVisitDurationMinutes(status: schema.VisitStatus): number {
+  if (status === 'completed') {
+    return randomElement([60, 90]);
+  }
+  if (status === 'in_progress') {
+    return randomElement([60, 90]);
+  }
+  return 60;
+}
+
+function hasWindowOverlap(start: Date, end: Date, windows: VisitWindow[]): boolean {
+  return windows.some((window) => start < window.end && end > window.start);
+}
+
+function reserveVisitWindow(
+  windowsByResource: Map<string, VisitWindow[]>,
+  resourceId: string,
+  window: VisitWindow
+): void {
+  const existing = windowsByResource.get(resourceId) ?? [];
+  existing.push(window);
+  windowsByResource.set(resourceId, existing);
+}
+
+function findNonOverlappingVisitWindow(
+  status: schema.VisitStatus,
+  dentistId: string,
+  patientId: string,
+  dentistWindows: Map<string, VisitWindow[]>,
+  patientWindows: Map<string, VisitWindow[]>
+): VisitWindow {
+  const durationMinutes = getVisitDurationMinutes(status);
+  const candidateDays = [
+    ...getVisitDayCandidates(status),
+    ...Array.from({ length: 10 }, (_, index) => VISIT_FOCUS_DAY + index),
+  ];
+
+  for (const day of candidateDays) {
+    for (let hour = VISIT_DAY_START_HOUR; hour <= VISIT_DAY_END_HOUR; hour++) {
+      for (const minute of [0, VISIT_SLOT_MINUTES]) {
+        const start = setTimeOnDate(
+          new Date(VISIT_FOCUS_YEAR, VISIT_FOCUS_MONTH_INDEX, day),
+          hour,
+          minute
+        );
+        const end = new Date(start.getTime() + durationMinutes * 60000);
+
+        const dentistHasOverlap = hasWindowOverlap(start, end, dentistWindows.get(dentistId) ?? []);
+        const patientHasOverlap = hasWindowOverlap(start, end, patientWindows.get(patientId) ?? []);
+
+        if (!dentistHasOverlap && !patientHasOverlap) {
+          return { start, end };
+        }
+      }
+    }
+  }
+
+  throw new Error(`Unable to find non-overlapping slot for visit (${status})`);
 }
 
 async function checkExistingDemoOrg(): Promise<boolean> {
@@ -243,6 +347,63 @@ async function seedPatients() {
   console.log(`  ✓ Created ${DEMO_PATIENTS.length} patients`);
 }
 
+async function seedAllergies() {
+  console.log('⚠️ Creating allergies and assigning them to patients...');
+
+  const allergyIdByKey = new Map<string, string>();
+
+  for (const allergyData of DEMO_ALLERGIES) {
+    const [allergyRecord] = await db
+      .insert(schema.allergy)
+      .values({
+        organizationId: DEMO_ORG_ID,
+        name: allergyData.name,
+        description: allergyData.description,
+        dangerLevel: allergyData.dangerLevel,
+      })
+      .returning();
+
+    if (!allergyRecord?.id) {
+      continue;
+    }
+
+    allergyIdByKey.set(allergyData.key, allergyRecord.id);
+    seededData.allergyIds.push(allergyRecord.id);
+  }
+
+  let patientAllergyCount = 0;
+
+  for (let i = 0; i < DEMO_PATIENTS.length; i++) {
+    const patientData = DEMO_PATIENTS[i]!;
+    const patientId = seededData.patientIds[i];
+
+    if (!patientId || !patientData.allergyKeys?.length) {
+      continue;
+    }
+
+    const uniqueAllergyKeys = new Set(patientData.allergyKeys);
+
+    for (const allergyKey of uniqueAllergyKeys) {
+      const allergyId = allergyIdByKey.get(allergyKey);
+      if (!allergyId) {
+        continue;
+      }
+
+      await db.insert(schema.patientAllergy).values({
+        patientId,
+        allergyId,
+        organizationId: DEMO_ORG_ID,
+      });
+      patientAllergyCount++;
+    }
+  }
+
+  seededData.patientAllergyCount = patientAllergyCount;
+
+  console.log(`  ✓ Created ${seededData.allergyIds.length} allergies`);
+  console.log(`  ✓ Linked ${seededData.patientAllergyCount} allergy records to patients`);
+}
+
 async function seedTreatments() {
   console.log('🦷 Creating treatments...');
 
@@ -365,7 +526,7 @@ async function seedVisitSchedules() {
 
   const visits = await db.query.visit.findMany({
     where: eq(schema.visit.organizationId, DEMO_ORG_ID),
-    columns: { id: true, patientId: true, dentistId: true, branchId: true, status: true },
+    columns: { id: true, patientId: true, dentistId: true, status: true, createdAt: true },
   });
 
   if (visits.length === 0) {
@@ -373,28 +534,40 @@ async function seedVisitSchedules() {
     return;
   }
 
+  const dentistWindows = new Map<string, VisitWindow[]>();
+  const patientWindows = new Map<string, VisitWindow[]>();
+
+  visits.sort((a, b) => {
+    const priorityDiff = getVisitSchedulingPriority(a.status) - getVisitSchedulingPriority(b.status);
+    if (priorityDiff !== 0) {
+      return priorityDiff;
+    }
+    return a.createdAt.getTime() - b.createdAt.getTime();
+  });
+
   let scheduled = 0;
 
   for (const visitRecord of visits) {
-    if (visitRecord.status === 'completed') {
-      const hour = randomInt(9, 17);
-      const scheduledAt = setTimeOnDate(
-        buildFocusedVisitDate(visitRecord.status),
-        hour,
-        randomElement([0, 30])
-      );
-      await db.update(schema.visit).set({ scheduledAt }).where(eq(schema.visit.id, visitRecord.id));
-      scheduled++;
-    } else if (visitRecord.status === 'scheduled' || visitRecord.status === 'in_progress') {
-      const hour = randomInt(9, 17);
-      const scheduledAt = setTimeOnDate(
-        buildFocusedVisitDate(visitRecord.status),
-        hour,
-        randomElement([0, 30])
-      );
-      await db.update(schema.visit).set({ scheduledAt }).where(eq(schema.visit.id, visitRecord.id));
-      scheduled++;
-    }
+    const window = findNonOverlappingVisitWindow(
+      visitRecord.status,
+      visitRecord.dentistId,
+      visitRecord.patientId,
+      dentistWindows,
+      patientWindows
+    );
+
+    reserveVisitWindow(dentistWindows, visitRecord.dentistId, window);
+    reserveVisitWindow(patientWindows, visitRecord.patientId, window);
+
+    await db
+      .update(schema.visit)
+      .set({
+        scheduledAt: window.start,
+        endTime: window.end,
+        completedAt: visitRecord.status === 'completed' ? window.end : null,
+      })
+      .where(eq(schema.visit.id, visitRecord.id));
+    scheduled++;
   }
 
   console.log(`  ✓ Scheduled ${scheduled} visits`);
@@ -674,6 +847,12 @@ async function clearDemoData() {
   await db.delete(schema.invoice).where(eq(schema.invoice.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted invoices');
 
+  await db.delete(schema.patientAllergy).where(eq(schema.patientAllergy.organizationId, DEMO_ORG_ID));
+  console.log('  ✓ Deleted patient allergies');
+
+  await db.delete(schema.allergy).where(eq(schema.allergy.organizationId, DEMO_ORG_ID));
+  console.log('  ✓ Deleted allergies');
+
   await db
     .delete(schema.toothTreatment)
     .where(eq(schema.toothTreatment.organizationId, DEMO_ORG_ID));
@@ -755,6 +934,7 @@ async function main() {
     await seedBranches();
     await seedUsersAndDentists();
     await seedPatients();
+    await seedAllergies();
     await seedTreatments();
     await seedVisits();
     await seedVisitSchedules();
@@ -769,6 +949,8 @@ async function main() {
     console.log(`  - Branches: ${seededData.branchIds.length}`);
     console.log(`  - Dentists: ${seededData.dentistIds.length}`);
     console.log(`  - Patients: ${seededData.patientIds.length}`);
+    console.log(`  - Allergies: ${seededData.allergyIds.length}`);
+    console.log(`  - Patient Allergy Links: ${seededData.patientAllergyCount}`);
     console.log(`  - Treatments: ${seededData.treatmentIds.length}`);
     console.log(`  - Visits: ${seededData.visitIds.length}`);
     console.log(`  - Tooth Treatments: ${seededData.toothTreatmentIds.length}`);

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
@@ -344,6 +344,17 @@ export class VisitsService {
       conditions.push(ne(visit.status, 'completed'));
       conditions.push(ne(visit.status, 'cancelled'));
       conditions.push(ne(visit.status, 'no_show'));
+    }
+
+    if (query.upcomingOnly) {
+      const now = new Date();
+      const upcomingCondition = or(
+        gte(visit.endTime, now),
+        and(isNull(visit.endTime), gte(visit.scheduledAt, now))
+      );
+      if (upcomingCondition) {
+        conditions.push(upcomingCondition);
+      }
     }
 
     return this.getVisitsWithTreatments(conditions);
