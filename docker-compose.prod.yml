@@ -14,6 +14,7 @@ services:
       HOST: 0.0.0.0
       DATABASE_URL: postgresql://dms_user:${DB_PASSWORD}@postgres:5432/dms_db
       LOG_LEVEL: info
+      RUN_DB_NUKE_ON_START: ${RUN_DB_NUKE_ON_START:-false}
     depends_on:
       postgres:
         condition: service_healthy
@@ -29,7 +30,12 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
-    command: ['sh', '-c', 'exec bun run src/index.ts']
+    command:
+      [
+        'sh',
+        '-c',
+        'if [ "$RUN_DB_NUKE_ON_START" = "true" ]; then bun run db:nuke; fi; exec bun run src/index.ts',
+      ]
 
   postgres:
     image: postgres:16-alpine
