@@ -29,7 +29,11 @@ class ExportJobRunner {
       });
     }, EXPORTS_POLL_INTERVAL_MS);
 
-    void this.tick();
+    void this.tick().catch((error) => {
+      logger.error('[Exports] Initial poll tick failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
 
     logger.info(`[Exports] Export job runner started (every ${EXPORTS_POLL_INTERVAL_MS}ms)`);
   }
