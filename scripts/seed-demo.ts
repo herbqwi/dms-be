@@ -25,7 +25,7 @@ import { assignPermissionsToRoles, seedPermissions, seedSystemRoles } from './se
 
 const DEMO_ORG_ID = 'demo-organization';
 const DEMO_ORG_SLUG = 'demo-clinic';
-const DEMO_ORG_NAME = process.env.DEMO_ORG_NAME || 'العيادات التجميلية لطب و زراعة الأسنان';
+const DEMO_ORG_NAME = process.env.DEMO_ORG_NAME || 'عيادة تجريبية';
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD || 'Demo123!';
 
 interface SeededData {
