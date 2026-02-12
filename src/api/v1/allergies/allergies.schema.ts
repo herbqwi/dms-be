@@ -2,6 +2,12 @@ import { z } from '@hono/zod-openapi';
 
 import { sanitizedString, timestampsSchema } from '../../../lib/schema-helpers';
 
+export const getAllergiesQuerySchema = z.object({
+  dangerLevel: z.enum(['danger', 'normal']).optional(),
+});
+
+export type GetAllergiesQueryParams = z.infer<typeof getAllergiesQuerySchema>;
+
 export const createAllergySchema = z.object({
   name: sanitizedString(1, 100),
   description: sanitizedString(undefined, 500).optional().nullable(),

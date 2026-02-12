@@ -1,5 +1,4 @@
 export * from './allergies.schema';
-export * from './appointments.schema';
 export * from './audit.schema';
 export * from './auth.schema';
 export * from './branches.schema';

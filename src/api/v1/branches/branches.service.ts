@@ -1,9 +1,10 @@
-import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
 
 import { ERROR_MESSAGES } from '../../../config/constants';
 import type { Database } from '../../../db';
-import { appointment, branch, visit } from '../../../db/schema';
+import { branch, visit } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
+import { buildSimpleConditions, compileFilteredQuery } from '../../../lib/filters';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -12,6 +13,7 @@ import {
 import { pickDefinedFields } from '../../../lib/schema-helpers';
 import { checkSubscriptionLimit, type SubscriptionCache } from '../../../lib/subscription-limits';
 import {
+  BRANCH_FILTER_REGISTRY,
   checkBranchAccess,
   ensureOrganizationAccess,
   handleBranchDuplicateError,
@@ -26,60 +28,22 @@ import type {
 export class BranchesService {
   constructor(private db: Database) {}
 
-  private async deleteFutureVisitsForBranch(
+  private async cancelFutureVisitsForBranch(
     tx: Parameters<Parameters<Database['transaction']>[0]>[0],
     organizationId: string,
     branchId: string
   ): Promise<void> {
-    const hasFutureActivity = sql`(
-      EXISTS (
-        SELECT 1
-        FROM "appointment" a
-        WHERE a."visit_id" = ${visit.id}
-          AND a."start_time" > NOW()
-      )
-      OR ${visit.scheduledAt} > NOW()
-    )`;
-
-    const hasPastOrCurrentActivity = sql`(
-      EXISTS (
-        SELECT 1
-        FROM "appointment" a
-        WHERE a."visit_id" = ${visit.id}
-          AND a."start_time" <= NOW()
-      )
-      OR ${visit.scheduledAt} <= NOW()
-    )`;
-
-    const visitsToDelete = await tx
-      .select({ id: visit.id })
-      .from(visit)
+    await tx
+      .update(visit)
+      .set({ status: 'cancelled' })
       .where(
         and(
           eq(visit.organizationId, organizationId),
           eq(visit.branchId, branchId),
-          or(hasFutureActivity, inArray(visit.status, ['draft', 'scheduled', 'in_progress'])),
-          sql`NOT ${hasPastOrCurrentActivity}`
+          inArray(visit.status, ['draft', 'scheduled', 'confirmed']),
+          or(sql`${visit.scheduledAt} > NOW()`, sql`${visit.scheduledAt} IS NULL`)
         )
       );
-
-    const visitIds = visitsToDelete.map((v) => v.id);
-    if (visitIds.length === 0) {
-      return;
-    }
-
-    await tx
-      .delete(appointment)
-      .where(
-        and(
-          eq(appointment.organizationId, organizationId),
-          inArray(appointment.visitId, visitIds)
-        )
-      );
-
-    await tx
-      .delete(visit)
-      .where(and(eq(visit.organizationId, organizationId), inArray(visit.id, visitIds)));
   }
 
   async createBranch(
@@ -126,46 +90,30 @@ export class BranchesService {
     query: BranchQueryFilters = {}
   ): Promise<PaginatedResponse<BranchResponse>> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
-
     const offset = calculateOffset(page, limit);
 
-    const conditions = [eq(branch.organizationId, organizationId)];
+    const legacyConditions = buildSimpleConditions(BRANCH_FILTER_REGISTRY, {
+      isActive: query.isActive,
+      isMain: query.isMain,
+    });
 
-    if (query.search) {
-      conditions.push(
-        or(ilike(branch.name, `%${query.search}%`), ilike(branch.code, `%${query.search}%`))!
-      );
-    }
-
-    if (query.isActive !== undefined) {
-      conditions.push(eq(branch.isActive, query.isActive));
-    }
-
-    if (query.isMain !== undefined) {
-      conditions.push(eq(branch.isMain, query.isMain));
-    }
-
-    const whereClause = and(...conditions);
-
-    const sortDir = query.sortOrder === 'asc' ? asc : desc;
-    const sortBy = query.sortBy ?? 'createdAt';
-
-    const sortFieldMap = {
-      createdAt: branch.createdAt,
-      name: branch.name,
-      phone: branch.phone,
-      address: branch.address,
-      isActive: branch.isActive,
-    } as const;
-
-    const orderByField = sortFieldMap[sortBy];
+    const { where: whereClause, orderBy } = compileFilteredQuery(
+      BRANCH_FILTER_REGISTRY,
+      {
+        search: query.search,
+        filter: query.filter,
+        sortBy: query.sortBy,
+        sortOrder: query.sortOrder,
+      },
+      [eq(branch.organizationId, organizationId), ...legacyConditions]
+    );
 
     const [branches, totalResult] = await Promise.all([
       this.db
         .select()
         .from(branch)
         .where(whereClause)
-        .orderBy(sortDir(orderByField))
+        .orderBy(...(orderBy.length > 0 ? orderBy : [desc(branch.createdAt)]))
         .limit(limit)
         .offset(offset),
       this.db.select({ count: count() }).from(branch).where(whereClause),
@@ -259,7 +207,7 @@ export class BranchesService {
     }
 
     await this.db.transaction(async (tx) => {
-      await this.deleteFutureVisitsForBranch(tx, organizationId, branchId);
+      await this.cancelFutureVisitsForBranch(tx, organizationId, branchId);
 
       await tx
         .update(branch)

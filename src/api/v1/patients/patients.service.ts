@@ -1,9 +1,9 @@
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 
+import { PATIENT_LINK } from '../../../config/constants';
 import type { Database } from '../../../db';
 import {
   allergy,
-  appointment,
   dentist,
   member,
   patient,
@@ -13,9 +13,8 @@ import {
   user,
   visit,
 } from '../../../db/schema';
-import { deleteFutureAppointmentsForPatient } from '../../../lib/appointment-archival';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
-import { buildSearchCondition } from '../../../lib/filters';
+import { buildSimpleConditions, compileFilteredQuery } from '../../../lib/filters';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -23,59 +22,39 @@ import {
 } from '../../../lib/pagination';
 import { pickDefinedFields } from '../../../lib/schema-helpers';
 import { checkSubscriptionLimit, type SubscriptionCache } from '../../../lib/subscription-limits';
+import { cancelFutureVisitsForPatient } from '../../../lib/visit-archival';
 import {
   calculateAge,
   checkPatientAccess,
+  dashboardStatusExpr,
   ensureOrganizationAccess,
   handlePatientDuplicateError,
+  PATIENT_FILTER_REGISTRY,
+  totalInvoicedExpr,
+  totalPaidExpr,
 } from './patients.helpers';
 import type {
   CreatePatientInput,
   PatientDentist,
   PatientQueryFilters,
   PatientResponse,
-  PatientStatus,
   PatientSummary,
   ToothHistoryItem,
   ToothHistoryQuery,
   UpdatePatientInput,
 } from './patients.schema';
 
+const generateLinkCode = (): string => {
+  const { CODE_LENGTH, CODE_CHARS } = PATIENT_LINK;
+  let code = '';
+  for (let i = 0; i < CODE_LENGTH; i++) {
+    code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+  }
+  return code;
+};
+
 export class PatientsService {
   constructor(private db: Database) {}
-
-  private get lastVisitStatusExpr() {
-    return sql<'draft' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled' | null>`(
-      SELECT ${visit.status} FROM ${visit}
-      WHERE ${visit.patientId} = ${patient.id}
-      ORDER BY ${visit.createdAt} DESC
-      LIMIT 1
-    )`;
-  }
-
-  private get dashboardStatusExpr() {
-    const lastStatus = this.lastVisitStatusExpr;
-    return sql<PatientStatus>`(
-      CASE
-        WHEN ${patient.isActive} = false THEN 'inactive'
-        WHEN ${lastStatus} = 'completed' THEN 'completed'
-        WHEN ${lastStatus} IN ('draft', 'scheduled') THEN 'followUp'
-        WHEN ${lastStatus} = 'in_progress' THEN 'active'
-        ELSE 'inactive'
-      END
-    )`;
-  }
-
-  private get lastVisitAtExpr() {
-    return sql<Date | null>`(
-      SELECT ${appointment.startTime} FROM ${appointment}
-      WHERE ${appointment.patientId} = ${patient.id}
-        AND ${appointment.status} = 'completed'
-        AND ${appointment.startTime} < NOW()
-      ORDER BY ${appointment.startTime} DESC
-      LIMIT 1
-    )`;
-  }
 
   async createPatient(
     activeOrganizationId: string | null,
@@ -106,6 +85,8 @@ export class PatientsService {
           primaryDentistId: input.primaryDentistId || null,
           organizationId,
           isActive: input.isActive ?? true,
+          linkCode: generateLinkCode(),
+          linkToken: crypto.randomUUID(),
         })
         .returning();
 
@@ -133,82 +114,48 @@ export class PatientsService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
-    const conditions = [eq(patient.organizationId, organizationId)];
+    const legacyConditions = buildSimpleConditions(PATIENT_FILTER_REGISTRY, {
+      primaryDentistId: query.primaryDentistId,
+      isActive: query.isActive,
+      status: query.status,
+    });
 
-    if (query.search) {
-      const searchCondition = buildSearchCondition(query.search, [
-        patient.firstName,
-        patient.lastName,
-        patient.email,
-        patient.phone,
-        patient.customId,
-      ]);
-      if (searchCondition) {
-        conditions.push(searchCondition);
-      }
-    }
+    const { where: whereClause, orderBy } = compileFilteredQuery(
+      PATIENT_FILTER_REGISTRY,
+      {
+        search: query.search,
+        filter: query.filter,
+        sortBy: query.sortBy,
+        sortOrder: query.sortOrder,
+      },
+      [eq(patient.organizationId, organizationId), ...legacyConditions]
+    );
 
-    if (query.primaryDentistId) {
-      conditions.push(eq(patient.primaryDentistId, query.primaryDentistId));
-    }
-
-    if (query.isActive !== undefined) {
-      conditions.push(eq(patient.isActive, query.isActive));
-    }
-
-    if (query.status) {
-      conditions.push(sql`${this.dashboardStatusExpr} = ${query.status}`);
-    }
-
-    const whereClause = and(...conditions);
-
-    const sortDir = query.sortOrder === 'asc' ? asc : desc;
-    const sortBy = query.sortBy ?? 'createdAt';
-
-    const totalPaidSortExpr = sql<number>`COALESCE((
-      SELECT SUM(p.amount) FROM payment p
-      INNER JOIN invoice i ON i.id = p.invoice_id
-      WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
-    ), 0)::integer`;
-    const totalInvoicedSortExpr = sql<number>`COALESCE((
-      SELECT SUM(i.total_amount) FROM invoice i
-      WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
-    ), 0)::integer`;
-
-    const sortFieldMap = {
-      createdAt: patient.createdAt,
-      firstName: patient.firstName,
-      lastName: patient.lastName,
-      phone: patient.phone,
-      totalPaid: totalPaidSortExpr,
-      totalUnpaid: sql`(${totalInvoicedSortExpr} - ${totalPaidSortExpr})`,
-      status: this.dashboardStatusExpr,
-      lastVisitAt: this.lastVisitAtExpr,
-    } as const;
-
-    const totalPaidExpr = totalPaidSortExpr.as('total_paid');
-    const totalInvoicedExpr = totalInvoicedSortExpr.as('total_invoiced');
+    const totalPaidSelect = totalPaidExpr.as('total_paid');
+    const totalInvoicedSelect = totalInvoicedExpr.as('total_invoiced');
     const lastVisitTitleExpr = sql<string | null>`(
       SELECT ${visit.title} FROM ${visit}
       WHERE ${visit.patientId} = "patient"."id"
       ORDER BY ${visit.createdAt} DESC
       LIMIT 1
     )`.as('last_visit_title');
-    const dashboardStatusSelect = this.dashboardStatusExpr.as('status');
+    const dashboardStatusSelect = dashboardStatusExpr.as('status');
 
     const baseQuery = this.db
       .select({
         patient: patient,
-        totalPaid: totalPaidExpr,
-        totalInvoiced: totalInvoicedExpr,
+        totalPaid: totalPaidSelect,
+        totalInvoiced: totalInvoicedSelect,
         lastVisitTitle: lastVisitTitleExpr,
         status: dashboardStatusSelect,
       })
       .from(patient)
       .where(whereClause);
 
-    const orderByField = sortFieldMap[sortBy];
-    const orderedQuery = baseQuery.orderBy(sortDir(orderByField));
+    const orderedQuery =
+      orderBy.length > 0
+        ? baseQuery.orderBy(...orderBy)
+        : baseQuery.orderBy(desc(patient.createdAt));
 
     const [patientsWithFinancials, totalResult] = await Promise.all([
       orderedQuery.limit(limit).offset(offset),
@@ -239,29 +186,19 @@ export class PatientsService {
           const missingPatientsRaw = await this.db
             .select({
               patient: patient,
-              totalPaid: sql<number>`COALESCE((
-                SELECT SUM(p.amount) FROM payment p
-                INNER JOIN invoice i ON i.id = p.invoice_id
-                WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
-              ), 0)::integer`.as('total_paid'),
-              totalInvoiced: sql<number>`COALESCE((
-                SELECT SUM(i.total_amount) FROM invoice i
-                WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
-              ), 0)::integer`.as('total_invoiced'),
+              totalPaid: totalPaidExpr.as('total_paid'),
+              totalInvoiced: totalInvoicedExpr.as('total_invoiced'),
               lastVisitTitle: sql<string | null>`(
                 SELECT ${visit.title} FROM ${visit}
                 WHERE ${visit.patientId} = "patient"."id"
                 ORDER BY ${visit.createdAt} DESC
                 LIMIT 1
               )`.as('last_visit_title'),
-              status: this.dashboardStatusExpr.as('status'),
+              status: dashboardStatusExpr.as('status'),
             })
             .from(patient)
             .where(
-              and(
-                eq(patient.organizationId, organizationId),
-                inArray(patient.id, missingIds)
-              )
+              and(eq(patient.organizationId, organizationId), inArray(patient.id, missingIds))
             );
 
           const missingPatients = missingPatientsRaw.map((row) => ({
@@ -328,55 +265,22 @@ export class PatientsService {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
     const offset = calculateOffset(page, limit);
 
-    const conditions = [eq(patient.organizationId, organizationId)];
+    const legacyConditions = buildSimpleConditions(PATIENT_FILTER_REGISTRY, {
+      primaryDentistId: query.primaryDentistId,
+      isActive: query.isActive,
+      status: query.status,
+    });
 
-    if (query.search) {
-      const searchCondition = buildSearchCondition(query.search, [
-        patient.firstName,
-        patient.lastName,
-        patient.customId,
-      ]);
-      if (searchCondition) {
-        conditions.push(searchCondition);
-      }
-    }
-
-    if (query.primaryDentistId) {
-      conditions.push(eq(patient.primaryDentistId, query.primaryDentistId));
-    }
-
-    if (query.isActive !== undefined) {
-      conditions.push(eq(patient.isActive, query.isActive));
-    }
-
-    if (query.status) {
-      conditions.push(sql`${this.dashboardStatusExpr} = ${query.status}`);
-    }
-
-    const whereClause = and(...conditions);
-    const sortDir = query.sortOrder === 'asc' ? asc : desc;
-    const sortBy = query.sortBy ?? 'createdAt';
-    const totalPaidExpr = sql<number>`COALESCE((
-      SELECT SUM(p.amount) FROM payment p
-      INNER JOIN invoice i ON i.id = p.invoice_id
-      WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
-    ), 0)::integer`;
-    const totalInvoicedExpr = sql<number>`COALESCE((
-      SELECT SUM(i.total_amount) FROM invoice i
-      WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
-    ), 0)::integer`;
-    const totalUnpaidExpr = sql<number>`(${totalInvoicedExpr} - ${totalPaidExpr})`;
-    const sortFieldMap = {
-      createdAt: patient.createdAt,
-      firstName: patient.firstName,
-      lastName: patient.lastName,
-      phone: patient.phone,
-      totalPaid: totalPaidExpr,
-      totalUnpaid: totalUnpaidExpr,
-      status: this.dashboardStatusExpr,
-      lastVisitAt: this.lastVisitAtExpr,
-    } as const;
-    const orderByField = sortFieldMap[sortBy];
+    const { where: whereClause, orderBy } = compileFilteredQuery(
+      PATIENT_FILTER_REGISTRY,
+      {
+        search: query.search,
+        filter: query.filter,
+        sortBy: query.sortBy,
+        sortOrder: query.sortOrder,
+      },
+      [eq(patient.organizationId, organizationId), ...legacyConditions]
+    );
 
     const [patients, totalResult] = await Promise.all([
       this.db
@@ -391,7 +295,7 @@ export class PatientsService {
         .where(whereClause)
         .limit(limit)
         .offset(offset)
-        .orderBy(sortDir(orderByField)),
+        .orderBy(...(orderBy.length > 0 ? orderBy : [desc(patient.createdAt)])),
       this.db.select({ count: count() }).from(patient).where(whereClause),
     ]);
 
@@ -409,22 +313,15 @@ export class PatientsService {
     const [result] = await this.db
       .select({
         patient: patient,
-        totalPaid: sql<number>`COALESCE((
-          SELECT SUM(p.amount) FROM payment p
-          INNER JOIN invoice i ON i.id = p.invoice_id
-          WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
-        ), 0)::integer`.as('total_paid'),
-        totalInvoiced: sql<number>`COALESCE((
-          SELECT SUM(i.total_amount) FROM invoice i
-          WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
-        ), 0)::integer`.as('total_invoiced'),
+        totalPaid: totalPaidExpr.as('total_paid'),
+        totalInvoiced: totalInvoicedExpr.as('total_invoiced'),
         lastVisitTitle: sql<string | null>`(
           SELECT ${visit.title} FROM ${visit}
           WHERE ${visit.patientId} = "patient"."id"
           ORDER BY ${visit.createdAt} DESC
           LIMIT 1
         )`.as('last_visit_title'),
-        status: this.dashboardStatusExpr.as('status'),
+        status: dashboardStatusExpr.as('status'),
       })
       .from(patient)
       .where(eq(patient.id, patientId));
@@ -510,15 +407,8 @@ export class PatientsService {
 
       const [postUpdateData] = await this.db
         .select({
-          totalPaid: sql<number>`COALESCE((
-            SELECT SUM(p.amount) FROM payment p
-            INNER JOIN invoice i ON i.id = p.invoice_id
-            WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
-          ), 0)::integer`.as('total_paid'),
-          totalInvoiced: sql<number>`COALESCE((
-            SELECT SUM(i.total_amount) FROM invoice i
-            WHERE i.patient_id = "patient"."id" AND i.status != 'cancelled'
-          ), 0)::integer`.as('total_invoiced'),
+          totalPaid: totalPaidExpr.as('total_paid'),
+          totalInvoiced: totalInvoicedExpr.as('total_invoiced'),
           lastVisitTitle: sql<string | null>`(
             SELECT ${visit.title} FROM ${visit}
             WHERE ${visit.patientId} = "patient"."id"
@@ -546,7 +436,7 @@ export class PatientsService {
     await checkPatientAccess(this.db, patientId, organizationId);
 
     await this.db.transaction(async (tx) => {
-      await deleteFutureAppointmentsForPatient(tx, organizationId, patientId);
+      await cancelFutureVisitsForPatient(tx, organizationId, patientId);
 
       await tx
         .update(patient)
@@ -673,11 +563,11 @@ export class PatientsService {
         userName: user.name,
         userImage: user.image,
       })
-      .from(appointment)
-      .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
+      .from(visit)
+      .innerJoin(dentist, eq(visit.dentistId, dentist.id))
       .innerJoin(member, eq(dentist.memberId, member.id))
       .innerJoin(user, eq(member.userId, user.id))
-      .where(eq(appointment.patientId, patientId));
+      .where(eq(visit.patientId, patientId));
 
     return dentists.map((d) => ({
       id: d.id,
@@ -692,6 +582,56 @@ export class PatientsService {
     }));
   }
 
+  async regenerateLink(
+    activeOrganizationId: string | null,
+    patientId: string
+  ): Promise<{ linkCode: string; linkToken: string }> {
+    await checkPatientAccess(this.db, patientId, activeOrganizationId);
+
+    const newLinkCode = generateLinkCode();
+    const newLinkToken = crypto.randomUUID();
+
+    const [updated] = await this.db
+      .update(patient)
+      .set({ linkCode: newLinkCode, linkToken: newLinkToken })
+      .where(eq(patient.id, patientId))
+      .returning({ linkCode: patient.linkCode, linkToken: patient.linkToken });
+
+    if (!updated) {
+      throw new NotFoundException('Patient not found');
+    }
+
+    return { linkCode: updated.linkCode, linkToken: updated.linkToken };
+  }
+
+  async findByLinkCode(code: string) {
+    const result = await this.db.query.patient.findFirst({
+      where: eq(patient.linkCode, code.toUpperCase()),
+      columns: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        organizationId: true,
+        userId: true,
+      },
+    });
+    return result ?? null;
+  }
+
+  async findByLinkToken(token: string) {
+    const result = await this.db.query.patient.findFirst({
+      where: eq(patient.linkToken, token),
+      columns: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        organizationId: true,
+        userId: true,
+      },
+    });
+    return result ?? null;
+  }
+
   private serializePatient(p: typeof patient.$inferSelect): PatientResponse {
     return {
       ...p,
@@ -700,6 +640,8 @@ export class PatientsService {
       totalPaid: 0,
       totalUnpaid: 0,
       lastVisitTitle: null,
+      allergies: [],
+      hasDangerAllergy: false,
     };
   }
 }

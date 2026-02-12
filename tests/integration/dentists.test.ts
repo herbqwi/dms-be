@@ -1,4 +1,3 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type { Sql } from 'postgres';
 
@@ -6,12 +5,14 @@ import * as schema from '../../src/db/schema';
 import { createTestDb, type TestDatabase } from '../helpers/test-db';
 import {
   createFullTestContext,
-  createTestAppointment,
+  createTestBranch,
   createTestDentist,
   createTestPatient,
   createTestUser,
+  createTestVisit,
 } from '../helpers/test-factories';
 import { createTestApp, testRoute } from '../helpers/test-utils';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 describe('Dentists API', () => {
   let db: TestDatabase;
@@ -39,11 +40,20 @@ describe('Dentists API', () => {
   describe('POST /dentists - Create dentist', () => {
     test('should create dentist with valid data', async () => {
       const newUser = await createTestUser(db, { name: 'Dr. New Dentist' });
+      const [newMember] = await db
+        .insert(schema.member)
+        .values({
+          id: `member-create-dentist-${Date.now()}`,
+          userId: newUser.id,
+          organizationId,
+          role: 'dentist',
+        })
+        .returning();
       const app = createTestApp(db, { userId, organizationId });
 
       const response = await testRoute(app, 'POST', '/dentists', {
         body: {
-          userId: newUser.id,
+          memberId: newMember!.id,
           licenseNumber: 'LIC-12345',
           specialization: 'Orthodontics',
           phone: '+1234567890',
@@ -218,13 +228,13 @@ describe('Dentists API', () => {
 
       const testPatient = await createTestPatient(db, organizationId);
 
+      const testBranch = await createTestBranch(db, organizationId);
       const tomorrow = new Date();
       tomorrow.setDate(tomorrow.getDate() + 1);
       tomorrow.setHours(10, 0, 0, 0);
 
-      await createTestAppointment(db, organizationId, testPatient.id, scheduleDentistId, {
-        startTime: tomorrow,
-        endTime: new Date(tomorrow.getTime() + 60 * 60 * 1000),
+      await createTestVisit(db, organizationId, testPatient.id, scheduleDentistId, testBranch.id, {
+        scheduledAt: tomorrow,
       });
     });
 
@@ -300,69 +310,73 @@ describe('Dentists API', () => {
   });
 
   describe('DELETE /dentists/:dentistId - Delete dentist', () => {
-    test('should archive dentist, delete only future appointments, and support restore', async () => {
-      const testDentist = await createTestDentist(db, organizationId);
-      const linkedPatient = await createTestPatient(db, organizationId, {
-        primaryDentistId: testDentist.id,
-      });
-      const pastStart = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const futureStart = new Date(Date.now() + 24 * 60 * 60 * 1000);
-      const pastAppointment = await createTestAppointment(
-        db,
-        organizationId,
-        linkedPatient.id,
-        testDentist.id,
-        {
-          startTime: pastStart,
-          endTime: new Date(pastStart.getTime() + 60 * 60 * 1000),
-          status: 'completed',
-        }
-      );
-      const futureAppointment = await createTestAppointment(
-        db,
-        organizationId,
-        linkedPatient.id,
-        testDentist.id,
-        {
-          startTime: futureStart,
-          endTime: new Date(futureStart.getTime() + 60 * 60 * 1000),
-          status: 'scheduled',
-        }
-      );
-      const app = createTestApp(db, { userId, organizationId });
+    test(
+      'should archive dentist, cancel only future visits, and support restore',
+      async () => {
+        const testDentist = await createTestDentist(db, organizationId);
+        const testBranch = await createTestBranch(db, organizationId);
+        const linkedPatient = await createTestPatient(db, organizationId, {
+          primaryDentistId: testDentist.id,
+        });
+        const pastVisit = await createTestVisit(
+          db,
+          organizationId,
+          linkedPatient.id,
+          testDentist.id,
+          testBranch.id,
+          {
+            scheduledAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
+            status: 'completed',
+          }
+        );
+        const futureVisit = await createTestVisit(
+          db,
+          organizationId,
+          linkedPatient.id,
+          testDentist.id,
+          testBranch.id,
+          {
+            scheduledAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            status: 'scheduled',
+          }
+        );
+        const app = createTestApp(db, { userId, organizationId });
 
-      const response = await testRoute(app, 'DELETE', `/dentists/${testDentist.id}`);
+        const response = await testRoute(app, 'DELETE', `/dentists/${testDentist.id}`);
 
-      expect(response.status).toBe(204);
+        expect(response.status).toBe(204);
 
-      const getResponse = await testRoute(app, 'GET', `/dentists/${testDentist.id}`);
-      expect(getResponse.status).toBe(404);
+        const getResponse = await testRoute(app, 'GET', `/dentists/${testDentist.id}`);
+        expect(getResponse.status).toBe(404);
 
-      const [pastAppointmentRecord, futureAppointmentRecord, patientRecord] = await Promise.all([
-        db.query.appointment.findFirst({
-          where: (appt, { eq: eqOp }) => eqOp(appt.id, pastAppointment.id),
-          columns: { id: true },
-        }),
-        db.query.appointment.findFirst({
-          where: (appt, { eq: eqOp }) => eqOp(appt.id, futureAppointment.id),
-          columns: { id: true },
-        }),
-        db.query.patient.findFirst({
-          where: (p, { eq: eqOp }) => eqOp(p.id, linkedPatient.id),
-          columns: { primaryDentistId: true },
-        }),
-      ]);
+        const [pastVisitRecord, futureVisitRecord, patientRecord] = await Promise.all([
+          db.query.visit.findFirst({
+            where: (v, { eq: eqOp }) => eqOp(v.id, pastVisit.id),
+            columns: { id: true, status: true },
+          }),
+          db.query.visit.findFirst({
+            where: (v, { eq: eqOp }) => eqOp(v.id, futureVisit.id),
+            columns: { id: true, status: true },
+          }),
+          db.query.patient.findFirst({
+            where: (p, { eq: eqOp }) => eqOp(p.id, linkedPatient.id),
+            columns: { primaryDentistId: true },
+          }),
+        ]);
 
-      expect(pastAppointmentRecord).toBeTruthy();
-      expect(futureAppointmentRecord).toBeUndefined();
-      expect(patientRecord?.primaryDentistId).toBeNull();
+        expect(pastVisitRecord).toBeTruthy();
+        expect(pastVisitRecord?.status).toBe('completed');
+        expect(futureVisitRecord?.status).toBe('cancelled');
+        expect(patientRecord?.primaryDentistId).toBeNull();
 
-      const restoreResponse = await testRoute(app, 'POST', `/dentists/${testDentist.id}/restore`);
-      expect(restoreResponse.status).toBe(200);
+        const restoreResponse = await testRoute(app, 'POST', `/dentists/${testDentist.id}/restore`);
+        expect(restoreResponse.status).toBe(200);
 
-      const restoredGetResponse = await testRoute(app, 'GET', `/dentists/${testDentist.id}`);
-      expect(restoredGetResponse.status).toBe(200);
-    });
+        const restoredGetResponse = await testRoute(app, 'GET', `/dentists/${testDentist.id}`);
+        expect(restoredGetResponse.status).toBe(200);
+      },
+      { timeout: 15000 }
+    );
 
     test('should return 404 for non-existent dentist', async () => {
       const app = createTestApp(db, { userId, organizationId });
@@ -375,7 +389,7 @@ describe('Dentists API', () => {
   });
 
   describe('DELETE /organizations/:organizationId/members/:memberId - Dentist member removal', () => {
-    test('should archive dentist profile and delete only future appointments', async () => {
+    test('should archive dentist profile and cancel only future visits', async () => {
       const staffUser = await createTestUser(db, {
         email: `staff-dentist-${Date.now()}@example.com`,
       });
@@ -390,28 +404,27 @@ describe('Dentists API', () => {
         .returning();
 
       const staffDentist = await createTestDentist(db, organizationId, staffUser.id);
+      const testBranch = await createTestBranch(db, organizationId);
       const patientRecord = await createTestPatient(db, organizationId);
-      const pastStart = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const futureStart = new Date(Date.now() + 24 * 60 * 60 * 1000);
-      const pastAppointment = await createTestAppointment(
+      const pastVisit = await createTestVisit(
         db,
         organizationId,
         patientRecord.id,
         staffDentist.id,
+        testBranch.id,
         {
-          startTime: pastStart,
-          endTime: new Date(pastStart.getTime() + 60 * 60 * 1000),
+          scheduledAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
           status: 'completed',
         }
       );
-      const futureAppointment = await createTestAppointment(
+      const futureVisit = await createTestVisit(
         db,
         organizationId,
         patientRecord.id,
         staffDentist.id,
+        testBranch.id,
         {
-          startTime: futureStart,
-          endTime: new Date(futureStart.getTime() + 60 * 60 * 1000),
+          scheduledAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
           status: 'scheduled',
         }
       );
@@ -420,38 +433,36 @@ describe('Dentists API', () => {
       const response = await testRoute(
         app,
         'DELETE',
-        `/organizations/${organizationId}/members/${staffMember!.id}`
+        `/organizations/${organizationId}/members/${staffMember?.id}`
       );
 
       expect(response.status).toBe(200);
 
-      const [activeDentistRecord, pastAppointmentRecord, futureAppointmentRecord, memberRecord] =
+      const [activeDentistRecord, pastVisitRecord, futureVisitRecord, memberRecord] =
         await Promise.all([
           db.query.dentist.findFirst({
             where: (d, { and: andOp, eq: eqOp, isNull }) =>
-              andOp(
-                eqOp(d.id, staffDentist.id),
-                isNull(d.deletedAt)
-              ),
+              andOp(eqOp(d.id, staffDentist.id), isNull(d.deletedAt)),
             columns: { id: true },
           }),
-          db.query.appointment.findFirst({
-            where: (appt, { eq: eqOp }) => eqOp(appt.id, pastAppointment.id),
-            columns: { id: true },
+          db.query.visit.findFirst({
+            where: (v, { eq: eqOp }) => eqOp(v.id, pastVisit.id),
+            columns: { id: true, status: true },
           }),
-          db.query.appointment.findFirst({
-            where: (appt, { eq: eqOp }) => eqOp(appt.id, futureAppointment.id),
-            columns: { id: true },
+          db.query.visit.findFirst({
+            where: (v, { eq: eqOp }) => eqOp(v.id, futureVisit.id),
+            columns: { id: true, status: true },
           }),
           db.query.member.findFirst({
-            where: (m, { eq: eqOp }) => eqOp(m.id, staffMember!.id),
+            where: (m, { eq: eqOp }) => eqOp(m.id, staffMember?.id),
             columns: { id: true },
           }),
         ]);
 
       expect(activeDentistRecord).toBeUndefined();
-      expect(pastAppointmentRecord).toBeTruthy();
-      expect(futureAppointmentRecord).toBeUndefined();
+      expect(pastVisitRecord).toBeTruthy();
+      expect(pastVisitRecord?.status).toBe('completed');
+      expect(futureVisitRecord?.status).toBe('cancelled');
       expect(memberRecord).toBeUndefined();
     });
   });

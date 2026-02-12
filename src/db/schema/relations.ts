@@ -1,6 +1,5 @@
 import { relations } from 'drizzle-orm';
 
-import { appointment } from './appointments.schema';
 import { auditLog } from './audit.schema';
 import {
   account,
@@ -25,7 +24,7 @@ import { memberPermission, permission, role, rolePermission } from './rbac.schem
 import { branchStock, stockItem } from './stock.schema';
 import { treatment } from './treatments.schema';
 import { userPreferences } from './user-preferences.schema';
-import { toothTreatment, visit } from './visits.schema';
+import { toothTreatment, visit, visitStockItem } from './visits.schema';
 
 export const userRelations = relations(user, ({ one, many }) => ({
   sessions: many(session),
@@ -38,6 +37,7 @@ export const userRelations = relations(user, ({ one, many }) => ({
   twoFactor: one(twoFactor),
   pendingAccountDeletions: many(pendingAccountDeletion),
   auditLogs: many(auditLog),
+  patientProfiles: many(patient),
 }));
 
 export const sessionRelations = relations(session, ({ one }) => ({
@@ -64,7 +64,6 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   branches: many(branch),
   patients: many(patient),
   dentists: many(dentist),
-  appointments: many(appointment),
   visits: many(visit),
   invoices: many(invoice),
   payments: many(payment),
@@ -109,7 +108,6 @@ export const branchRelations = relations(branch, ({ one, many }) => ({
     fields: [branch.organizationId],
     references: [organization.id],
   }),
-  appointments: many(appointment),
   visits: many(visit),
   branchStocks: many(branchStock),
   expenses: many(expense),
@@ -125,7 +123,10 @@ export const patientRelations = relations(patient, ({ one, many }) => ({
     fields: [patient.primaryDentistId],
     references: [dentist.id],
   }),
-  appointments: many(appointment),
+  linkedUser: one(user, {
+    fields: [patient.userId],
+    references: [user.id],
+  }),
   visits: many(visit),
   invoices: many(invoice),
   attachments: many(patientAttachment),
@@ -147,33 +148,9 @@ export const dentistRelations = relations(dentist, ({ one, many }) => ({
     fields: [dentist.memberId],
     references: [member.id],
   }),
-  appointments: many(appointment),
   visits: many(visit),
   primaryPatients: many(patient),
   paymentDistributions: many(paymentDistribution),
-}));
-
-export const appointmentRelations = relations(appointment, ({ one }) => ({
-  organization: one(organization, {
-    fields: [appointment.organizationId],
-    references: [organization.id],
-  }),
-  patient: one(patient, {
-    fields: [appointment.patientId],
-    references: [patient.id],
-  }),
-  dentist: one(dentist, {
-    fields: [appointment.dentistId],
-    references: [dentist.id],
-  }),
-  branch: one(branch, {
-    fields: [appointment.branchId],
-    references: [branch.id],
-  }),
-  visit: one(visit, {
-    fields: [appointment.visitId],
-    references: [visit.id],
-  }),
 }));
 
 export const visitRelations = relations(visit, ({ one, many }) => ({
@@ -194,8 +171,8 @@ export const visitRelations = relations(visit, ({ one, many }) => ({
     references: [branch.id],
   }),
   toothTreatments: many(toothTreatment),
+  stockItems: many(visitStockItem),
   invoices: many(invoice),
-  appointments: many(appointment),
   paymentDistributions: many(paymentDistribution),
 }));
 
@@ -339,6 +316,22 @@ export const stockItemRelations = relations(stockItem, ({ one, many }) => ({
   }),
   branchStocks: many(branchStock),
   expenseItems: many(expenseItem),
+  visitStockItems: many(visitStockItem),
+}));
+
+export const visitStockItemRelations = relations(visitStockItem, ({ one }) => ({
+  visit: one(visit, {
+    fields: [visitStockItem.visitId],
+    references: [visit.id],
+  }),
+  stockItem: one(stockItem, {
+    fields: [visitStockItem.stockItemId],
+    references: [stockItem.id],
+  }),
+  organization: one(organization, {
+    fields: [visitStockItem.organizationId],
+    references: [organization.id],
+  }),
 }));
 
 export const treatmentRelations = relations(treatment, ({ one, many }) => ({

@@ -1,15 +1,12 @@
 import { z } from '@hono/zod-openapi';
 
-import {
-  createPaginatedResponseSchema,
-  timestampsSchema,
-} from '../../../lib/schema-helpers';
+import { createPaginatedResponseSchema, timestampsSchema } from '../../../lib/schema-helpers';
 
 export const notificationTypeSchema = z.enum([
   'invoice_created',
   'payment_received',
   'first_patient',
-  'appointment_assigned',
+  'visit_assigned',
   'permission_changed',
   'export_ready',
 ]);
@@ -26,7 +23,11 @@ export const notificationResponseSchema = z.object({
   ...timestampsSchema,
 });
 
-export const notificationListResponseSchema = createPaginatedResponseSchema(notificationResponseSchema);
+export const notificationListResponseSchema = createPaginatedResponseSchema(
+  notificationResponseSchema
+).extend({
+  unreadCount: z.number().int().min(0),
+});
 
 export const unreadCountResponseSchema = z.object({
   count: z.number().int().min(0),

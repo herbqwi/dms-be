@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, ilike, isNull, ne, or } from 'drizzle-orm';
 
-import { ERROR_CODES } from '../../../config/constants';
+import { ERROR_CODES, SYSTEM_ROLES } from '../../../config/constants';
 import type { Database } from '../../../db';
 import {
   currencyConversionBatch,
@@ -66,7 +66,7 @@ export class OrganizationsService {
       .innerJoin(organization, eq(organization.id, member.organizationId))
       .leftJoin(ownerSubquery, eq(ownerSubquery.organizationId, organization.id))
       .leftJoin(subscription, eq(subscription.referenceId, organization.id))
-      .where(eq(member.userId, userId));
+      .where(and(eq(member.userId, userId), ne(member.role, SYSTEM_ROLES.PATIENT)));
 
     const now = new Date();
     const GRACE_PERIOD_MS = 3 * 24 * 60 * 60 * 1000;
@@ -111,7 +111,10 @@ export class OrganizationsService {
     const sortDir = query.sortOrder === 'asc' ? asc : desc;
     const sortBy = query.sortBy ?? 'createdAt';
 
-    const memberConditions = [eq(member.organizationId, organizationId)];
+    const memberConditions = [
+      eq(member.organizationId, organizationId),
+      ne(member.role, SYSTEM_ROLES.PATIENT),
+    ];
 
     if (searchPattern) {
       memberConditions.push(or(ilike(user.name, searchPattern), ilike(user.email, searchPattern))!);

@@ -32,8 +32,7 @@ export function clearAllSessionCache(): void {
 export const sessionMiddleware = createMiddleware<{ Variables: AppVariables }>(async (c, next) => {
   const isAuthRoute = c.req.path.startsWith('/api/auth/');
 
-  const token =
-    getCookie(c, SESSION_COOKIE_NAME) ?? getCookie(c, SECURE_SESSION_COOKIE_NAME);
+  const token = getCookie(c, SESSION_COOKIE_NAME) ?? getCookie(c, SECURE_SESSION_COOKIE_NAME);
 
   if (token && !isAuthRoute) {
     const cached = sessionCache.get(token);

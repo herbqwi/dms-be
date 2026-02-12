@@ -439,3 +439,91 @@ export const fileExists = async (key: string): Promise<boolean> => {
     return false;
   }
 };
+
+export interface DownloadAndUploadOptions {
+  folder: string;
+  fileName?: string;
+  resize?: ImageSize;
+  outputFormat?: 'webp' | 'jpeg' | 'png';
+}
+
+export const downloadAndUploadImage = async (
+  imageUrl: string,
+  options: DownloadAndUploadOptions
+): Promise<string | null> => {
+  if (!s3Client || !isStorageEnabled()) {
+    logger.warn('S3 storage not configured, skipping image download');
+    return null;
+  }
+
+  try {
+    const response = await fetch(imageUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; Naab/1.0)',
+      },
+    });
+
+    if (!response.ok) {
+      logger.warn('Failed to download image from URL', {
+        url: imageUrl,
+        status: response.status,
+      });
+      return null;
+    }
+
+    const contentType = response.headers.get('content-type') || 'image/jpeg';
+    const arrayBuffer = await response.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+
+    if (buffer.length === 0) {
+      logger.warn('Downloaded image is empty', { url: imageUrl });
+      return null;
+    }
+
+    if (buffer.length > STORAGE_CONFIG.MAX_IMAGE_SIZE) {
+      logger.warn('Downloaded image exceeds size limit', {
+        url: imageUrl,
+        size: buffer.length,
+        maxSize: STORAGE_CONFIG.MAX_IMAGE_SIZE,
+      });
+      return null;
+    }
+
+    const outputFormat = options.outputFormat ?? 'webp';
+    const processedBuffer = await processImage(buffer, {
+      size: options.resize ?? 'medium',
+      format: outputFormat,
+    });
+
+    const bucket = getBucket();
+    const fileName = options.fileName
+      ? `${sanitizeFileName(options.fileName)}.${outputFormat}`
+      : generateUniqueFileName('avatar', outputFormat);
+    const key = `${options.folder}/${fileName}`;
+
+    await s3Client.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: processedBuffer,
+        ContentType: `image/${outputFormat}`,
+        CacheControl: 'max-age=31536000',
+      })
+    );
+
+    logger.info('Downloaded and uploaded image to S3', {
+      sourceUrl: imageUrl,
+      key,
+      originalSize: buffer.length,
+      processedSize: processedBuffer.length,
+    });
+
+    return getFileUrl(key);
+  } catch (error) {
+    logger.error('Failed to download and upload image', {
+      url: imageUrl,
+      error: error instanceof Error ? error.message : 'Unknown error',
+    });
+    return null;
+  }
+};

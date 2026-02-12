@@ -1,5 +1,6 @@
 import { z } from '@hono/zod-openapi';
 
+import { createFilterableQuerySchema } from '../../../lib/filters';
 import {
   createPaginatedResponseSchema,
   moneyInputSchema,
@@ -7,6 +8,7 @@ import {
   sanitizedString,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
+import { EXPENSE_FILTER_REGISTRY } from './expenses.helpers';
 
 export const expenseCategoryValues = ['stock_purchase', 'other'] as const;
 export type ExpenseCategory = (typeof expenseCategoryValues)[number];
@@ -38,7 +40,7 @@ export const expenseListResponseSchema = createPaginatedResponseSchema(
   expenseResponseSchema.omit({ items: true })
 );
 
-export const expenseQuerySchema = z.object({
+export const expenseQuerySchema = createFilterableQuerySchema(EXPENSE_FILTER_REGISTRY).extend({
   category: z.enum(expenseCategoryValues).optional(),
   branchId: z.uuid().optional(),
   startDate: z.string().optional(),

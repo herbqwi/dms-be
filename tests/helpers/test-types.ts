@@ -95,19 +95,6 @@ export interface DentistSummaryResponse {
   };
 }
 
-export interface AppointmentResponse {
-  id: string;
-  patientId: string;
-  dentistId: string;
-  organizationId: string;
-  startTime: string;
-  endTime: string;
-  status: string;
-  notes: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface InvoiceResponse {
   id: string;
   invoiceNumber: string;
@@ -134,43 +121,13 @@ export interface PaymentResponse {
   createdAt: string;
 }
 
-export interface TreatmentPlanResponse {
-  id: string;
-  patientId: string;
-  dentistId: string;
-  organizationId: string;
-  title: string;
-  description: string | null;
-  toothNumber: string | null;
-  status: string;
-  estimatedCost: number;
-  actualCost: number | null;
-  notes: string | null;
-  createdAt: string;
-  updatedAt: string;
-  procedures?: ProcedureResponse[];
-}
-
-export interface ProcedureResponse {
-  id: string;
-  treatmentPlanId: string;
-  name: string;
-  description: string | null;
-  toothNumber: string | null;
-  status: string;
-  stepOrder: number;
-  cost: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface DentistScheduleResponse {
   dentistId: string;
   startDate: string;
   endDate: string;
   slots: Array<{
     date: string;
-    appointments: Array<{
+    visits: Array<{
       id: string;
       startTime: string;
       endTime: string;

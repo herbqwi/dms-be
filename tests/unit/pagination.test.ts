@@ -1,10 +1,9 @@
-import { describe, expect, it } from 'bun:test';
-
 import {
   calculateOffset,
   calculateTotalPages,
   createPaginatedResponse,
 } from '../../src/lib/pagination';
+import { describe, expect, it } from 'bun:test';
 
 describe('Pagination Utilities', () => {
   describe('calculateOffset', () => {

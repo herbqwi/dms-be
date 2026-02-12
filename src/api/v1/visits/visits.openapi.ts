@@ -3,6 +3,9 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { authErrorResponses, commonErrorResponses } from '../../../lib/error-schema';
 import {
   addToothTreatmentSchema,
+  addVisitStockItemSchema,
+  batchSyncResponseSchema,
+  batchSyncSchema,
   createVisitSchema,
   syncVisitInvoicesResponseSchema,
   syncVisitInvoicesSchema,
@@ -10,9 +13,14 @@ import {
   toothTreatmentResponseSchema,
   updateToothTreatmentSchema,
   updateVisitSchema,
+  updateVisitStockItemSchema,
+  visitByDateQuerySchema,
+  visitByDateRangeQuerySchema,
+  visitListResponseSchema,
   visitPaginatedListResponseSchema,
   visitQuerySchema,
   visitResponseSchema,
+  visitStockItemResponseSchema,
 } from './visits.schema';
 
 const visitIdParam = z.object({
@@ -22,6 +30,11 @@ const visitIdParam = z.object({
 const visitAndTreatmentParams = z.object({
   visitId: z.uuid().openapi({ example: '123e4567-e89b-12d3-a456-426614174000' }),
   toothTreatmentId: z.uuid().openapi({ example: '123e4567-e89b-12d3-a456-426614174001' }),
+});
+
+const visitAndStockItemParams = z.object({
+  visitId: z.uuid().openapi({ example: '123e4567-e89b-12d3-a456-426614174000' }),
+  visitStockItemId: z.uuid().openapi({ example: '123e4567-e89b-12d3-a456-426614174003' }),
 });
 
 const patientIdParam = z.object({
@@ -206,6 +219,42 @@ export const removeToothTreatmentRoute = createRoute({
   security: [{ cookieAuth: [] }],
 });
 
+export const getVisitsByDateRangeRoute = createRoute({
+  method: 'get',
+  path: '/by-date-range',
+  tags: ['Visits'],
+  summary: 'Get visits within a date range',
+  request: {
+    query: visitByDateRangeQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'Visits retrieved successfully',
+      content: { 'application/json': { schema: visitListResponseSchema } },
+    },
+    ...authErrorResponses,
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getVisitsByDateRoute = createRoute({
+  method: 'get',
+  path: '/by-date',
+  tags: ['Visits'],
+  summary: 'Get visits for a specific date',
+  request: {
+    query: visitByDateQuerySchema,
+  },
+  responses: {
+    200: {
+      description: 'Visits retrieved successfully',
+      content: { 'application/json': { schema: visitListResponseSchema } },
+    },
+    ...authErrorResponses,
+  },
+  security: [{ cookieAuth: [] }],
+});
+
 export const syncVisitInvoicesRoute = createRoute({
   method: 'post',
   path: '/sync-invoices',
@@ -243,6 +292,99 @@ export const getToothHistoryRoute = createRoute({
       content: { 'application/json': { schema: toothHistoryResponseSchema } },
     },
     ...authErrorResponses,
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const addVisitStockItemRoute = createRoute({
+  method: 'post',
+  path: '/{visitId}/stock-items',
+  tags: ['Visits'],
+  summary: 'Add a stock item to a visit',
+  request: {
+    params: visitIdParam,
+    body: {
+      content: { 'application/json': { schema: addVisitStockItemSchema } },
+      required: true,
+    },
+  },
+  responses: {
+    201: {
+      description: 'Stock item added successfully',
+      content: { 'application/json': { schema: visitStockItemResponseSchema } },
+    },
+    400: commonErrorResponses[400],
+    401: commonErrorResponses[401],
+    403: commonErrorResponses[403],
+    404: commonErrorResponses[404],
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const updateVisitStockItemRoute = createRoute({
+  method: 'patch',
+  path: '/{visitId}/stock-items/{visitStockItemId}',
+  tags: ['Visits'],
+  summary: 'Update a stock item quantity',
+  request: {
+    params: visitAndStockItemParams,
+    body: {
+      content: { 'application/json': { schema: updateVisitStockItemSchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Stock item updated successfully',
+      content: { 'application/json': { schema: visitStockItemResponseSchema } },
+    },
+    400: commonErrorResponses[400],
+    401: commonErrorResponses[401],
+    403: commonErrorResponses[403],
+    404: commonErrorResponses[404],
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const removeVisitStockItemRoute = createRoute({
+  method: 'delete',
+  path: '/{visitId}/stock-items/{visitStockItemId}',
+  tags: ['Visits'],
+  summary: 'Remove a stock item from a visit',
+  request: {
+    params: visitAndStockItemParams,
+  },
+  responses: {
+    200: {
+      description: 'Stock item removed successfully',
+      content: { 'application/json': { schema: z.object({ success: z.literal(true) }) } },
+    },
+    401: commonErrorResponses[401],
+    403: commonErrorResponses[403],
+    404: commonErrorResponses[404],
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const batchSyncRoute = createRoute({
+  method: 'post',
+  path: '/batch-sync',
+  tags: ['Visits'],
+  summary: 'Batch sync visits, treatments, and stock items',
+  request: {
+    body: {
+      content: { 'application/json': { schema: batchSyncSchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Batch sync completed successfully',
+      content: { 'application/json': { schema: batchSyncResponseSchema } },
+    },
+    400: commonErrorResponses[400],
+    401: commonErrorResponses[401],
+    403: commonErrorResponses[403],
   },
   security: [{ cookieAuth: [] }],
 });

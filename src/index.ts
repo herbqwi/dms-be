@@ -16,7 +16,7 @@ await bootstrapDatabase();
 const app = createApp();
 
 // --- Start server ---
-const port = parseInt(env.PORT);
+const port = parseInt(env.PORT, 10);
 const host = env.HOST;
 
 const server = Bun.serve({

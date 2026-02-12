@@ -14,7 +14,8 @@ export const getTreasuryBalanceRoute = createRoute({
   path: '/',
   tags,
   summary: 'Get treasury balance',
-  description: 'Returns the treasury balance including total revenue, clinic revenue, and dentist payouts',
+  description:
+    'Returns the treasury balance including total revenue, clinic revenue, and dentist payouts',
   request: {
     query: treasuryQuerySchema,
   },
@@ -44,7 +45,8 @@ export const getTreasurySummaryRoute = createRoute({
   path: '/summary',
   tags,
   summary: 'Get treasury summary',
-  description: 'Returns a comprehensive treasury summary including revenue breakdown, dentist earnings, and recent transactions',
+  description:
+    'Returns a comprehensive treasury summary including revenue breakdown, dentist earnings, and recent transactions',
   request: {
     query: treasuryQuerySchema,
   },

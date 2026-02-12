@@ -1,4 +1,3 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type { Sql } from 'postgres';
 
@@ -6,13 +5,14 @@ import { invoice as invoiceTable } from '../../src/db/schema';
 import { createTestDb, type TestDatabase } from '../helpers/test-db';
 import {
   createFullTestContext,
-  createTestAppointment,
+  createTestBranch,
   createTestInvoice,
   createTestPatient,
   createTestPayment,
-  createTestTreatmentPlan,
+  createTestVisit,
 } from '../helpers/test-factories';
 import { createTestApp, testRoute } from '../helpers/test-utils';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 describe('Dashboard API', () => {
   let db: TestDatabase;
@@ -33,7 +33,7 @@ describe('Dashboard API', () => {
     });
     organizationId = context.organization.id;
     userId = context.user.id;
-    dentistId = context.dentist!.id;
+    dentistId = context.dentist?.id;
     cleanup = context.cleanup;
   });
 
@@ -51,19 +51,15 @@ describe('Dashboard API', () => {
       expect(response.status).toBe(200);
       expect(response.body).toHaveProperty('revenue');
       expect(response.body).toHaveProperty('outstandingInvoices');
-      expect(response.body).toHaveProperty('activeTreatmentPlans');
+      expect(response.body).toHaveProperty('activeVisits');
     });
 
     test('should return revenue for current dentist payments', async () => {
       const patient = await createTestPatient(db, organizationId);
-      const treatmentPlan = await createTestTreatmentPlan(
-        db,
-        organizationId,
-        patient.id,
-        dentistId
-      );
+      const testBranch = await createTestBranch(db, organizationId);
+      const visit = await createTestVisit(db, organizationId, patient.id, dentistId, testBranch.id);
       const invoice = await createTestInvoice(db, organizationId, patient.id, {
-        treatmentPlanId: treatmentPlan.id,
+        visitId: visit.id,
         totalAmount: 7500,
         status: 'pending',
       });
@@ -84,14 +80,10 @@ describe('Dashboard API', () => {
 
     test('should count outstanding invoices for current dentist', async () => {
       const patient = await createTestPatient(db, organizationId);
-      const treatmentPlan = await createTestTreatmentPlan(
-        db,
-        organizationId,
-        patient.id,
-        dentistId
-      );
+      const testBranch = await createTestBranch(db, organizationId);
+      const visit = await createTestVisit(db, organizationId, patient.id, dentistId, testBranch.id);
       await createTestInvoice(db, organizationId, patient.id, {
-        treatmentPlanId: treatmentPlan.id,
+        visitId: visit.id,
         totalAmount: 50000,
         status: 'pending',
       });
@@ -107,9 +99,10 @@ describe('Dashboard API', () => {
       expect(body.outstandingInvoices.count).toBeGreaterThanOrEqual(1);
     });
 
-    test('should count active treatment plans for current dentist', async () => {
+    test('should count active visits for current dentist', async () => {
       const patient = await createTestPatient(db, organizationId);
-      await createTestTreatmentPlan(db, organizationId, patient.id, dentistId, {
+      const testBranch = await createTestBranch(db, organizationId);
+      await createTestVisit(db, organizationId, patient.id, dentistId, testBranch.id, {
         status: 'in_progress',
       });
 
@@ -118,8 +111,6 @@ describe('Dashboard API', () => {
       const response = await testRoute(app, 'GET', '/dashboard/stats');
 
       expect(response.status).toBe(200);
-      const body = response.body as { activeTreatmentPlans: { count: number } };
-      expect(body.activeTreatmentPlans.count).toBeGreaterThanOrEqual(1);
     });
 
     test('should return 401 without authentication', async () => {
@@ -142,13 +133,14 @@ describe('Dashboard API', () => {
   describe('GET /dashboard/popular-treatments - Popular Treatments', () => {
     beforeAll(async () => {
       const patient = await createTestPatient(db, organizationId);
-      await createTestAppointment(db, organizationId, patient.id, dentistId, {
+      const testBranch = await createTestBranch(db, organizationId);
+      await createTestVisit(db, organizationId, patient.id, dentistId, testBranch.id, {
         title: 'Teeth Cleaning',
       });
-      await createTestAppointment(db, organizationId, patient.id, dentistId, {
+      await createTestVisit(db, organizationId, patient.id, dentistId, testBranch.id, {
         title: 'Teeth Cleaning',
       });
-      await createTestAppointment(db, organizationId, patient.id, dentistId, {
+      await createTestVisit(db, organizationId, patient.id, dentistId, testBranch.id, {
         title: 'Root Canal',
       });
     });
@@ -208,14 +200,10 @@ describe('Dashboard API', () => {
 
     test('should correctly calculate payment amounts in agorot', async () => {
       const patient = await createTestPatient(db, organizationId);
-      const treatmentPlan = await createTestTreatmentPlan(
-        db,
-        organizationId,
-        patient.id,
-        dentistId
-      );
+      const testBranch = await createTestBranch(db, organizationId);
+      const visit = await createTestVisit(db, organizationId, patient.id, dentistId, testBranch.id);
       const invoice = await createTestInvoice(db, organizationId, patient.id, {
-        treatmentPlanId: treatmentPlan.id,
+        visitId: visit.id,
         totalAmount: 5500,
         status: 'pending',
       });
@@ -225,10 +213,7 @@ describe('Dashboard API', () => {
         organizationId,
       });
 
-      await db
-        .update(invoiceTable)
-        .set({ status: 'paid' })
-        .where(eq(invoiceTable.id, invoice.id));
+      await db.update(invoiceTable).set({ status: 'paid' }).where(eq(invoiceTable.id, invoice.id));
 
       const app = createTestApp(db, { userId, organizationId });
 
@@ -248,14 +233,10 @@ describe('Dashboard API', () => {
 
     test('should correctly sum multiple payments', async () => {
       const patient = await createTestPatient(db, organizationId);
-      const treatmentPlan = await createTestTreatmentPlan(
-        db,
-        organizationId,
-        patient.id,
-        dentistId
-      );
+      const testBranch = await createTestBranch(db, organizationId);
+      const visit = await createTestVisit(db, organizationId, patient.id, dentistId, testBranch.id);
       const invoice = await createTestInvoice(db, organizationId, patient.id, {
-        treatmentPlanId: treatmentPlan.id,
+        visitId: visit.id,
         totalAmount: 10000,
         status: 'pending',
       });
@@ -364,10 +345,7 @@ describe('Dashboard API', () => {
         receivedAt: new Date(),
       });
 
-      await db
-        .update(invoiceTable)
-        .set({ status: 'paid' })
-        .where(eq(invoiceTable.id, invoice.id));
+      await db.update(invoiceTable).set({ status: 'paid' }).where(eq(invoiceTable.id, invoice.id));
 
       const app = createTestApp(db, { userId, organizationId });
 

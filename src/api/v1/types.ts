@@ -1,5 +1,5 @@
-import type { Env } from 'hono';
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import type { Env } from 'hono';
 
 import type { Database } from '../../db';
 import type { AppVariables } from '../../types/hono';

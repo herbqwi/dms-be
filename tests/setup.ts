@@ -1,8 +1,8 @@
-import { afterAll, beforeAll } from 'bun:test';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 
 import { closeDatabaseConnection } from '../src/db';
 import { createTestDb } from './helpers/test-db';
+import { afterAll, beforeAll } from 'bun:test';
 
 beforeAll(async () => {
   process.env.NODE_ENV = 'test';

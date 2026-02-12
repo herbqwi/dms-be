@@ -1,26 +1,12 @@
 import { eq, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import {
-  appointment,
-  dentist,
-  invoice,
-  member,
-  patient,
-  payment,
-  toothTreatment,
-  treatment,
-  user,
-  visit,
-} from '../../../db/schema';
+import { invoice, patient, payment, toothTreatment, treatment, visit } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
+import type { FilterRegistry } from '../../../lib/filters';
 import { toDecimalString } from '../../../lib/money';
-import type {
-  InvoiceAppointmentResponse,
-  InvoiceResponse,
-  InvoiceTreatmentResponse,
-} from './invoices.schema';
+import type { InvoiceResponse, InvoiceTreatmentResponse } from './invoices.schema';
 
 export { ensureOrganizationAccess };
 
@@ -29,6 +15,32 @@ export const computedPaidAmount = sql<number>`COALESCE((
   FROM ${payment}
   WHERE ${payment.invoiceId} = ${invoice.id}
 ), 0)::integer`.as('paid_amount');
+
+const balanceExpr = sql<number>`(${invoice.totalAmount} - COALESCE((
+  SELECT SUM(${payment.amount})
+  FROM ${payment}
+  WHERE ${payment.invoiceId} = ${invoice.id}
+), 0))::integer`;
+
+export const INVOICE_FILTER_REGISTRY: FilterRegistry = {
+  invoiceNumber: { type: 'text', column: invoice.invoiceNumber, searchable: true, sortable: true },
+  title: { type: 'text', column: invoice.title, searchable: true },
+  status: {
+    type: 'enum',
+    column: invoice.status,
+    enumValues: ['draft', 'pending', 'partial', 'paid', 'overdue', 'cancelled'],
+    sortable: true,
+  },
+  totalAmount: { type: 'number', column: invoice.totalAmount, sortable: true },
+  balance: { type: 'number', column: balanceExpr, sortable: true },
+  patientId: { type: 'uuid', column: invoice.patientId },
+  visitId: { type: 'uuid', column: invoice.visitId },
+  dueDate: { type: 'date', column: invoice.dueDate },
+  createdAt: { type: 'date', column: invoice.createdAt, sortable: true },
+  patientName: { type: 'text', column: patient.firstName, searchable: true, sortable: true },
+  patientLastName: { type: 'text', column: patient.lastName, searchable: true },
+  patientAddress: { type: 'text', column: patient.address, sortable: true },
+};
 
 export const checkInvoiceAccess = createAccessChecker('Invoice', async (db, invoiceId) =>
   db.query.invoice.findFirst({
@@ -63,10 +75,9 @@ export const generateInvoiceNumber = (organizationId: string): string => {
 export const fetchInvoiceWithRelations = async (
   db: Database,
   invoiceId: string,
-  includePayments = true,
-  includeAppointments = true
+  includePayments = true
 ): Promise<InvoiceResponse> => {
-  const [invoiceData, payments, appointmentsData, treatmentsData] = await Promise.all([
+  const [invoiceData, payments, treatmentsData] = await Promise.all([
     db
       .select({
         invoice: invoice,
@@ -92,31 +103,6 @@ export const fetchInvoiceWithRelations = async (
           orderBy: (p, { desc }) => [desc(p.receivedAt)],
         })
       : Promise.resolve([]),
-    includeAppointments
-      ? db.execute<{
-          id: string;
-          title: string;
-          start_time: Date;
-          end_time: Date;
-          dentist_name: string;
-          total_duration_minutes: number;
-        }>(sql`
-          SELECT
-            a.id,
-            a.title,
-            a.start_time,
-            a.end_time,
-            u.name AS dentist_name,
-            COALESCE((SUM(EXTRACT(EPOCH FROM (a.end_time - a.start_time)) / 60) OVER ())::integer, 0) AS total_duration_minutes
-          FROM ${appointment} a
-          INNER JOIN ${dentist} d ON d.id = a.dentist_id
-          INNER JOIN ${member} m ON m.id = d.member_id
-          INNER JOIN ${user} u ON u.id = m.user_id
-          INNER JOIN ${invoice} i ON i.visit_id = a.visit_id
-          WHERE i.id = ${invoiceId} AND i.visit_id IS NOT NULL
-          ORDER BY a.start_time DESC
-        `)
-      : Promise.resolve([]),
     db
       .select({
         id: toothTreatment.id,
@@ -135,20 +121,6 @@ export const fetchInvoiceWithRelations = async (
   if (!row) {
     throw new NotFoundException('Invoice not found');
   }
-
-  const appointments: InvoiceAppointmentResponse[] | undefined =
-    appointmentsData.length > 0
-      ? appointmentsData.map((apt) => ({
-          id: apt.id,
-          title: apt.title,
-          startTime: apt.start_time,
-          endTime: apt.end_time,
-          dentistName: apt.dentist_name,
-        }))
-      : undefined;
-
-  const totalDurationMinutes: number | undefined =
-    appointmentsData.length > 0 ? Number(appointmentsData[0]!.total_duration_minutes) : undefined;
 
   const treatments: InvoiceTreatmentResponse[] | undefined =
     treatmentsData.length > 0
@@ -172,8 +144,6 @@ export const fetchInvoiceWithRelations = async (
       ...p,
       paymentMethod: p.paymentMethod || 'other',
     })),
-    appointments,
     treatments,
-    totalDurationMinutes,
   };
 };

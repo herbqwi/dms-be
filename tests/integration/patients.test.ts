@@ -1,4 +1,3 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type { Sql } from 'postgres';
 
@@ -6,15 +5,15 @@ import * as schema from '../../src/db/schema';
 import { createTestDb, type TestDatabase } from '../helpers/test-db';
 import {
   createFullTestContext,
-  createTestAppointment,
+  createTestBranch,
   createTestDentist,
   createTestPatient,
-  createTestProcedure,
   createTestTreatment,
-  createTestTreatmentPlan,
+  createTestVisit,
 } from '../helpers/test-factories';
 import type { ErrorResponse, PaginatedResponse, PatientResponse } from '../helpers/test-types';
 import { createTestApp, testRoute } from '../helpers/test-utils';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 describe('Patients API', () => {
   let db: TestDatabase;
@@ -252,12 +251,13 @@ describe('Patients API', () => {
     test('should filter patients by dashboard status', async () => {
       const app = createTestApp(db, { userId, organizationId });
       const dentist = await createTestDentist(db, organizationId, userId);
+      const testBranch = await createTestBranch(db, organizationId);
 
       const activePatient = await createTestPatient(db, organizationId, {
         firstName: 'StatusActive',
         lastName: 'Patient',
       });
-      await createTestTreatmentPlan(db, organizationId, activePatient.id, dentist.id, {
+      await createTestVisit(db, organizationId, activePatient.id, dentist.id, testBranch.id, {
         status: 'in_progress',
       });
 
@@ -265,15 +265,15 @@ describe('Patients API', () => {
         firstName: 'StatusFollowUp',
         lastName: 'Patient',
       });
-      await createTestTreatmentPlan(db, organizationId, followUpPatient.id, dentist.id, {
-        status: 'pending',
+      await createTestVisit(db, organizationId, followUpPatient.id, dentist.id, testBranch.id, {
+        status: 'scheduled',
       });
 
       const completedPatient = await createTestPatient(db, organizationId, {
         firstName: 'StatusCompleted',
         lastName: 'Patient',
       });
-      await createTestTreatmentPlan(db, organizationId, completedPatient.id, dentist.id, {
+      await createTestVisit(db, organizationId, completedPatient.id, dentist.id, testBranch.id, {
         status: 'completed',
       });
 
@@ -490,33 +490,32 @@ describe('Patients API', () => {
   });
 
   describe('DELETE /patients/:patientId - Delete patient', () => {
-    test('should archive patient, delete only future appointments, and support restore', async () => {
+    test('should archive patient, cancel only future visits, and support restore', async () => {
       const testPatient = await createTestPatient(db, organizationId, {
         firstName: 'Delete',
         lastName: 'Me',
       });
       const testDentist = await createTestDentist(db, organizationId);
-      const pastStart = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const futureStart = new Date(Date.now() + 24 * 60 * 60 * 1000);
-      const pastAppointment = await createTestAppointment(
+      const testBranch = await createTestBranch(db, organizationId);
+      const pastVisit = await createTestVisit(
         db,
         organizationId,
         testPatient.id,
         testDentist.id,
+        testBranch.id,
         {
-          startTime: pastStart,
-          endTime: new Date(pastStart.getTime() + 60 * 60 * 1000),
+          scheduledAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
           status: 'completed',
         }
       );
-      const futureAppointment = await createTestAppointment(
+      const futureVisit = await createTestVisit(
         db,
         organizationId,
         testPatient.id,
         testDentist.id,
+        testBranch.id,
         {
-          startTime: futureStart,
-          endTime: new Date(futureStart.getTime() + 60 * 60 * 1000),
+          scheduledAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
           status: 'scheduled',
         }
       );
@@ -530,24 +529,25 @@ describe('Patients API', () => {
       const getResponse = await testRoute(app, 'GET', `/patients/${testPatient.id}`);
       expect(getResponse.status).toBe(404);
 
-      const [patientRecord, pastAppointmentRecord, futureAppointmentRecord] = await Promise.all([
+      const [patientRecord, pastVisitRecord, futureVisitRecord] = await Promise.all([
         db.query.patient.findFirst({
           where: (p, { eq: eqOp }) => eqOp(p.id, testPatient.id),
           columns: { isActive: true },
         }),
-        db.query.appointment.findFirst({
-          where: (appt, { eq: eqOp }) => eqOp(appt.id, pastAppointment.id),
-          columns: { id: true },
+        db.query.visit.findFirst({
+          where: (v, { eq: eqOp }) => eqOp(v.id, pastVisit.id),
+          columns: { id: true, status: true },
         }),
-        db.query.appointment.findFirst({
-          where: (appt, { eq: eqOp }) => eqOp(appt.id, futureAppointment.id),
-          columns: { id: true },
+        db.query.visit.findFirst({
+          where: (v, { eq: eqOp }) => eqOp(v.id, futureVisit.id),
+          columns: { id: true, status: true },
         }),
       ]);
 
       expect(patientRecord?.isActive).toBe(false);
-      expect(pastAppointmentRecord).toBeTruthy();
-      expect(futureAppointmentRecord).toBeUndefined();
+      expect(pastVisitRecord).toBeTruthy();
+      expect(pastVisitRecord?.status).toBe('completed');
+      expect(futureVisitRecord?.status).toBe('cancelled');
 
       const restoreResponse = await testRoute(app, 'POST', `/patients/${testPatient.id}/restore`);
       expect(restoreResponse.status).toBe(200);
@@ -573,31 +573,27 @@ describe('Patients API', () => {
         lastName: 'Patient',
       });
       const dentistRecord = await createTestDentist(db, organizationId);
+      const testBranch = await createTestBranch(db, organizationId);
       const treatmentRecord = await createTestTreatment(db, organizationId, {
         name: 'Canal Therapy',
         code: 'CANAL',
         color: '#2563EB',
         isActive: true,
       });
-      const planRecord = await createTestTreatmentPlan(
+      const visitRecord = await createTestVisit(
         db,
         organizationId,
         patientRecord.id,
         dentistRecord.id,
-        { title: 'History Plan' }
+        testBranch.id,
+        { title: 'History Visit' }
       );
 
-      await createTestProcedure(db, planRecord.id, {
-        name: 'History Procedure',
-        status: 'completed',
-        teethData: {
-          '11': {
-            toothNumber: 11,
-            status: 'warning',
-            comment: 'Needs follow-up',
-            treatmentIds: [treatmentRecord.id],
-          },
-        },
+      await db.insert(schema.toothTreatment).values({
+        visitId: visitRecord.id,
+        toothNumber: 11,
+        treatmentId: treatmentRecord.id,
+        organizationId,
       });
 
       const app = createTestApp(db, { userId, organizationId });

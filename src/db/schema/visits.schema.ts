@@ -8,6 +8,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -16,14 +17,18 @@ import { dentist } from './dentists.schema';
 import { timestamps } from './helpers';
 import { organization } from './organization.schema';
 import { patient } from './patients.schema';
+import { stockItem } from './stock.schema';
 import { treatment } from './treatments.schema';
 
 export const visitStatusEnum = pgEnum('visit_status', [
   'draft',
   'scheduled',
+  'confirmed',
   'in_progress',
   'completed',
   'cancelled',
+  'no_show',
+  'late',
 ]);
 
 export const visit = pgTable(
@@ -46,6 +51,7 @@ export const visit = pgTable(
     notes: text('notes'),
     status: visitStatusEnum('status').notNull().default('draft'),
     scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
+    endTime: timestamp('end_time', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     ...timestamps,
   },
@@ -97,3 +103,33 @@ export type VisitStatus = (typeof visitStatusEnum.enumValues)[number];
 
 export type ToothTreatment = typeof toothTreatment.$inferSelect;
 export type NewToothTreatment = typeof toothTreatment.$inferInsert;
+
+export const visitStockItem = pgTable(
+  'visit_stock_item',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    visitId: uuid('visit_id')
+      .notNull()
+      .references(() => visit.id, { onDelete: 'cascade' }),
+    stockItemId: uuid('stock_item_id')
+      .notNull()
+      .references(() => stockItem.id, { onDelete: 'cascade' }),
+    quantity: integer('quantity').notNull().default(1),
+    unitPrice: integer('unit_price').notNull(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    ...timestamps,
+  },
+  (table) => [
+    index('visit_stock_item_visit_idx').on(table.visitId),
+    index('visit_stock_item_org_idx').on(table.organizationId),
+    index('visit_stock_item_stock_idx').on(table.stockItemId),
+    unique('visit_stock_item_visit_stock_unique').on(table.visitId, table.stockItemId),
+    check('visit_stock_item_quantity_check', sql`${table.quantity} > 0`),
+    check('visit_stock_item_unit_price_check', sql`${table.unitPrice} >= 0`),
+  ]
+);
+
+export type VisitStockItem = typeof visitStockItem.$inferSelect;
+export type NewVisitStockItem = typeof visitStockItem.$inferInsert;

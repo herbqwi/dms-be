@@ -1,4 +1,3 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type { Sql } from 'postgres';
 
@@ -6,6 +5,7 @@ import * as schema from '../../src/db/schema';
 import { createTestDb, type TestDatabase } from '../helpers/test-db';
 import { createFullTestContext } from '../helpers/test-factories';
 import { createTestApp, testRoute } from '../helpers/test-utils';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 describe('Treatments API', () => {
   let db: TestDatabase;
@@ -192,15 +192,15 @@ describe('Treatments API', () => {
 
     const app = createTestApp(db, { userId, organizationId });
 
-    const getResponse = await testRoute(app, 'GET', `/treatments/${otherTreatment!.id}`);
+    const getResponse = await testRoute(app, 'GET', `/treatments/${otherTreatment?.id}`);
     expect(getResponse.status).toBe(403);
 
-    const patchResponse = await testRoute(app, 'PATCH', `/treatments/${otherTreatment!.id}`, {
+    const patchResponse = await testRoute(app, 'PATCH', `/treatments/${otherTreatment?.id}`, {
       body: { name: 'Should Not Update' },
     });
     expect(patchResponse.status).toBe(403);
 
-    await db.delete(schema.treatment).where(eq(schema.treatment.id, otherTreatment!.id));
+    await db.delete(schema.treatment).where(eq(schema.treatment.id, otherTreatment?.id));
     await otherContext.cleanup();
   });
 });

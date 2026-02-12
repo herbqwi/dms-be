@@ -97,11 +97,7 @@ export class ConflictException extends BaseHttpException {
       licenseNumber: ERROR_CODES.DUPLICATE_LICENSE,
     };
     const code = fieldCodeMap[field] || ERROR_CODES.DUPLICATE_ENTRY;
-    return new ConflictException(
-      message || `Duplicate value for field: ${field}`,
-      code,
-      { field }
-    );
+    return new ConflictException(message || `Duplicate value for field: ${field}`, code, { field });
   }
 }
 

@@ -1,11 +1,11 @@
+import { swaggerUI } from '@hono/swagger-ui';
+import { OpenAPIHono } from '@hono/zod-openapi';
 import { cors } from 'hono/cors';
 import { etag } from 'hono/etag';
 import { prettyJSON } from 'hono/pretty-json';
 import { requestId } from 'hono/request-id';
 import { secureHeaders } from 'hono/secure-headers';
 import { timing } from 'hono/timing';
-import { swaggerUI } from '@hono/swagger-ui';
-import { OpenAPIHono } from '@hono/zod-openapi';
 
 import { createV1Routes } from './api/v1';
 import { auth } from './auth';
@@ -16,7 +16,7 @@ import { validationHook } from './lib/openapi-hook';
 import { errorHandler, notFoundHandler } from './middlewares/error-handler';
 import { rateLimiter } from './middlewares/rate-limiter';
 import { realtimeInvalidation } from './middlewares/realtime-invalidation';
-import { sessionMiddleware, clearAllSessionCache } from './middlewares/session';
+import { clearAllSessionCache, sessionMiddleware } from './middlewares/session';
 import type { AppVariables } from './types/hono';
 
 const parseCorsOrigins = (): string | string[] => {
@@ -81,7 +81,8 @@ export const createApp = () => {
 
   // --- Auth handler ---
   app.on(['POST', 'GET'], '/api/auth/*', async (c) => {
-    const isSetActive = c.req.path === '/api/auth/organization/set-active' && c.req.method === 'POST';
+    const isSetActive =
+      c.req.path === '/api/auth/organization/set-active' && c.req.method === 'POST';
 
     if (isSetActive) {
       clearAllSessionCache();

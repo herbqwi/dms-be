@@ -1,14 +1,14 @@
 import { z } from '@hono/zod-openapi';
 
+import { createFilterableQuerySchema } from '../../../lib/filters';
 import {
   createPaginatedResponseSchema,
-  createSortBySchema,
   moneyInputSchema,
   moneyResponseSchema,
   sanitizedString,
-  sortOrderSchema,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
+import { STOCK_FILTER_REGISTRY } from './stock.helpers';
 
 export const stockStatusValues = ['in_stock', 'low_stock', 'out_of_stock'] as const;
 export type StockStatus = (typeof stockStatusValues)[number];
@@ -73,25 +73,11 @@ export const stockItemListResponseSchema = createPaginatedResponseSchema(
   })
 );
 
-export const stockSortByValues = [
-  'createdAt',
-  'name',
-  'category',
-  'sku',
-  'vendor',
-  'quantity',
-  'assetValue',
-] as const;
-export type StockSortBy = (typeof stockSortByValues)[number];
-
-export const stockItemQuerySchema = z.object({
-  search: z.string().optional(),
+export const stockItemQuerySchema = createFilterableQuerySchema(STOCK_FILTER_REGISTRY).extend({
   category: z.string().optional(),
   vendor: z.string().optional(),
   status: z.enum(stockStatusValues).optional(),
   branchId: z.uuid().optional(),
-  sortBy: createSortBySchema(stockSortByValues),
-  sortOrder: sortOrderSchema,
 });
 
 export const updateBranchStockSchema = z.object({

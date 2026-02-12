@@ -1,4 +1,3 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type { Sql } from 'postgres';
 
@@ -12,6 +11,7 @@ import {
   createTestUser,
 } from '../helpers/test-factories';
 import { createTestApp, testRoute } from '../helpers/test-utils';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 describe('Subscription Limits Enforcement', () => {
   let db: TestDatabase;
@@ -45,7 +45,7 @@ describe('Subscription Limits Enforcement', () => {
       organizationId: starterCtx.organization.id,
       userId: starterCtx.user.id,
       cleanup: starterCtx.cleanup,
-      subscriptionId: sub!.id,
+      subscriptionId: sub?.id,
     };
 
     for (let i = 0; i < SUBSCRIPTION.LIMITS.STARTER.maxDentists; i++) {
@@ -175,17 +175,12 @@ describe('Subscription Limits Enforcement', () => {
     const app = createTestApp(db, { userId, organizationId });
 
     const dentistToArchive = await db.query.dentist.findFirst({
-      where: (d, { isNull }) =>
-        isNull(d.deletedAt),
+      where: (d, { isNull }) => isNull(d.deletedAt),
       columns: { id: true },
     });
     expect(dentistToArchive).toBeTruthy();
 
-    const archiveResponse = await testRoute(
-      app,
-      'DELETE',
-      `/dentists/${dentistToArchive!.id}`
-    );
+    const archiveResponse = await testRoute(app, 'DELETE', `/dentists/${dentistToArchive?.id}`);
     expect(archiveResponse.status).toBe(204);
 
     const newUser = await createTestUser(db);
@@ -241,17 +236,12 @@ describe('Subscription Limits Enforcement', () => {
     const app = createTestApp(db, { userId, organizationId });
 
     const activePatient = await db.query.patient.findFirst({
-      where: (p, { and, eq }) =>
-        and(eq(p.organizationId, organizationId), eq(p.isActive, true)),
+      where: (p, { and, eq }) => and(eq(p.organizationId, organizationId), eq(p.isActive, true)),
       columns: { id: true },
     });
     expect(activePatient).toBeTruthy();
 
-    const archiveResponse = await testRoute(
-      app,
-      'DELETE',
-      `/patients/${activePatient!.id}`
-    );
+    const archiveResponse = await testRoute(app, 'DELETE', `/patients/${activePatient?.id}`);
     expect(archiveResponse.status).toBe(204);
 
     const createResponse = await testRoute(app, 'POST', '/patients', {

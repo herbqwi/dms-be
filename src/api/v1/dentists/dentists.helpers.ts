@@ -4,9 +4,19 @@ import type { Database } from '../../../db';
 import { dentist, member, user } from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
+import type { FilterRegistry } from '../../../lib/filters';
 import type { DentistResponse } from './dentists.schema';
 
 export { ensureOrganizationAccess };
+
+export const DENTIST_FILTER_REGISTRY: FilterRegistry = {
+  name: { type: 'text', column: user.name, searchable: true, sortable: true },
+  email: { type: 'text', column: user.email, searchable: true },
+  specialization: { type: 'text', column: dentist.specialization },
+  phone: { type: 'text', column: dentist.phone, sortable: true },
+  commissionRate: { type: 'number', column: dentist.commissionRate, sortable: true },
+  createdAt: { type: 'date', column: dentist.createdAt, sortable: true },
+};
 
 export const checkDentistAccess = createAccessChecker('Dentist', async (db, dentistId) => {
   const [result] = await db

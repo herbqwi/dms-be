@@ -233,9 +233,8 @@ export function createStripePlugin(): BetterAuthPlugin[] {
               subscriptionId: createdSub.id,
               customerId: createdSub.customer,
               status: createdSub.status,
-              currentPeriodEnd: (createdSub as unknown as Record<string, unknown>)[
-                'current_period_end'
-              ] as number | undefined,
+              currentPeriodEnd: (createdSub as unknown as Record<string, unknown>)
+                .current_period_end as number | undefined,
             });
             break;
           }
@@ -247,9 +246,8 @@ export function createStripePlugin(): BetterAuthPlugin[] {
               customerId: updatedSub.customer,
               status: updatedSub.status,
               cancelAtPeriodEnd: updatedSub.cancel_at_period_end,
-              currentPeriodEnd: (updatedSub as unknown as Record<string, unknown>)[
-                'current_period_end'
-              ] as number | undefined,
+              currentPeriodEnd: (updatedSub as unknown as Record<string, unknown>)
+                .current_period_end as number | undefined,
             });
             break;
           }

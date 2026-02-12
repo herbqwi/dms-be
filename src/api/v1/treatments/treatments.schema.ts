@@ -1,16 +1,16 @@
 import { z } from '@hono/zod-openapi';
 
 import { TREATMENT } from '../../../config/constants';
+import { createFilterableQuerySchema } from '../../../lib/filters';
 import {
   booleanQueryParam,
   createPaginatedResponseSchema,
-  createSortBySchema,
   moneyInputSchema,
   moneyResponseSchema,
   sanitizedString,
-  sortOrderSchema,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
+import { TREATMENT_FILTER_REGISTRY } from './treatments.helpers';
 
 const treatmentColorSchema = z
   .string()
@@ -71,26 +71,13 @@ export const treatmentResponseSchema = z.object({
 
 export const treatmentListResponseSchema = createPaginatedResponseSchema(treatmentResponseSchema);
 
-export const treatmentSortByValues = [
-  'createdAt',
-  'updatedAt',
-  'name',
-  'code',
-  'price',
-  'sortOrder',
-  'isActive',
-] as const;
-export type TreatmentSortBy = (typeof treatmentSortByValues)[number];
-
-export const treatmentQuerySchema = z.object({
-  search: z.string().optional(),
+export const treatmentQuerySchema = createFilterableQuerySchema(TREATMENT_FILTER_REGISTRY).extend({
   isActive: booleanQueryParam().optional(),
-  sortBy: createSortBySchema(treatmentSortByValues),
-  sortOrder: sortOrderSchema,
 });
 
 export const treatmentSummaryQuerySchema = z.object({
   isActive: booleanQueryParam().optional(),
+  search: sanitizedString(undefined, 100).optional(),
 });
 
 export type CreateTreatmentInput = z.infer<typeof createTreatmentSchema>;

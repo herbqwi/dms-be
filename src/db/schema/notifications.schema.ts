@@ -8,7 +8,7 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   'invoice_created',
   'payment_received',
   'first_patient',
-  'appointment_assigned',
+  'visit_assigned',
   'permission_changed',
   'export_ready',
 ]);

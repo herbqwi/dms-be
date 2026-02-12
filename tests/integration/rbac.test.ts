@@ -1,4 +1,3 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 
 import * as schema from '../../src/db/schema';
@@ -18,6 +17,7 @@ import {
   type TestContext,
 } from '../helpers/test-factories';
 import { createTestApp, testRoute } from '../helpers/test-utils';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 describe('RBAC System', () => {
   let db: TestDatabase;

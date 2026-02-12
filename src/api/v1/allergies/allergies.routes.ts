@@ -30,8 +30,9 @@ export const allergiesRoutes = (db: Database) => {
 
   app.openapi(getAllergiesRoute, async (c) => {
     const organizationId = withOrganizationAndPermission(c, PERMISSIONS.ALLERGIES_READ);
+    const query = c.req.valid('query');
 
-    const allergies = await allergiesService.list(organizationId);
+    const allergies = await allergiesService.list(organizationId, query);
     return c.json(allergies, 200);
   });
 

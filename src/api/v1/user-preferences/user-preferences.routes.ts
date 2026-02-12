@@ -1,10 +1,7 @@
 import type { Database } from '../../../db';
 import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { requireAuth } from '../../../middlewares/auth';
-import {
-  getUserPreferencesRoute,
-  updateUserPreferencesRoute,
-} from './user-preferences.openapi';
+import { getUserPreferencesRoute, updateUserPreferencesRoute } from './user-preferences.openapi';
 import { UserPreferencesService } from './user-preferences.service';
 
 export const userPreferencesRoutes = (db: Database) => {

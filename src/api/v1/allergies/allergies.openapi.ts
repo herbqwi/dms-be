@@ -6,6 +6,7 @@ import {
   allergyResponseSchema,
   assignPatientAllergiesSchema,
   createAllergySchema,
+  getAllergiesQuerySchema,
   patientAllergiesResponseSchema,
   updateAllergySchema,
 } from './allergies.schema';
@@ -60,6 +61,9 @@ export const getAllergiesRoute = createRoute({
   path: '/',
   tags: ['Allergies'],
   summary: 'Get all allergies for active organization',
+  request: {
+    query: getAllergiesQuerySchema,
+  },
   responses: {
     200: {
       description: 'Allergies retrieved successfully',

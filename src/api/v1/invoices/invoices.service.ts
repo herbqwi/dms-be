@@ -1,34 +1,18 @@
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  ilike,
-  inArray,
-  isNotNull,
-  lt,
-  max,
-  or,
-  type SQL,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, lt, max, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import {
-  appointment,
   dentist,
   invoice,
-  member,
   patient,
   payment,
   paymentDistribution,
   toothTreatment,
   treatment,
-  user,
   visit,
 } from '../../../db/schema';
 import { BadRequestException } from '../../../lib/exceptions';
+import { buildSimpleConditions, compileFilteredQuery } from '../../../lib/filters';
 import { toDecimalString } from '../../../lib/money';
 import {
   calculateOffset,
@@ -47,11 +31,11 @@ import {
   ensureOrganizationAccess,
   fetchInvoiceWithRelations,
   generateInvoiceNumber,
+  INVOICE_FILTER_REGISTRY,
 } from './invoices.helpers';
 import type {
   CreateInvoiceInput,
   CreatePaymentInput,
-  InvoiceAppointmentResponse,
   InvoiceQueryFilters,
   InvoiceResponse,
   InvoiceStatus,
@@ -107,50 +91,23 @@ export class InvoicesService {
     const offset = calculateOffset(page, limit);
     const includeOptions = query.include?.split(',') ?? [];
     const includePayments = includeOptions.includes('payments');
-    const includeAppointments = includeOptions.includes('appointments');
 
-    const conditions: SQL[] = [eq(invoice.organizationId, organizationId)];
+    const legacyConditions = buildSimpleConditions(INVOICE_FILTER_REGISTRY, {
+      patientId: query.patientId,
+      visitId: query.visitId,
+      status: query.status,
+    });
 
-    if (query.patientId) {
-      conditions.push(eq(invoice.patientId, query.patientId));
-    }
-
-    if (query.visitId) {
-      conditions.push(eq(invoice.visitId, query.visitId));
-    }
-
-    if (query.status) {
-      conditions.push(eq(invoice.status, query.status));
-    }
-
-    if (query.search) {
-      const searchTerm = `%${query.search}%`;
-      conditions.push(
-        or(
-          ilike(invoice.invoiceNumber, searchTerm),
-          ilike(invoice.title, searchTerm),
-          ilike(patient.firstName, searchTerm),
-          ilike(patient.lastName, searchTerm)
-        )!
-      );
-    }
-
-    const whereClause = and(...conditions);
-
-    const sortDir = query.sortOrder === 'asc' ? asc : desc;
-    const sortBy = query.sortBy ?? 'createdAt';
-
-    const sortFieldMap = {
-      createdAt: invoice.createdAt,
-      invoiceNumber: invoice.invoiceNumber,
-      totalAmount: invoice.totalAmount,
-      balance: sql`(${invoice.totalAmount} - paid_amount)`,
-      status: invoice.status,
-      patientName: patient.firstName,
-      address: patient.address,
-    } as const;
-
-    const orderByField = sortFieldMap[sortBy];
+    const { where: whereClause, orderBy } = compileFilteredQuery(
+      INVOICE_FILTER_REGISTRY,
+      {
+        search: query.search,
+        filter: query.filter,
+        sortBy: query.sortBy,
+        sortOrder: query.sortOrder,
+      },
+      [eq(invoice.organizationId, organizationId), ...legacyConditions]
+    );
 
     const [invoicesWithRelations, totalResult] = await Promise.all([
       this.db
@@ -172,7 +129,7 @@ export class InvoicesService {
         .innerJoin(patient, eq(invoice.patientId, patient.id))
         .leftJoin(visit, eq(invoice.visitId, visit.id))
         .where(whereClause)
-        .orderBy(sortDir(orderByField))
+        .orderBy(...(orderBy.length > 0 ? orderBy : [desc(invoice.createdAt)]))
         .limit(limit)
         .offset(offset),
       this.db
@@ -188,8 +145,6 @@ export class InvoicesService {
       .filter((id): id is string => id !== null);
 
     const paymentsMap: Map<string, PaymentResponse[]> = new Map();
-    const appointmentsMap: Map<string, InvoiceAppointmentResponse[]> = new Map();
-    const durationMap: Map<string, number> = new Map();
     const treatmentsMap: Map<string, InvoiceTreatmentResponse[]> = new Map();
 
     if (includePayments && invoiceIds.length > 0) {
@@ -205,56 +160,6 @@ export class InvoicesService {
           paymentMethod: p.paymentMethod || 'other',
         });
         paymentsMap.set(p.invoiceId, existing);
-      }
-    }
-
-    if (includeAppointments && visitIds.length > 0) {
-      const [allAppointments, durationResults] = await Promise.all([
-        this.db
-          .select({
-            id: appointment.id,
-            title: appointment.title,
-            startTime: appointment.startTime,
-            endTime: appointment.endTime,
-            visitId: appointment.visitId,
-            dentistName: user.name,
-          })
-          .from(appointment)
-          .innerJoin(dentist, eq(appointment.dentistId, dentist.id))
-          .innerJoin(member, eq(dentist.memberId, member.id))
-          .innerJoin(user, eq(member.userId, user.id))
-          .where(inArray(appointment.visitId, visitIds))
-          .orderBy(desc(appointment.startTime)),
-        this.db
-          .select({
-            visitId: appointment.visitId,
-            totalMinutes:
-              sql<number>`COALESCE(SUM(EXTRACT(EPOCH FROM (${appointment.endTime} - ${appointment.startTime})) / 60), 0)::integer`.as(
-                'total_minutes'
-              ),
-          })
-          .from(appointment)
-          .where(inArray(appointment.visitId, visitIds))
-          .groupBy(appointment.visitId),
-      ]);
-
-      for (const apt of allAppointments) {
-        if (!apt.visitId) continue;
-        const existing = appointmentsMap.get(apt.visitId) ?? [];
-        existing.push({
-          id: apt.id,
-          title: apt.title,
-          startTime: apt.startTime,
-          endTime: apt.endTime,
-          dentistName: apt.dentistName,
-        });
-        appointmentsMap.set(apt.visitId, existing);
-      }
-
-      for (const dur of durationResults) {
-        if (dur.visitId) {
-          durationMap.set(dur.visitId, Number(dur.totalMinutes));
-        }
       }
     }
 
@@ -294,9 +199,7 @@ export class InvoicesService {
         patient: row.patient,
         visit: row.visit,
         payments: includePayments ? (paymentsMap.get(row.invoice.id) ?? []) : undefined,
-        appointments: includeAppointments && vId ? (appointmentsMap.get(vId) ?? []) : undefined,
         treatments: vId ? (treatmentsMap.get(vId) ?? []) : undefined,
-        totalDurationMinutes: includeAppointments && vId ? (durationMap.get(vId) ?? 0) : undefined,
       };
     });
 

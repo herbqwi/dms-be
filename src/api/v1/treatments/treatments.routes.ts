@@ -19,10 +19,7 @@ export const treatmentsRoutes = (db: Database) => {
   app.use('*', requireAuth);
 
   app.openapi(createTreatmentRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_UPDATE
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_UPDATE);
     const input = c.req.valid('json');
 
     const createdTreatment = await treatmentsService.createTreatment(organizationId, input);
@@ -30,10 +27,7 @@ export const treatmentsRoutes = (db: Database) => {
   });
 
   app.openapi(getTreatmentsRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_READ
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_READ);
     const { page, limit, ...query } = c.req.valid('query');
 
     const treatments = await treatmentsService.getTreatments(organizationId, page, limit, query);
@@ -41,10 +35,7 @@ export const treatmentsRoutes = (db: Database) => {
   });
 
   app.openapi(getTreatmentsSummaryRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_READ
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_READ);
     const query = c.req.valid('query');
 
     const treatmentsSummary = await treatmentsService.getTreatmentsSummary(organizationId, query);
@@ -52,10 +43,7 @@ export const treatmentsRoutes = (db: Database) => {
   });
 
   app.openapi(getTreatmentRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_READ
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_READ);
     const params = c.req.valid('param');
     const treatmentId = requireParam(params, 'treatmentId');
 
@@ -64,10 +52,7 @@ export const treatmentsRoutes = (db: Database) => {
   });
 
   app.openapi(updateTreatmentRoute, async (c) => {
-    const organizationId = withOrganizationAndPermission(
-      c,
-      PERMISSIONS.TREATMENT_PLANS_UPDATE
-    );
+    const organizationId = withOrganizationAndPermission(c, PERMISSIONS.VISITS_UPDATE);
     const params = c.req.valid('param');
     const treatmentId = requireParam(params, 'treatmentId');
     const input = c.req.valid('json');

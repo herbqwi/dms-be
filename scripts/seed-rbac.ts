@@ -1,4 +1,3 @@
-/* eslint-disable no-console */
 import { eq } from 'drizzle-orm';
 
 import {
@@ -25,8 +24,7 @@ const generatePermissionDefinitions = (): PermissionDefinition[] => {
     [RESOURCES.PATIENTS]: 'Patient records',
     [RESOURCES.DENTISTS]: 'Dentist profiles',
     [RESOURCES.BRANCHES]: 'Clinic branches',
-    [RESOURCES.APPOINTMENTS]: 'Appointments',
-    [RESOURCES.TREATMENT_PLANS]: 'Treatment plans',
+    [RESOURCES.VISITS]: 'Visits',
     [RESOURCES.INVOICES]: 'Invoices',
     [RESOURCES.PAYMENTS]: 'Payments',
     [RESOURCES.UPLOADS]: 'File uploads',
@@ -74,7 +72,8 @@ const roleDescriptions: Record<string, string> = {
   [SYSTEM_ROLES.OWNER]: 'Organization owner with full access to all features',
   [SYSTEM_ROLES.ADMIN]: 'Administrator with access to most features except billing',
   [SYSTEM_ROLES.DENTIST]: 'Dental practitioner with clinical access',
-  [SYSTEM_ROLES.RECEPTIONIST]: 'Front desk staff with appointment and patient access',
+  [SYSTEM_ROLES.RECEPTIONIST]: 'Front desk staff with visit and patient access',
+  [SYSTEM_ROLES.PATIENT]: 'Patient with view-only access to their own data',
 };
 
 export async function seedPermissions() {
@@ -133,6 +132,11 @@ export async function assignPermissionsToRoles() {
   for (const [roleName, permissions] of Object.entries(DEFAULT_ROLE_PERMISSIONS)) {
     if (roleName === SYSTEM_ROLES.OWNER) {
       console.log(`  - Skipping owner (uses wildcard)`);
+      continue;
+    }
+
+    if (roleName === SYSTEM_ROLES.PATIENT) {
+      console.log(`  - Skipping patient (no clinic permissions)`);
       continue;
     }
 

@@ -16,6 +16,7 @@ import {
   patientQuerySchema,
   patientResponseSchema,
   patientSummaryListResponseSchema,
+  regenerateLinkResponseSchema,
   toothHistoryQuerySchema,
   toothHistoryResponseSchema,
   updatePatientSchema,
@@ -219,7 +220,7 @@ export const deletePatientRoute = createRoute({
   path: '/{patientId}',
   tags,
   summary: 'Archive patient',
-  description: 'Archives a patient record and hard-deletes only future appointments',
+  description: 'Archives a patient record and cancels future scheduled visits',
   request: {
     params: createUuidParamSchema('patientId'),
   },
@@ -326,7 +327,7 @@ export const getPatientDentistsRoute = createRoute({
   path: '/{patientId}/dentists',
   tags,
   summary: 'Get patient dentists',
-  description: 'Returns all dentists who have appointments with this patient',
+  description: 'Returns all dentists who have visits with this patient',
   request: {
     params: createUuidParamSchema('patientId'),
   },
@@ -336,6 +337,44 @@ export const getPatientDentistsRoute = createRoute({
       content: {
         'application/json': {
           schema: patientDentistsResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'No active organization selected',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    403: {
+      description: 'Access denied',
+      content: { 'application/json': { schema: forbiddenErrorSchema } },
+    },
+    404: {
+      description: 'Patient not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const regenerateLinkRoute = createRoute({
+  method: 'post',
+  path: '/{patientId}/regenerate-link',
+  tags,
+  summary: 'Regenerate patient link code',
+  description: 'Generates a new link code and QR token for a patient, invalidating the old ones',
+  request: {
+    params: createUuidParamSchema('patientId'),
+  },
+  responses: {
+    200: {
+      description: 'New link code and token',
+      content: {
+        'application/json': {
+          schema: regenerateLinkResponseSchema,
         },
       },
     },

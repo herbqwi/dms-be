@@ -12,6 +12,7 @@ import {
 import type {
   AllergyResponse,
   CreateAllergyInput,
+  GetAllergiesQueryParams,
   PatientAllergyResponse,
   UpdateAllergyInput,
 } from './allergies.schema';
@@ -19,13 +20,22 @@ import type {
 export class AllergiesService {
   constructor(private db: Database) {}
 
-  async list(activeOrganizationId: string | null): Promise<{ data: AllergyResponse[] }> {
+  async list(
+    activeOrganizationId: string | null,
+    params?: GetAllergiesQueryParams
+  ): Promise<{ data: AllergyResponse[] }> {
     const organizationId = ensureOrganizationAccess(activeOrganizationId);
+
+    const conditions = [eq(allergy.organizationId, organizationId)];
+
+    if (params?.dangerLevel) {
+      conditions.push(eq(allergy.dangerLevel, params.dangerLevel));
+    }
 
     const allergies = await this.db
       .select()
       .from(allergy)
-      .where(eq(allergy.organizationId, organizationId))
+      .where(and(...conditions))
       .orderBy(asc(allergy.dangerLevel), asc(allergy.name));
 
     return { data: allergies };
@@ -145,9 +155,7 @@ export class AllergiesService {
         const existingAllergies = await tx
           .select({ id: allergy.id })
           .from(allergy)
-          .where(
-            and(eq(allergy.organizationId, organizationId), inArray(allergy.id, allergyIds))
-          );
+          .where(and(eq(allergy.organizationId, organizationId), inArray(allergy.id, allergyIds)));
 
         const validIds = new Set(existingAllergies.map((a) => a.id));
 

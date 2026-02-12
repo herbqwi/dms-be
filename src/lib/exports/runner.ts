@@ -1,10 +1,9 @@
-import { mkdir } from 'node:fs/promises';
-import path from 'node:path';
-
 import { env } from '../../config/env';
 import { logger } from '../../config/logger';
 import type { Database } from '../../db';
 import { processNextExportJob } from './worker';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
 
 const EXPORTS_POLL_INTERVAL_MS = 5000;
 const EXPORT_ROOT = path.resolve(env.EXPORTS_DIR);
@@ -30,7 +29,11 @@ class ExportJobRunner {
       });
     }, EXPORTS_POLL_INTERVAL_MS);
 
-    void this.tick();
+    void this.tick().catch((error) => {
+      logger.error('[Exports] Initial poll tick failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
 
     logger.info(`[Exports] Export job runner started (every ${EXPORTS_POLL_INTERVAL_MS}ms)`);
   }

@@ -1,17 +1,17 @@
 import type { SSEStreamingApi } from 'hono/streaming';
 
-import type { NotificationResponse } from '../api/v1/notifications/notifications.schema';
-import { NOTIFICATION } from '../config/constants';
-import { logger } from '../config/logger';
+import { SSE } from '../../config/constants';
+import { logger } from '../../config/logger';
+import type { SSEEventMap, SSEEventType } from './types';
 
-type SSEClient = {
+interface SSEClient {
   id: string;
   userId: string;
   organizationId: string;
   stream: SSEStreamingApi;
-};
+}
 
-class SSEManager {
+class SSEConnectionManager {
   private clients: Map<string, SSEClient[]> = new Map();
   private clientIdCounter = 0;
 
@@ -27,7 +27,7 @@ class SSEManager {
     return clientId;
   }
 
-  removeClient(userId: string, organizationId: string, clientId: string) {
+  removeClient(userId: string, organizationId: string, clientId: string): void {
     const key = this.getKey(userId, organizationId);
     const existing = this.clients.get(key) || [];
     const filtered = existing.filter((client) => client.id !== clientId);
@@ -41,12 +41,17 @@ class SSEManager {
     );
   }
 
-  async broadcast(userId: string, organizationId: string, notification: NotificationResponse) {
+  async send<T extends SSEEventType>(
+    userId: string,
+    organizationId: string,
+    event: T,
+    data: SSEEventMap[T]
+  ): Promise<void> {
     const key = this.getKey(userId, organizationId);
     const clients = this.clients.get(key) || [];
 
     logger.debug(
-      `[SSE] Broadcasting notification: type=${notification.type}, userId=${userId}, clientCount=${clients.length}`
+      `[SSE] Sending event: type=${event}, userId=${userId}, clientCount=${clients.length}`
     );
 
     if (clients.length === 0) {
@@ -59,12 +64,14 @@ class SSEManager {
     for (const client of clients) {
       try {
         await client.stream.writeSSE({
-          event: 'notification',
-          data: JSON.stringify(notification),
+          event,
+          data: JSON.stringify(data),
         });
-        logger.debug(`[SSE] Notification sent successfully to client ${client.id}`);
+        logger.debug(`[SSE] Event sent to client ${client.id}`);
       } catch (error) {
-        logger.warn(`[SSE] Failed to send notification to client ${client.id}, marking for removal: ${error}`);
+        logger.warn(
+          `[SSE] Failed to send event to client ${client.id}, marking for removal: ${error}`
+        );
         failedClients.push(client.id);
       }
     }
@@ -108,14 +115,6 @@ class SSEManager {
     }
   }
 
-  private getTotalClientCount(): number {
-    let count = 0;
-    for (const clients of this.clients.values()) {
-      count += clients.length;
-    }
-    return count;
-  }
-
   async sendKeepalive(stream: SSEStreamingApi): Promise<boolean> {
     try {
       await stream.writeSSE({
@@ -129,19 +128,72 @@ class SSEManager {
     }
   }
 
+  async sendToOrganization<T extends SSEEventType>(
+    organizationId: string,
+    event: T,
+    data: SSEEventMap[T],
+    excludeUserId?: string
+  ): Promise<void> {
+    const suffix = `:${organizationId}`;
+    const payload = JSON.stringify(data);
+    const failedClients: {
+      userId: string;
+      organizationId: string;
+      clientId: string;
+    }[] = [];
+
+    let sentCount = 0;
+
+    for (const [key, clients] of this.clients) {
+      if (!key.endsWith(suffix)) continue;
+
+      for (const client of clients) {
+        if (excludeUserId && client.userId === excludeUserId) continue;
+
+        try {
+          await client.stream.writeSSE({ event, data: payload });
+          sentCount++;
+        } catch (error) {
+          logger.warn(`[SSE] Failed to send org event to client ${client.id}: ${error}`);
+          failedClients.push({
+            userId: client.userId,
+            organizationId: client.organizationId,
+            clientId: client.id,
+          });
+        }
+      }
+    }
+
+    logger.debug(
+      `[SSE] Org broadcast: event=${event}, orgId=${organizationId}, sent=${sentCount}, failed=${failedClients.length}`
+    );
+
+    for (const failed of failedClients) {
+      this.removeClient(failed.userId, failed.organizationId, failed.clientId);
+    }
+  }
+
   hasActiveConnections(userId: string, organizationId: string): boolean {
     const key = this.getKey(userId, organizationId);
     const clients = this.clients.get(key) || [];
     return clients.length > 0;
   }
 
+  getKeepaliveInterval(): number {
+    return SSE.KEEPALIVE_INTERVAL_MS;
+  }
+
+  private getTotalClientCount(): number {
+    let count = 0;
+    for (const clients of this.clients.values()) {
+      count += clients.length;
+    }
+    return count;
+  }
+
   private getKey(userId: string, organizationId: string): string {
     return `${userId}:${organizationId}`;
   }
-
-  getKeepaliveInterval(): number {
-    return NOTIFICATION.SSE_KEEPALIVE_INTERVAL_MS;
-  }
 }
 
-export const sseManager = new SSEManager();
+export const sseConnectionManager = new SSEConnectionManager();

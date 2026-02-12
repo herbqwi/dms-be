@@ -61,7 +61,11 @@ const parseSampleRate = (value: string | undefined, fallback: number, envKey: st
   return parsed;
 };
 
-const parsePositiveInteger = (value: string | undefined, fallback: number, envKey: string): number => {
+const parsePositiveInteger = (
+  value: string | undefined,
+  fallback: number,
+  envKey: string
+): number => {
   const normalized = value?.trim();
   if (!normalized) {
     return fallback;
@@ -188,7 +192,9 @@ export const initSentry = (): void => {
         return integration.name?.toLowerCase().includes('hono');
       });
 
-      return hasHonoIntegration ? defaultIntegrations : [...defaultIntegrations, Sentry.honoIntegration()];
+      return hasHonoIntegration
+        ? defaultIntegrations
+        : [...defaultIntegrations, Sentry.honoIntegration()];
     },
     tracesSampler: (samplingContext) => {
       const requestUrl = samplingContext.normalizedRequest?.url;
@@ -375,7 +381,10 @@ export const trackBusinessEvent = (event: string, data?: Record<string, unknown>
   });
 };
 
-export const trackUserIssue = (summary: string, data?: Record<string, unknown>): string | undefined => {
+export const trackUserIssue = (
+  summary: string,
+  data?: Record<string, unknown>
+): string | undefined => {
   if (!sentryInitialized) {
     return undefined;
   }

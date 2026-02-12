@@ -3,7 +3,10 @@ import { eq } from 'drizzle-orm';
 import type { Database } from '../../../db';
 import { userPreferences } from '../../../db/schema';
 import { BadRequestException } from '../../../lib/exceptions';
-import type { UpdateUserPreferencesInput, UserPreferencesResponse } from './user-preferences.schema';
+import type {
+  UpdateUserPreferencesInput,
+  UserPreferencesResponse,
+} from './user-preferences.schema';
 
 export class UserPreferencesService {
   constructor(private db: Database) {}

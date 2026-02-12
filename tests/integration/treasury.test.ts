@@ -1,4 +1,3 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Sql } from 'postgres';
 
 import * as schema from '../../src/db/schema';
@@ -10,6 +9,7 @@ import {
   createTestPayment,
 } from '../helpers/test-factories';
 import { createTestApp, testRoute } from '../helpers/test-utils';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 describe('Treasury API', () => {
   let db: TestDatabase;
@@ -30,7 +30,7 @@ describe('Treasury API', () => {
     });
     organizationId = context.organization.id;
     userId = context.user.id;
-    dentistId = context.dentist!.id;
+    dentistId = context.dentist?.id;
     cleanup = context.cleanup;
   });
 

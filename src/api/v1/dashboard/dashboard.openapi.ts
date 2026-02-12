@@ -48,7 +48,7 @@ export const getPopularTreatmentsRoute = createRoute({
   path: '/popular-treatments',
   tags,
   summary: 'Get popular treatments',
-  description: 'Returns the most popular appointment titles for the current dentist',
+  description: 'Returns the most popular visit titles for the current dentist',
   responses: {
     200: {
       description: 'Popular treatments',

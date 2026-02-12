@@ -1,14 +1,25 @@
 import { BadRequestException } from './exceptions';
 
-export type VisitStatus = 'draft' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
+export type VisitStatus =
+  | 'draft'
+  | 'scheduled'
+  | 'confirmed'
+  | 'in_progress'
+  | 'completed'
+  | 'cancelled'
+  | 'no_show'
+  | 'late';
 export type InvoiceStatus = 'draft' | 'pending' | 'partial' | 'paid' | 'overdue' | 'cancelled';
 
 const VISIT_TRANSITIONS: Record<VisitStatus, VisitStatus[]> = {
   draft: ['scheduled', 'in_progress', 'cancelled'],
-  scheduled: ['in_progress', 'cancelled', 'draft'],
+  scheduled: ['confirmed', 'in_progress', 'cancelled', 'draft', 'no_show'],
+  confirmed: ['in_progress', 'cancelled', 'scheduled', 'no_show', 'late'],
   in_progress: ['completed', 'cancelled'],
   completed: ['in_progress'],
   cancelled: ['draft'],
+  no_show: ['scheduled', 'draft'],
+  late: ['in_progress', 'cancelled'],
 };
 
 const INVOICE_TRANSITIONS: Record<InvoiceStatus, InvoiceStatus[]> = {

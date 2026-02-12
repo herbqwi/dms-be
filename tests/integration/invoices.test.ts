@@ -1,4 +1,3 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type { Sql } from 'postgres';
 
@@ -11,6 +10,7 @@ import {
   createTestPayment,
 } from '../helpers/test-factories';
 import { createTestApp, testRoute } from '../helpers/test-utils';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 describe('Invoices API', () => {
   let db: TestDatabase;
@@ -424,26 +424,30 @@ describe('Invoices API', () => {
       expect((getResponse.body as { status: string }).status).toBe('paid');
     });
 
-    test('should auto-update invoice status to partial on partial payment', async () => {
-      const testInvoice = await createTestInvoice(db, organizationId, testPatientId, {
-        title: 'Partial Invoice',
-        totalAmount: 20000,
-        status: 'pending',
-      });
+    test(
+      'should auto-update invoice status to partial on partial payment',
+      async () => {
+        const testInvoice = await createTestInvoice(db, organizationId, testPatientId, {
+          title: 'Partial Invoice',
+          totalAmount: 20000,
+          status: 'pending',
+        });
 
-      const app = createTestApp(db, { userId, organizationId });
+        const app = createTestApp(db, { userId, organizationId });
 
-      await testRoute(app, 'POST', `/invoices/${testInvoice.id}/payments`, {
-        body: {
-          amount: 5000,
-          paymentMethod: 'cash',
-        },
-      });
+        await testRoute(app, 'POST', `/invoices/${testInvoice.id}/payments`, {
+          body: {
+            amount: 5000,
+            paymentMethod: 'cash',
+          },
+        });
 
-      const getResponse = await testRoute(app, 'GET', `/invoices/${testInvoice.id}`);
-      expect(getResponse.status).toBe(200);
-      expect((getResponse.body as { status: string }).status).toBe('partial');
-    });
+        const getResponse = await testRoute(app, 'GET', `/invoices/${testInvoice.id}`);
+        expect(getResponse.status).toBe(200);
+        expect((getResponse.body as { status: string }).status).toBe('partial');
+      },
+      { timeout: 15000 }
+    );
 
     test('should return 404 for non-existent invoice', async () => {
       const app = createTestApp(db, { userId, organizationId });

@@ -1,18 +1,19 @@
-import { existsSync, statSync } from 'node:fs';
-import path from 'node:path';
-
 import { and, count, desc, eq, inArray, type SQL } from 'drizzle-orm';
 
 import { env } from '../../../config/env';
 import type { Database } from '../../../db';
 import { branch, exportJob, user } from '../../../db/schema';
-import { BadRequestException, ForbiddenException, NotFoundException } from '../../../lib/exceptions';
+import { ensureOrganizationAccess } from '../../../lib/access-control';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '../../../lib/exceptions';
 import {
   calculateOffset,
   createPaginatedResponse,
   type PaginatedResponse,
 } from '../../../lib/pagination';
-import { ensureOrganizationAccess } from '../../../lib/access-control';
 import type {
   CreateExportJobInput,
   ExportEntityType,
@@ -20,6 +21,8 @@ import type {
   ExportJobQuery,
   ExportJobResponse,
 } from './exports.schema';
+import { existsSync, statSync } from 'node:fs';
+import path from 'node:path';
 
 interface ExportJobWithRelations {
   exportJob: typeof exportJob.$inferSelect;
@@ -230,7 +233,9 @@ export class ExportsService {
 
   private resolveExportAbsolutePath(relativePath: string): string {
     const absolutePath = path.resolve(EXPORT_ROOT, ...relativePath.split('/'));
-    const normalizedRoot = EXPORT_ROOT.endsWith(path.sep) ? EXPORT_ROOT : `${EXPORT_ROOT}${path.sep}`;
+    const normalizedRoot = EXPORT_ROOT.endsWith(path.sep)
+      ? EXPORT_ROOT
+      : `${EXPORT_ROOT}${path.sep}`;
 
     if (absolutePath !== EXPORT_ROOT && !absolutePath.startsWith(normalizedRoot)) {
       throw new ForbiddenException('Invalid export file path');
