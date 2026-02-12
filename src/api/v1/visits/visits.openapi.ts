@@ -10,7 +10,7 @@ import {
   toothTreatmentResponseSchema,
   updateToothTreatmentSchema,
   updateVisitSchema,
-  visitListResponseSchema,
+  visitPaginatedListResponseSchema,
   visitQuerySchema,
   visitResponseSchema,
 } from './visits.schema';
@@ -55,14 +55,16 @@ export const getVisitsRoute = createRoute({
   method: 'get',
   path: '/',
   tags: ['Visits'],
-  summary: 'List visits for a patient',
+  summary: 'List visits with filters',
+  description:
+    'Canonical visit list endpoint. Supports patient, dentist, date, date-range, status, and pagination filters.',
   request: {
     query: visitQuerySchema,
   },
   responses: {
     200: {
       description: 'Visits retrieved successfully',
-      content: { 'application/json': { schema: visitListResponseSchema } },
+      content: { 'application/json': { schema: visitPaginatedListResponseSchema } },
     },
     ...authErrorResponses,
   },
