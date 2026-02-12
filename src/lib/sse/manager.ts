@@ -21,9 +21,6 @@ class SSEConnectionManager {
     const existing = this.clients.get(key) || [];
     existing.push({ id: clientId, userId, organizationId, stream });
     this.clients.set(key, existing);
-    logger.debug(
-      `[SSE] Client connected: clientId=${clientId}, userId=${userId}, orgId=${organizationId}, totalClients=${this.getTotalClientCount()}`
-    );
     return clientId;
   }
 
@@ -36,9 +33,6 @@ class SSEConnectionManager {
     } else {
       this.clients.set(key, filtered);
     }
-    logger.debug(
-      `[SSE] Client disconnected: clientId=${clientId}, userId=${userId}, orgId=${organizationId}, totalClients=${this.getTotalClientCount()}`
-    );
   }
 
   async send<T extends SSEEventType>(
@@ -50,12 +44,7 @@ class SSEConnectionManager {
     const key = this.getKey(userId, organizationId);
     const clients = this.clients.get(key) || [];
 
-    logger.debug(
-      `[SSE] Sending event: type=${event}, userId=${userId}, clientCount=${clients.length}`
-    );
-
     if (clients.length === 0) {
-      logger.debug(`[SSE] No clients connected for userId=${userId}, orgId=${organizationId}`);
       return;
     }
 
@@ -67,7 +56,6 @@ class SSEConnectionManager {
           event,
           data: JSON.stringify(data),
         });
-        logger.debug(`[SSE] Event sent to client ${client.id}`);
       } catch (error) {
         logger.warn(
           `[SSE] Failed to send event to client ${client.id}, marking for removal: ${error}`
@@ -163,10 +151,6 @@ class SSEConnectionManager {
         }
       }
     }
-
-    logger.debug(
-      `[SSE] Org broadcast: event=${event}, orgId=${organizationId}, sent=${sentCount}, failed=${failedClients.length}`
-    );
 
     for (const failed of failedClients) {
       this.removeClient(failed.userId, failed.organizationId, failed.clientId);
