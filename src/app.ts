@@ -15,6 +15,7 @@ import { db } from './db';
 import { validationHook } from './lib/openapi-hook';
 import { errorHandler, notFoundHandler } from './middlewares/error-handler';
 import { rateLimiter } from './middlewares/rate-limiter';
+import { realtimeInvalidation } from './middlewares/realtime-invalidation';
 import { sessionMiddleware, clearAllSessionCache } from './middlewares/session';
 import type { AppVariables } from './types/hono';
 
@@ -94,6 +95,9 @@ export const createApp = () => {
 
     return response;
   });
+
+  // --- Realtime invalidation (after session, before routes) ---
+  app.use('/api/v1/*', realtimeInvalidation);
 
   // --- API routes ---
   const v1Router = createV1Routes(db);
