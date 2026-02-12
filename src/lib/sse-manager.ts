@@ -74,6 +74,40 @@ class SSEManager {
     }
   }
 
+  async broadcastDataInvalidationToOrganization(
+    organizationId: string,
+    excludeUserId: string,
+    payload: { entity: string; action: string; id?: string }
+  ) {
+    const eventData = {
+      ...payload,
+      timestamp: Date.now(),
+    };
+
+    const failedClients: { userId: string; clientId: string }[] = [];
+
+    for (const [, clients] of this.clients) {
+      for (const client of clients) {
+        if (client.organizationId !== organizationId) continue;
+        if (client.userId === excludeUserId) continue;
+
+        try {
+          await client.stream.writeSSE({
+            event: 'data_invalidate',
+            data: JSON.stringify(eventData),
+          });
+        } catch (error) {
+          logger.warn(`[SSE] Failed to send data_invalidate to client ${client.id}: ${error}`);
+          failedClients.push({ userId: client.userId, clientId: client.id });
+        }
+      }
+    }
+
+    for (const { userId, clientId } of failedClients) {
+      this.removeClient(userId, organizationId, clientId);
+    }
+  }
+
   private getTotalClientCount(): number {
     let count = 0;
     for (const clients of this.clients.values()) {
