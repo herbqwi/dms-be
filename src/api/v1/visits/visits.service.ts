@@ -1,10 +1,23 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, between, count, desc, eq, gt, inArray, not, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, invoice, member, toothTreatment, treatment, visit } from '../../../db/schema';
+import {
+  appointment,
+  dentist,
+  invoice,
+  member,
+  toothTreatment,
+  treatment,
+  visit,
+} from '../../../db/schema';
 import { user } from '../../../db/schema/auth.schema';
 import { ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
+import {
+  calculateOffset,
+  createPaginatedResponse,
+  type PaginatedResponse,
+} from '../../../lib/pagination';
 import { generateInvoiceNumber } from '../invoices/invoices.helpers';
 import type {
   AddToothTreatmentInput,
@@ -14,16 +27,66 @@ import type {
   ToothTreatmentResponse,
   UpdateToothTreatmentInput,
   UpdateVisitInput,
+  VisitQueryFilters,
   VisitResponse,
 } from './visits.schema';
+
+const FINISHED_STATUSES = ['completed', 'cancelled'] as const;
+
+function buildVisitConditions(organizationId: string, filters: VisitQueryFilters) {
+  const conditions = [eq(visit.organizationId, organizationId)];
+
+  if (filters.patientId) {
+    conditions.push(eq(visit.patientId, filters.patientId));
+  }
+
+  if (filters.dentistId) {
+    conditions.push(eq(visit.dentistId, filters.dentistId));
+  }
+
+  if (filters.status) {
+    conditions.push(
+      eq(
+        visit.status,
+        filters.status as 'draft' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled'
+      )
+    );
+  }
+
+  if (filters.date) {
+    const dayStart = new Date(`${filters.date}T00:00:00.000Z`);
+    const dayEnd = new Date(`${filters.date}T23:59:59.999Z`);
+    conditions.push(between(visit.scheduledAt, dayStart, dayEnd));
+  } else if (filters.start && filters.end) {
+    conditions.push(between(visit.scheduledAt, new Date(filters.start), new Date(filters.end)));
+  }
+
+  if (filters.excludeFinished === 'true') {
+    conditions.push(not(inArray(visit.status, [...FINISHED_STATUSES])));
+  }
+
+  if (filters.upcomingOnly === 'true') {
+    conditions.push(gt(visit.scheduledAt, new Date()));
+  }
+
+  return conditions;
+}
+
+function buildSortColumn(sortBy?: string) {
+  switch (sortBy) {
+    case 'scheduledAt':
+      return visit.scheduledAt;
+    case 'status':
+      return visit.status;
+    default:
+      return visit.createdAt;
+  }
+}
 
 export class VisitsService {
   constructor(private db: Database) {}
 
-  async createVisit(
-    organizationId: string,
-    input: CreateVisitInput
-  ): Promise<VisitResponse> {
+  async createVisit(organizationId: string, input: CreateVisitInput): Promise<VisitResponse> {
     const created = await this.db.transaction(async (tx) => {
       const rows = await tx
         .insert(visit)
@@ -69,21 +132,23 @@ export class VisitsService {
 
   async getVisits(
     organizationId: string,
-    patientId: string,
-    status?: string
-  ): Promise<{ data: VisitResponse[] }> {
-    const conditions = [
-      eq(visit.organizationId, organizationId),
-      eq(visit.patientId, patientId),
-    ];
+    filters: VisitQueryFilters
+  ): Promise<PaginatedResponse<VisitResponse>> {
+    const conditions = buildVisitConditions(organizationId, filters);
+    const whereClause = and(...conditions);
 
-    if (status) {
-      conditions.push(
-        eq(visit.status, status as 'draft' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled')
-      );
-    }
+    const sortCol = buildSortColumn(filters.sortBy);
+    const orderDirection = filters.sortOrder === 'asc' ? sortCol : desc(sortCol);
 
-    const visits = await this.db
+    const isPaginated = filters.page !== undefined && filters.limit !== undefined;
+
+    const [totalResult] = await this.db.select({ value: count() }).from(visit).where(whereClause);
+
+    const total = totalResult?.value ?? 0;
+    const page = filters.page ?? 1;
+    const limit = isPaginated ? (filters.limit ?? 50) : total || 1;
+
+    const baseQuery = this.db
       .select({
         id: visit.id,
         patientId: visit.patientId,
@@ -103,8 +168,12 @@ export class VisitsService {
       .leftJoin(dentist, eq(visit.dentistId, dentist.id))
       .leftJoin(member, eq(dentist.memberId, member.id))
       .leftJoin(user, eq(member.userId, user.id))
-      .where(and(...conditions))
-      .orderBy(desc(visit.createdAt));
+      .where(whereClause)
+      .orderBy(orderDirection);
+
+    const visits = isPaginated
+      ? await baseQuery.limit(limit).offset(calculateOffset(page, limit))
+      : await baseQuery;
 
     const visitIds = visits.map((v) => v.id);
 
@@ -134,7 +203,10 @@ export class VisitsService {
         .from(toothTreatment)
         .innerJoin(treatment, eq(toothTreatment.treatmentId, treatment.id))
         .where(
-          sql`${toothTreatment.visitId} IN (${sql.join(visitIds.map((id) => sql`${id}`), sql`, `)})`
+          sql`${toothTreatment.visitId} IN (${sql.join(
+            visitIds.map((id) => sql`${id}`),
+            sql`, `
+          )})`
         );
 
       allToothTreatments = ttRows;
@@ -184,13 +256,10 @@ export class VisitsService {
       };
     });
 
-    return { data };
+    return createPaginatedResponse(data, total, page, limit);
   }
 
-  async getVisitById(
-    organizationId: string,
-    visitId: string
-  ): Promise<VisitResponse> {
+  async getVisitById(organizationId: string, visitId: string): Promise<VisitResponse> {
     const rows = await this.db
       .select({
         id: visit.id,
@@ -302,19 +371,22 @@ export class VisitsService {
     }
 
     if (Object.keys(updateData).length > 0) {
-      await this.db
-        .update(visit)
-        .set(updateData)
-        .where(eq(visit.id, visitId));
+      await this.db.update(visit).set(updateData).where(eq(visit.id, visitId));
     }
 
     const appointmentUpdate: Record<string, unknown> = {};
     if (input.dentistId !== undefined) appointmentUpdate.dentistId = input.dentistId;
     if (input.scheduledAt !== undefined) {
       const linkedAppointments = await this.db
-        .select({ id: appointment.id, startTime: appointment.startTime, endTime: appointment.endTime })
+        .select({
+          id: appointment.id,
+          startTime: appointment.startTime,
+          endTime: appointment.endTime,
+        })
         .from(appointment)
-        .where(and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId)))
+        .where(
+          and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId))
+        )
         .limit(1);
 
       const linked = linkedAppointments[0];
@@ -341,16 +413,15 @@ export class VisitsService {
       await this.db
         .update(appointment)
         .set(appointmentUpdate)
-        .where(and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId)));
+        .where(
+          and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId))
+        );
     }
 
     return this.getVisitById(organizationId, visitId);
   }
 
-  async deleteVisit(
-    organizationId: string,
-    visitId: string
-  ): Promise<void> {
+  async deleteVisit(organizationId: string, visitId: string): Promise<void> {
     const existing = await this.db
       .select({ id: visit.id })
       .from(visit)
@@ -364,7 +435,9 @@ export class VisitsService {
     await this.db.transaction(async (tx) => {
       await tx
         .delete(appointment)
-        .where(and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId)));
+        .where(
+          and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId))
+        );
 
       await tx.delete(visit).where(eq(visit.id, visitId));
     });
@@ -531,19 +604,16 @@ export class VisitsService {
   async syncVisitInvoices(
     organizationId: string,
     input: SyncVisitInvoicesInput
-  ): Promise<{ data: VisitResponse[] }> {
-    const visitsResult = await this.getVisits(organizationId, input.patientId);
-    const visits = visitsResult.data;
+  ): Promise<PaginatedResponse<VisitResponse>> {
+    const visitsResult = await this.getVisits(organizationId, { patientId: input.patientId });
+    const allVisits = visitsResult.data;
 
     await this.db.transaction(async (tx) => {
-      for (const v of visits) {
+      for (const v of allVisits) {
         if (v.status === 'cancelled') continue;
         if (v.toothTreatments.length === 0) continue;
 
-        const totalAmount = v.toothTreatments.reduce(
-          (sum, t) => sum + t.effectivePrice,
-          0
-        );
+        const totalAmount = v.toothTreatments.reduce((sum, t) => sum + t.effectivePrice, 0);
 
         const existingInvoice = await tx
           .select({ id: invoice.id })
@@ -578,7 +648,7 @@ export class VisitsService {
       }
     });
 
-    return this.getVisits(organizationId, input.patientId);
+    return this.getVisits(organizationId, { patientId: input.patientId });
   }
 
   async getToothHistory(
@@ -610,12 +680,7 @@ export class VisitsService {
       .leftJoin(dentist, eq(visit.dentistId, dentist.id))
       .leftJoin(member, eq(dentist.memberId, member.id))
       .leftJoin(user, eq(member.userId, user.id))
-      .where(
-        and(
-          eq(visit.patientId, patientId),
-          eq(visit.organizationId, organizationId)
-        )
-      )
+      .where(and(eq(visit.patientId, patientId), eq(visit.organizationId, organizationId)))
       .orderBy(desc(visit.createdAt));
 
     const data: ToothHistoryItem[] = rows.map((row) => ({

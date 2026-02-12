@@ -3,7 +3,9 @@ import { z } from '@hono/zod-openapi';
 import { TREATMENT } from '../../../config/constants';
 import {
   createPaginatedResponseSchema,
+  createSortBySchema,
   sanitizedString,
+  sortOrderSchema,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
 
@@ -36,11 +38,23 @@ export const updateVisitSchema = z.object({
 export const addToothTreatmentSchema = z.object({
   toothNumber: toothNumberSchema,
   treatmentId: z.uuid(),
-  priceOverride: z.number().int().min(TREATMENT.PRICE_MIN).max(TREATMENT.PRICE_MAX).optional().nullable(),
+  priceOverride: z
+    .number()
+    .int()
+    .min(TREATMENT.PRICE_MIN)
+    .max(TREATMENT.PRICE_MAX)
+    .optional()
+    .nullable(),
 });
 
 export const updateToothTreatmentSchema = z.object({
-  priceOverride: z.number().int().min(TREATMENT.PRICE_MIN).max(TREATMENT.PRICE_MAX).optional().nullable(),
+  priceOverride: z
+    .number()
+    .int()
+    .min(TREATMENT.PRICE_MIN)
+    .max(TREATMENT.PRICE_MAX)
+    .optional()
+    .nullable(),
 });
 
 export const toothTreatmentResponseSchema = z.object({
@@ -74,14 +88,45 @@ export const visitResponseSchema = z.object({
   ...timestampsSchema,
 });
 
+export const visitPaginatedListResponseSchema = createPaginatedResponseSchema(visitResponseSchema);
+
 export const visitListResponseSchema = z.object({
   data: z.array(visitResponseSchema),
 });
 
-export const visitQuerySchema = z.object({
-  patientId: z.uuid(),
-  status: z.enum(['draft', 'scheduled', 'in_progress', 'completed', 'cancelled']).optional(),
-});
+export const visitSortByValues = ['createdAt', 'scheduledAt', 'status'] as const;
+export type VisitSortBy = (typeof visitSortByValues)[number];
+
+export const visitQuerySchema = z
+  .object({
+    patientId: z.uuid().optional(),
+    dentistId: z.uuid().optional(),
+    status: z.enum(['draft', 'scheduled', 'in_progress', 'completed', 'cancelled']).optional(),
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD')
+      .optional(),
+    start: z
+      .string()
+      .datetime({ offset: true })
+      .or(z.string().regex(/^\d{4}-\d{2}-\d{2}/))
+      .optional(),
+    end: z
+      .string()
+      .datetime({ offset: true })
+      .or(z.string().regex(/^\d{4}-\d{2}-\d{2}/))
+      .optional(),
+    excludeFinished: z.enum(['true', 'false']).optional(),
+    upcomingOnly: z.enum(['true', 'false']).optional(),
+    page: z.coerce.number().int().min(1).optional(),
+    limit: z.coerce.number().int().min(1).max(500).optional(),
+    sortBy: createSortBySchema(visitSortByValues),
+    sortOrder: sortOrderSchema,
+  })
+  .refine((data) => !(data.date && (data.start || data.end)), {
+    message: 'Cannot combine date with start/end range',
+    path: ['date'],
+  });
 
 export const toothHistoryItemSchema = z.object({
   id: z.uuid(),
@@ -118,3 +163,4 @@ export type SyncVisitInvoicesInput = z.infer<typeof syncVisitInvoicesSchema>;
 export type VisitResponse = z.infer<typeof visitResponseSchema>;
 export type ToothTreatmentResponse = z.infer<typeof toothTreatmentResponseSchema>;
 export type ToothHistoryItem = z.infer<typeof toothHistoryItemSchema>;
+export type VisitQueryFilters = z.infer<typeof visitQuerySchema>;
