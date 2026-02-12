@@ -61,6 +61,13 @@ const MONETARY_TABLES: {
     pkColumn: 'id',
   },
   {
+    name: 'visit_stock_item',
+    sqlTable: 'visit_stock_item',
+    monetaryColumns: ['unit_price'],
+    orgColumn: 'organization_id',
+    pkColumn: 'id',
+  },
+  {
     name: 'stock_item',
     sqlTable: 'stock_item',
     monetaryColumns: ['asset_value'],

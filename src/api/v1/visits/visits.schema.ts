@@ -83,8 +83,8 @@ export const visitStockItemResponseSchema = z.object({
   stockItemName: z.string(),
   stockItemImageUrl: z.string().nullish(),
   quantity: z.number().int(),
-  unitPrice: z.number().int(),
-  totalPrice: z.number().int(),
+  unitPrice: z.number().min(0),
+  totalPrice: z.number().min(0),
   ...timestampsSchema,
 });
 

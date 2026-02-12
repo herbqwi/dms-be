@@ -94,13 +94,14 @@ function buildSortColumn(sortBy?: string) {
 
 const DEFAULT_VISIT_DURATION_MINUTES = 15;
 
-const ACTIVE_VISIT_STATUSES = ['draft', 'scheduled', 'confirmed', 'in_progress'];
-
-function computeEffectiveStatus(status: string, endTime: Date | null): string {
-  if (ACTIVE_VISIT_STATUSES.includes(status) && endTime && new Date(endTime) < new Date()) {
-    return 'late';
-  }
+function computeEffectiveStatus(
+  status: VisitResponse['status']
+): VisitResponse['status'] {
   return status;
+}
+
+function parseMonetaryNumber(value: string | number): number {
+  return typeof value === 'number' ? value : Number.parseFloat(value);
 }
 
 interface VisitWindow {
@@ -356,7 +357,7 @@ export class VisitsService {
       stockItemName: string;
       stockItemImageUrl: string | null;
       quantity: number;
-      unitPrice: number;
+      unitPrice: string | number;
       createdAt: Date;
       updatedAt: Date;
     }[] = [];
@@ -411,18 +412,21 @@ export class VisitsService {
       }));
 
       const vStockItems = stockItemsByVisit.get(v.id) ?? [];
-      const stockItemsResponse: VisitStockItemResponse[] = vStockItems.map((si) => ({
-        id: si.id,
-        visitId: si.visitId,
-        stockItemId: si.stockItemId,
-        stockItemName: si.stockItemName,
-        stockItemImageUrl: si.stockItemImageUrl,
-        quantity: si.quantity,
-        unitPrice: si.unitPrice,
-        totalPrice: si.quantity * si.unitPrice,
-        createdAt: si.createdAt,
-        updatedAt: si.updatedAt,
-      }));
+      const stockItemsResponse: VisitStockItemResponse[] = vStockItems.map((si) => {
+        const unitPrice = parseMonetaryNumber(si.unitPrice);
+        return {
+          id: si.id,
+          visitId: si.visitId,
+          stockItemId: si.stockItemId,
+          stockItemName: si.stockItemName,
+          stockItemImageUrl: si.stockItemImageUrl,
+          quantity: si.quantity,
+          unitPrice,
+          totalPrice: si.quantity * unitPrice,
+          createdAt: si.createdAt,
+          updatedAt: si.updatedAt,
+        };
+      });
 
       const treatmentTotal = toothTreatmentsResponse.reduce((sum, t) => sum + parseFloat(t.effectivePrice), 0);
       const stockItemsTotal = stockItemsResponse.reduce((sum, s) => sum + s.totalPrice, 0);
@@ -436,7 +440,7 @@ export class VisitsService {
         organizationId: v.organizationId,
         title: this.resolveVisitTitle(v.title, v.patientFirstName, v.patientLastName),
         notes: v.notes,
-        status: computeEffectiveStatus(v.status, v.endTime),
+        status: computeEffectiveStatus(v.status),
         scheduledAt: v.scheduledAt,
         endTime: v.endTime,
         completedAt: v.completedAt,
@@ -595,7 +599,7 @@ export class VisitsService {
       stockItemName: string;
       stockItemImageUrl: string | null;
       quantity: number;
-      unitPrice: number;
+      unitPrice: string | number;
       createdAt: Date;
       updatedAt: Date;
     }[] = [];
@@ -650,18 +654,21 @@ export class VisitsService {
       }));
 
       const vStockItems = stockItemsByVisit.get(v.id) ?? [];
-      const stockItemsResponse: VisitStockItemResponse[] = vStockItems.map((si) => ({
-        id: si.id,
-        visitId: si.visitId,
-        stockItemId: si.stockItemId,
-        stockItemName: si.stockItemName,
-        stockItemImageUrl: si.stockItemImageUrl,
-        quantity: si.quantity,
-        unitPrice: si.unitPrice,
-        totalPrice: si.quantity * si.unitPrice,
-        createdAt: si.createdAt,
-        updatedAt: si.updatedAt,
-      }));
+      const stockItemsResponse: VisitStockItemResponse[] = vStockItems.map((si) => {
+        const unitPrice = parseMonetaryNumber(si.unitPrice);
+        return {
+          id: si.id,
+          visitId: si.visitId,
+          stockItemId: si.stockItemId,
+          stockItemName: si.stockItemName,
+          stockItemImageUrl: si.stockItemImageUrl,
+          quantity: si.quantity,
+          unitPrice,
+          totalPrice: si.quantity * unitPrice,
+          createdAt: si.createdAt,
+          updatedAt: si.updatedAt,
+        };
+      });
 
       const treatmentTotal = toothTreatmentsResponse.reduce((sum, t) => sum + parseFloat(t.effectivePrice), 0);
       const stockItemsTotal = stockItemsResponse.reduce((sum, s) => sum + s.totalPrice, 0);
@@ -675,7 +682,7 @@ export class VisitsService {
         organizationId: v.organizationId,
         title: this.resolveVisitTitle(v.title, v.patientFirstName, v.patientLastName),
         notes: v.notes,
-        status: computeEffectiveStatus(v.status, v.endTime),
+        status: computeEffectiveStatus(v.status),
         scheduledAt: v.scheduledAt,
         endTime: v.endTime,
         completedAt: v.completedAt,
@@ -781,18 +788,21 @@ export class VisitsService {
       .innerJoin(stockItem, eq(visitStockItem.stockItemId, stockItem.id))
       .where(eq(visitStockItem.visitId, visitId));
 
-    const stockItemsResponse: VisitStockItemResponse[] = siRows.map((si) => ({
-      id: si.id,
-      visitId: si.visitId,
-      stockItemId: si.stockItemId,
-      stockItemName: si.stockItemName,
-      stockItemImageUrl: si.stockItemImageUrl,
-      quantity: si.quantity,
-      unitPrice: si.unitPrice,
-      totalPrice: si.quantity * si.unitPrice,
-      createdAt: si.createdAt,
-      updatedAt: si.updatedAt,
-    }));
+    const stockItemsResponse: VisitStockItemResponse[] = siRows.map((si) => {
+      const unitPrice = parseMonetaryNumber(si.unitPrice);
+      return {
+        id: si.id,
+        visitId: si.visitId,
+        stockItemId: si.stockItemId,
+        stockItemName: si.stockItemName,
+        stockItemImageUrl: si.stockItemImageUrl,
+        quantity: si.quantity,
+        unitPrice,
+        totalPrice: si.quantity * unitPrice,
+        createdAt: si.createdAt,
+        updatedAt: si.updatedAt,
+      };
+    });
 
     const treatmentTotal = toothTreatmentsResponse.reduce((sum, t) => sum + parseFloat(t.effectivePrice), 0);
     const stockItemsTotal = stockItemsResponse.reduce((sum, s) => sum + s.totalPrice, 0);
@@ -806,7 +816,7 @@ export class VisitsService {
       organizationId: v.organizationId,
       title: this.resolveVisitTitle(v.title, v.patientFirstName, v.patientLastName),
       notes: v.notes,
-      status: computeEffectiveStatus(v.status, v.endTime),
+      status: computeEffectiveStatus(v.status),
       scheduledAt: v.scheduledAt,
       endTime: v.endTime,
       completedAt: v.completedAt,
@@ -1083,7 +1093,6 @@ export class VisitsService {
         visitId: visit.id,
         visitTitle: visit.title,
         visitStatus: visit.status,
-        visitEndTime: visit.endTime,
         visitScheduledAt: visit.scheduledAt,
         visitCreatedAt: visit.createdAt,
         patientFirstName: patient.firstName,
@@ -1110,7 +1119,7 @@ export class VisitsService {
       effectivePrice: row.priceOverride ?? row.catalogPrice,
       visitId: row.visitId,
       visitTitle: this.resolveVisitTitle(row.visitTitle, row.patientFirstName, row.patientLastName),
-      visitStatus: computeEffectiveStatus(row.visitStatus, row.visitEndTime),
+      visitStatus: computeEffectiveStatus(row.visitStatus),
       visitDate: row.visitScheduledAt ?? row.visitCreatedAt,
       dentistName: row.dentistName,
     }));
@@ -1165,6 +1174,8 @@ export class VisitsService {
       throw new NotFoundException('Failed to add stock item');
     }
 
+    const unitPrice = parseMonetaryNumber(created.unitPrice);
+
     return {
       id: created.id,
       visitId: created.visitId,
@@ -1172,8 +1183,8 @@ export class VisitsService {
       stockItemName: si.name,
       stockItemImageUrl: si.imageUrl,
       quantity: created.quantity,
-      unitPrice: created.unitPrice,
-      totalPrice: created.quantity * created.unitPrice,
+      unitPrice,
+      totalPrice: created.quantity * unitPrice,
       createdAt: created.createdAt,
       updatedAt: created.updatedAt,
     };
@@ -1231,6 +1242,8 @@ export class VisitsService {
       throw new NotFoundException('Visit stock item not found');
     }
 
+    const unitPrice = parseMonetaryNumber(row.unitPrice);
+
     return {
       id: row.id,
       visitId: row.visitId,
@@ -1238,8 +1251,8 @@ export class VisitsService {
       stockItemName: row.stockItemName,
       stockItemImageUrl: row.stockItemImageUrl,
       quantity: row.quantity,
-      unitPrice: row.unitPrice,
-      totalPrice: row.quantity * row.unitPrice,
+      unitPrice,
+      totalPrice: row.quantity * unitPrice,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };

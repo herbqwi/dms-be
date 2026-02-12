@@ -115,7 +115,7 @@ export const visitStockItem = pgTable(
       .notNull()
       .references(() => stockItem.id, { onDelete: 'cascade' }),
     quantity: integer('quantity').notNull().default(1),
-    unitPrice: integer('unit_price').notNull(),
+    unitPrice: numeric('unit_price', { precision: 30, scale: 12 }).notNull(),
     organizationId: text('organization_id')
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
