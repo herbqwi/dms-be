@@ -1,6 +1,8 @@
 import { format } from 'date-fns';
 import { and, asc, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 
+import { toDecimalString } from '../../../lib/money';
+
 import type { Database } from '../../../db';
 import {
   dentist,
@@ -140,7 +142,7 @@ export class TreasuryService {
     const clinicRevenue = result?.clinic_revenue ?? '0';
     const dentistPayouts = result?.dentist_payouts ?? '0';
     const totalExpenses = result?.total_expenses ?? '0';
-    const netClinicRevenue = String(parseFloat(clinicRevenue) - parseFloat(totalExpenses));
+    const netClinicRevenue = toDecimalString(parseFloat(clinicRevenue) - parseFloat(totalExpenses));
 
     return {
       totalRevenue,

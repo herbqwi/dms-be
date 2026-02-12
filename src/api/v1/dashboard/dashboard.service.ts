@@ -12,6 +12,7 @@ import {
 import { and, count, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
+import { toDecimalString } from '../../../lib/money';
 import {
   branch,
   branchStock,
@@ -315,12 +316,12 @@ export class DashboardService {
         periodStart: periodStartKey,
         periodEnd: format(p.end, 'yyyy-MM-dd'),
         label: p.label,
-        amount: String(amount),
-        expense: String(expenseAmount),
+        amount: toDecimalString(amount),
+        expense: toDecimalString(expenseAmount),
       };
     });
 
-    return { data, total: String(total), totalExpense: String(totalExpense) };
+    return { data, total: toDecimalString(total), totalExpense: toDecimalString(totalExpense) };
   }
 
   async getSalesStats(organizationId: string, userId: string): Promise<SalesStatsResponse> {
