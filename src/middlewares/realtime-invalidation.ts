@@ -1,7 +1,7 @@
 import { createMiddleware } from 'hono/factory';
 
 import { logger } from '../config/logger';
-import { sseManager } from '../lib/sse-manager';
+import { sseConnectionManager } from '../lib/sse';
 import type { AppVariables } from '../types/hono';
 
 const INVALIDATION_ENTITIES = new Set([
@@ -76,7 +76,7 @@ export const realtimeInvalidation = createMiddleware<{ Variables: AppVariables }
     `[Realtime] Broadcasting data_invalidate: entity=${entity}, action=${action}, orgId=${organizationId}`
   );
 
-  void sseManager.broadcastDataInvalidationToOrganization(
+  void sseConnectionManager.broadcastDataInvalidationToOrganization(
     organizationId,
     userId,
     { entity, action, id }
