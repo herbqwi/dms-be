@@ -181,7 +181,7 @@ export class VisitsService {
       treatmentName: string;
       treatmentColor: string;
       treatmentCode: string | null;
-      catalogPrice: number;
+      catalogPrice: string;
     })[] = [];
 
     if (visitIds.length > 0) {
@@ -235,7 +235,9 @@ export class VisitsService {
         createdAt: tt.createdAt,
         updatedAt: tt.updatedAt,
       }));
-      const totalPrice = toothTreatmentsResponse.reduce((sum, t) => sum + t.effectivePrice, 0);
+      const totalPrice = String(
+        toothTreatmentsResponse.reduce((sum, t) => sum + parseFloat(t.effectivePrice), 0)
+      );
 
       return {
         id: v.id,
@@ -322,7 +324,9 @@ export class VisitsService {
       updatedAt: tt.updatedAt,
     }));
 
-    const totalPrice = toothTreatmentsResponse.reduce((sum, t) => sum + t.effectivePrice, 0);
+    const totalPrice = String(
+      toothTreatmentsResponse.reduce((sum, t) => sum + parseFloat(t.effectivePrice), 0)
+    );
 
     return {
       id: v.id,
@@ -613,7 +617,9 @@ export class VisitsService {
         if (v.status === 'cancelled') continue;
         if (v.toothTreatments.length === 0) continue;
 
-        const totalAmount = v.toothTreatments.reduce((sum, t) => sum + t.effectivePrice, 0);
+        const totalAmount = String(
+          v.toothTreatments.reduce((sum, t) => sum + parseFloat(t.effectivePrice), 0)
+        );
 
         const existingInvoice = await tx
           .select({ id: invoice.id })

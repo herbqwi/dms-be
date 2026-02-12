@@ -2,6 +2,7 @@ import { createRoute } from '@hono/zod-openapi';
 
 import {
   badRequestErrorSchema,
+  conflictErrorSchema,
   forbiddenErrorSchema,
   notFoundErrorSchema,
   unauthorizedErrorSchema,
@@ -9,6 +10,9 @@ import {
 import {
   confirmTransferBodySchema,
   confirmTransferResponseSchema,
+  conversionIdParamSchema,
+  createCurrencyConversionBodySchema,
+  currencyConversionBatchResponseSchema,
   deleteMemberParamsSchema,
   deleteMemberResponseSchema,
   eligibleOwnersResponseSchema,
@@ -231,6 +235,81 @@ export const confirmTransferRoute = createRoute({
     403: {
       description: 'Forbidden (not the owner)',
       content: { 'application/json': { schema: forbiddenErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const createCurrencyConversionRoute = createRoute({
+  method: 'post',
+  path: '/currency-conversions',
+  tags,
+  summary: 'Create a currency conversion job',
+  description:
+    'Starts an async currency conversion for the active organization. Owner-only. All monetary values will be multiplied by the provided rate.',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: createCurrencyConversionBodySchema,
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: 'Conversion job created',
+      content: {
+        'application/json': {
+          schema: currencyConversionBatchResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'Bad request (invalid rate, unsupported pair, or already set)',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    403: {
+      description: 'Forbidden (not the owner)',
+      content: { 'application/json': { schema: forbiddenErrorSchema } },
+    },
+    409: {
+      description: 'Conflict (conversion already in progress)',
+      content: { 'application/json': { schema: conflictErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const getCurrencyConversionRoute = createRoute({
+  method: 'get',
+  path: '/currency-conversions/{conversionId}',
+  tags,
+  summary: 'Get currency conversion status',
+  description: 'Retrieves the status of a specific currency conversion job',
+  request: {
+    params: conversionIdParamSchema,
+  },
+  responses: {
+    200: {
+      description: 'Conversion job details',
+      content: {
+        'application/json': {
+          schema: currencyConversionBatchResponseSchema,
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    404: {
+      description: 'Conversion not found',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
     },
   },
   security: [{ cookieAuth: [] }],

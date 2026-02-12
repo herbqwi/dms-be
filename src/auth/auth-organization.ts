@@ -1,11 +1,18 @@
 import { organization } from 'better-auth/plugins';
 import { and, eq } from 'drizzle-orm';
 
-import { BRANCH, ORGANIZATION, SUBSCRIPTION } from '../config/constants';
+import { BRANCH, CURRENCY, ORGANIZATION, SUBSCRIPTION } from '../config/constants';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
 import { db } from '../db';
-import { branch, dentist, invitation, member, subscription } from '../db/schema';
+import {
+  branch,
+  dentist,
+  invitation,
+  member,
+  organization as organizationTable,
+  subscription,
+} from '../db/schema';
 import { triggerPermissionChangedNotificationByUserId } from '../lib/notification-triggers';
 import { sendEmail } from '../services/email';
 import { getOrganizationInviteTemplate } from '../services/email-templates';
@@ -60,6 +67,11 @@ export function createOrganizationPlugin() {
       afterCreateOrganization: async ({ organization: org, user }) => {
         try {
           await db.transaction(async (tx) => {
+            await tx
+              .update(organizationTable)
+              .set({ currency: CURRENCY.DEFAULT })
+              .where(eq(organizationTable.id, org.id));
+
             const ownerMember = await tx.query.member.findFirst({
               where: and(eq(member.userId, user.id), eq(member.organizationId, org.id)),
               columns: { id: true },
@@ -252,9 +264,7 @@ export function createOrganizationPlugin() {
 
         if (previousRole === 'dentist' && newRole !== 'dentist') {
           try {
-            await db
-              .delete(dentist)
-              .where(eq(dentist.memberId, memberId));
+            await db.delete(dentist).where(eq(dentist.memberId, memberId));
 
             logger.info({
               event: 'dentist_removed_from_role_change',

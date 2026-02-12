@@ -57,15 +57,15 @@ export class DashboardService {
     organizationId: string,
     dentistId: string | null
   ): Promise<KpiStatsResponse> {
-    let revenueResult = { total: 0, paymentsCount: 0 };
-    let outstandingInvoicesResult = { total: 0, count: 0 };
+    let revenueResult = { total: '0', paymentsCount: 0 };
+    let outstandingInvoicesResult = { total: '0', count: 0 };
     let activeVisitsCount = 0;
 
     if (dentistId) {
       const [[revenueStats], [invoiceStats], [activeVisitsResult]] = await Promise.all([
         this.db
           .select({
-            total: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer`.as('total'),
+            total: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`.as('total'),
             paymentsCount: count(),
           })
           .from(payment)
@@ -81,12 +81,9 @@ export class DashboardService {
         this.db
           .select({
             count: count(),
-            total:
-              sql<number>`GREATEST(COALESCE(SUM(
+            total: sql<string>`GREATEST(COALESCE(SUM(
                 ${invoice.totalAmount} - COALESCE((SELECT SUM(p.amount) FROM payment p WHERE p.invoice_id = ${invoice.id}), 0)
-              ), 0), 0)::integer`.as(
-                'total'
-              ),
+              ), 0), 0)::numeric(30,12)`.as('total'),
           })
           .from(invoice)
           .innerJoin(visit, eq(invoice.visitId, visit.id))
@@ -109,11 +106,11 @@ export class DashboardService {
           ),
       ]);
       revenueResult = {
-        total: Number(revenueStats?.total ?? 0),
+        total: revenueStats?.total ?? '0',
         paymentsCount: revenueStats?.paymentsCount ?? 0,
       };
       outstandingInvoicesResult = {
-        total: Number(invoiceStats?.total ?? 0),
+        total: invoiceStats?.total ?? '0',
         count: invoiceStats?.count ?? 0,
       };
       activeVisitsCount = activeVisitsResult?.count ?? 0;
@@ -251,7 +248,7 @@ export class DashboardService {
     const startDate = periods[0]?.start;
     const endDate = periods[periods.length - 1]?.end;
     if (!startDate || !endDate) {
-      return { data: [], total: 0, totalExpense: 0 };
+      return { data: [], total: '0', totalExpense: '0' };
     }
 
     const paymentTrunc =
@@ -275,7 +272,7 @@ export class DashboardService {
       this.db
         .select({
           periodStart: sql<string>`${paymentTrunc}`.as('period_start'),
-          amount: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer`.as('amount'),
+          amount: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`.as('amount'),
         })
         .from(payment)
         .innerJoin(invoice, eq(payment.invoiceId, invoice.id))
@@ -291,7 +288,9 @@ export class DashboardService {
       this.db
         .select({
           periodStart: sql<string>`${expenseTrunc}`.as('period_start'),
-          amount: sql<number>`COALESCE(SUM(${expense.totalAmount}), 0)::integer`.as('amount'),
+          amount: sql<string>`COALESCE(SUM(${expense.totalAmount}), 0)::numeric(30,12)`.as(
+            'amount'
+          ),
         })
         .from(expense)
         .where(
@@ -326,12 +325,12 @@ export class DashboardService {
         periodStart: format(p.start, 'yyyy-MM-dd'),
         periodEnd: format(p.end, 'yyyy-MM-dd'),
         label: p.label,
-        amount,
-        expense: expenseAmount,
+        amount: String(amount),
+        expense: String(expenseAmount),
       };
     });
 
-    return { data, total, totalExpense };
+    return { data, total: String(total), totalExpense: String(totalExpense) };
   }
 
   async getSalesStats(organizationId: string, userId: string): Promise<SalesStatsResponse> {
@@ -342,9 +341,9 @@ export class DashboardService {
 
     if (!dentistId) {
       return {
-        totalSales: 0,
+        totalSales: '0',
         totalPayments: 0,
-        totalUnpaid: 0,
+        totalUnpaid: '0',
         period: {
           start: 'all-time',
           end: format(now, 'yyyy-MM-dd'),
@@ -355,7 +354,9 @@ export class DashboardService {
     const [[salesResult], [unpaidResult]] = await Promise.all([
       this.db
         .select({
-          totalAmount: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer`.as('totalAmount'),
+          totalAmount: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`.as(
+            'totalAmount'
+          ),
           paymentCount: count(),
         })
         .from(payment)
@@ -370,12 +371,9 @@ export class DashboardService {
         ),
       this.db
         .select({
-          totalUnpaid:
-            sql<number>`GREATEST(COALESCE(SUM(
+          totalUnpaid: sql<string>`GREATEST(COALESCE(SUM(
               ${invoice.totalAmount} - COALESCE((SELECT SUM(p.amount) FROM payment p WHERE p.invoice_id = ${invoice.id}), 0)
-            ), 0), 0)::integer`.as(
-              'totalUnpaid'
-            ),
+            ), 0), 0)::numeric(30,12)`.as('totalUnpaid'),
         })
         .from(invoice)
         .innerJoin(visit, eq(invoice.visitId, visit.id))
@@ -389,9 +387,9 @@ export class DashboardService {
     ]);
 
     return {
-      totalSales: Number(salesResult?.totalAmount ?? 0),
+      totalSales: salesResult?.totalAmount ?? '0',
       totalPayments: salesResult?.paymentCount ?? 0,
-      totalUnpaid: Number(unpaidResult?.totalUnpaid ?? 0),
+      totalUnpaid: unpaidResult?.totalUnpaid ?? '0',
       period: {
         start: 'all-time',
         end: format(now, 'yyyy-MM-dd'),

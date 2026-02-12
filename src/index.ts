@@ -2,6 +2,7 @@ import { createApp } from './app';
 import { env } from './config/env';
 import { logger } from './config/logger';
 import { bootstrapDatabase, closeDatabaseConnection, db } from './db';
+import { startConversionRunner, stopConversionRunner } from './lib/currency-conversion';
 import { startExportJobRunner, stopExportJobRunner } from './lib/exports/runner';
 import { startScheduledJobs, stopScheduledJobs } from './lib/scheduled-jobs';
 
@@ -30,6 +31,7 @@ logger.info(`Server running at http://${host}:${port}`);
 
 startScheduledJobs(db);
 await startExportJobRunner(db);
+startConversionRunner(db);
 
 // --- Graceful shutdown ---
 const SHUTDOWN_TIMEOUT = 30000;
@@ -48,6 +50,7 @@ const shutdown = async (signal: string) => {
 
     stopScheduledJobs();
     stopExportJobRunner();
+    stopConversionRunner();
 
     await closeDatabaseConnection();
 

@@ -11,6 +11,7 @@ import {
   user,
 } from './auth.schema';
 import { branch } from './branches.schema';
+import { currencyConversionBatch, currencyConversionSnapshot } from './currency-conversion.schema';
 import { dentist } from './dentists.schema';
 import { expense, expenseItem } from './expenses.schema';
 import { exportJob } from './exports.schema';
@@ -76,6 +77,7 @@ export const organizationRelations = relations(organization, ({ many }) => ({
   subscriptions: many(subscription),
   auditLogs: many(auditLog),
   patientAttachments: many(patientAttachment),
+  currencyConversionBatches: many(currencyConversionBatch),
 }));
 
 export const memberRelations = relations(member, ({ one, many }) => ({
@@ -418,3 +420,24 @@ export const subscriptionRelations = relations(subscription, ({ one }) => ({
     references: [organization.id],
   }),
 }));
+
+export const currencyConversionBatchRelations = relations(
+  currencyConversionBatch,
+  ({ one, many }) => ({
+    organization: one(organization, {
+      fields: [currencyConversionBatch.organizationId],
+      references: [organization.id],
+    }),
+    snapshots: many(currencyConversionSnapshot),
+  })
+);
+
+export const currencyConversionSnapshotRelations = relations(
+  currencyConversionSnapshot,
+  ({ one }) => ({
+    batch: one(currencyConversionBatch, {
+      fields: [currencyConversionSnapshot.batchId],
+      references: [currencyConversionBatch.id],
+    }),
+  })
+);

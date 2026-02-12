@@ -29,6 +29,7 @@ import {
   visit,
 } from '../../../db/schema';
 import { BadRequestException } from '../../../lib/exceptions';
+import { toDecimalString } from '../../../lib/money';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -285,23 +286,17 @@ export class InvoicesService {
 
     const serializedInvoices = invoicesWithRelations.map((row) => {
       const vId = row.invoice.visitId;
-      const paidAmount = Number(row.paidAmount);
+      const paidAmount = toDecimalString(row.paidAmount);
       return {
         ...row.invoice,
         paidAmount,
-        balance: row.invoice.totalAmount - paidAmount,
+        balance: toDecimalString(Number(row.invoice.totalAmount) - Number(paidAmount)),
         patient: row.patient,
         visit: row.visit,
         payments: includePayments ? (paymentsMap.get(row.invoice.id) ?? []) : undefined,
-        appointments:
-          includeAppointments && vId
-            ? (appointmentsMap.get(vId) ?? [])
-            : undefined,
+        appointments: includeAppointments && vId ? (appointmentsMap.get(vId) ?? []) : undefined,
         treatments: vId ? (treatmentsMap.get(vId) ?? []) : undefined,
-        totalDurationMinutes:
-          includeAppointments && vId
-            ? (durationMap.get(vId) ?? 0)
-            : undefined,
+        totalDurationMinutes: includeAppointments && vId ? (durationMap.get(vId) ?? 0) : undefined,
       };
     });
 
@@ -383,7 +378,7 @@ export class InvoicesService {
   async cancelInvoice(
     activeOrganizationId: string | null,
     invoiceId: string
-  ): Promise<InvoiceResponse & { refundedAmount: number }> {
+  ): Promise<InvoiceResponse & { refundedAmount: string }> {
     await checkInvoiceAccess(this.db, invoiceId, activeOrganizationId);
 
     const existingInvoice = await this.db.query.invoice.findFirst({
@@ -414,13 +409,10 @@ export class InvoicesService {
       );
     }
 
-    await this.db
-      .update(invoice)
-      .set({ status: 'cancelled' })
-      .where(eq(invoice.id, invoiceId));
+    await this.db.update(invoice).set({ status: 'cancelled' }).where(eq(invoice.id, invoiceId));
 
     const invoiceResponse = await fetchInvoiceWithRelations(this.db, invoiceId, true);
-    return { ...invoiceResponse, refundedAmount: 0 };
+    return { ...invoiceResponse, refundedAmount: '0' };
   }
 
   async deleteInvoice(activeOrganizationId: string | null, invoiceId: string): Promise<void> {
@@ -468,19 +460,21 @@ export class InvoicesService {
     }
 
     const [currentPaidResult] = await this.db
-      .select({ total: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer` })
+      .select({ total: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)` })
       .from(payment)
       .where(eq(payment.invoiceId, invoiceId));
-    const currentPaidAmount = Number(currentPaidResult?.total ?? 0);
+    const currentPaidAmount = currentPaidResult?.total ?? '0';
 
-    const balance = existingInvoice.totalAmount - currentPaidAmount;
-    if (input.amount > balance) {
-      throw new BadRequestException(`Payment amount exceeds invoice balance of ${balance}`);
+    const totalAmountNum = Number(existingInvoice.totalAmount);
+    const currentPaidNum = Number(currentPaidAmount);
+    const inputAmountNum = Number(input.amount);
+    const balanceNum = totalAmountNum - currentPaidNum;
+    if (inputAmountNum > balanceNum) {
+      throw new BadRequestException(`Payment amount exceeds invoice balance of ${balanceNum}`);
     }
 
-    const newPaidAmount = currentPaidAmount + input.amount;
-    const newStatus: InvoiceStatus =
-      newPaidAmount >= existingInvoice.totalAmount ? 'paid' : 'partial';
+    const newPaidNum = currentPaidNum + inputAmountNum;
+    const newStatus: InvoiceStatus = newPaidNum >= totalAmountNum ? 'paid' : 'partial';
 
     const newPayment = await this.db.transaction(async (tx) => {
       const [maxResult] = await tx
@@ -508,17 +502,14 @@ export class InvoicesService {
         throw new BadRequestException('Failed to create payment');
       }
 
-      await tx
-        .update(invoice)
-        .set({ status: newStatus })
-        .where(eq(invoice.id, invoiceId));
+      await tx.update(invoice).set({ status: newStatus }).where(eq(invoice.id, invoiceId));
 
       if (existingInvoice.visitId) {
         await this.createPaymentDistributions(
           tx,
           insertedPayment.id,
           existingInvoice.visitId,
-          input.amount
+          toDecimalString(input.amount)
         );
       }
 
@@ -535,7 +526,7 @@ export class InvoicesService {
     tx: Parameters<Parameters<Database['transaction']>[0]>[0],
     paymentId: string,
     visitId: string,
-    paymentAmount: number
+    paymentAmount: string
   ): Promise<void> {
     const visitRow = await tx
       .select({
@@ -551,7 +542,10 @@ export class InvoicesService {
     const treatments = await tx
       .select({
         id: toothTreatment.id,
-        effectivePrice: sql<number>`COALESCE(${toothTreatment.priceOverride}, ${treatment.price})`.as('effective_price'),
+        effectivePrice:
+          sql<string>`COALESCE(${toothTreatment.priceOverride}, ${treatment.price})`.as(
+            'effective_price'
+          ),
       })
       .from(toothTreatment)
       .innerJoin(treatment, eq(toothTreatment.treatmentId, treatment.id))
@@ -560,24 +554,26 @@ export class InvoicesService {
 
     if (treatments.length === 0) return;
 
-    const dentistRow = await tx
-      .select({ commissionRate: dentist.commissionRate })
+    const [shareResult] = await tx
+      .select({
+        commissionRate: dentist.commissionRate,
+        dentistShare: sql<string>`ROUND((${paymentAmount}::numeric * COALESCE(${dentist.commissionRate}, 0)::numeric) / 100, 2)`,
+        clinicShare: sql<string>`ROUND(${paymentAmount}::numeric - ROUND((${paymentAmount}::numeric * COALESCE(${dentist.commissionRate}, 0)::numeric) / 100, 2), 2)`,
+      })
       .from(dentist)
       .where(eq(dentist.id, visitDentistId))
       .limit(1);
 
-    const commissionRate = dentistRow[0]?.commissionRate ?? 0;
-    const dentistShare = Math.round((paymentAmount * commissionRate) / 100 * 100) / 100;
-    const clinicShare = Math.round((paymentAmount - dentistShare) * 100) / 100;
+    if (!shareResult) return;
 
     await tx.insert(paymentDistribution).values({
       paymentId,
       dentistId: visitDentistId,
       visitId,
       amount: paymentAmount,
-      commissionRate,
-      dentistShare,
-      clinicShare,
+      commissionRate: shareResult.commissionRate,
+      dentistShare: shareResult.dentistShare,
+      clinicShare: shareResult.clinicShare,
     });
   }
 
@@ -602,22 +598,19 @@ export class InvoicesService {
       await tx.delete(payment).where(eq(payment.id, paymentId));
 
       const [paidResult] = await tx
-        .select({ total: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer` })
+        .select({ total: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)` })
         .from(payment)
         .where(eq(payment.invoiceId, invoiceId));
-      const newPaidAmount = Number(paidResult?.total ?? 0);
+      const newPaidAmount = Number(paidResult?.total ?? '0');
 
       const newStatus: InvoiceStatus =
         newPaidAmount === 0
           ? 'pending'
-          : newPaidAmount < existingInvoice.totalAmount
+          : newPaidAmount < Number(existingInvoice.totalAmount)
             ? 'partial'
             : 'paid';
 
-      await tx
-        .update(invoice)
-        .set({ status: newStatus })
-        .where(eq(invoice.id, invoiceId));
+      await tx.update(invoice).set({ status: newStatus }).where(eq(invoice.id, invoiceId));
     });
   }
 

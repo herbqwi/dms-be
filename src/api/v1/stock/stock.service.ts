@@ -45,7 +45,7 @@ export class StockService {
           vendor: input.vendor || null,
           description: input.description || null,
           tags: input.tags || null,
-          assetValue: input.assetValue ?? 0,
+          assetValue: input.assetValue ?? '0',
           lowStockThreshold: input.lowStockThreshold ?? 5,
         })
         .returning();
@@ -519,8 +519,8 @@ export class StockService {
       if (input.recordExpense) {
         const expenseItems = input.items.map((item) => {
           const stockItemData = stockItemMap.get(item.stockItemId);
-          const unitPrice = stockItemData?.assetValue ?? 0;
-          const totalPrice = unitPrice * item.quantity;
+          const unitPrice = stockItemData?.assetValue ?? '0';
+          const totalPrice = String(parseFloat(unitPrice) * item.quantity);
           return {
             stockItemId: item.stockItemId,
             quantity: item.quantity,
@@ -529,7 +529,9 @@ export class StockService {
           };
         });
 
-        const totalAmount = expenseItems.reduce((sum, item) => sum + item.totalPrice, 0);
+        const totalAmount = String(
+          expenseItems.reduce((sum, item) => sum + parseFloat(item.totalPrice), 0)
+        );
 
         const [newExpense] = await tx
           .insert(expense)

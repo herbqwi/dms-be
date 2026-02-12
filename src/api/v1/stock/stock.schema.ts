@@ -3,6 +3,8 @@ import { z } from '@hono/zod-openapi';
 import {
   createPaginatedResponseSchema,
   createSortBySchema,
+  moneyInputSchema,
+  moneyResponseSchema,
   sanitizedString,
   sortOrderSchema,
   timestampsSchema,
@@ -30,7 +32,7 @@ export const createStockItemSchema = z.object({
   vendor: z.string().max(255).optional().nullable(),
   description: z.string().max(2000).optional().nullable(),
   tags: z.array(z.string().max(50)).max(20).optional().nullable(),
-  assetValue: z.number().int().min(0).optional().default(0),
+  assetValue: moneyInputSchema.optional().default('0'),
   lowStockThreshold: z.number().int().min(0).optional().default(5),
   branchStocks: z.array(branchStockInputSchema).optional(),
 });
@@ -57,7 +59,7 @@ export const stockItemResponseSchema = z.object({
   vendor: z.string().nullish(),
   description: z.string().nullish(),
   tags: z.array(z.string()).nullish(),
-  assetValue: z.number().int(),
+  assetValue: moneyResponseSchema,
   lowStockThreshold: z.number().int(),
   totalQuantity: z.number().int().optional(),
   branchStocks: z.array(branchStockResponseSchema).optional(),

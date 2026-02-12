@@ -3,9 +3,9 @@ import {
   check,
   index,
   integer,
+  numeric,
   pgEnum,
   pgTable,
-  real,
   text,
   timestamp,
   unique,
@@ -42,7 +42,7 @@ export const invoice = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
-    totalAmount: integer('total_amount').notNull().default(0),
+    totalAmount: numeric('total_amount', { precision: 30, scale: 12 }).notNull().default('0'),
     status: invoiceStatusEnum('status').notNull().default('pending'),
     dueDate: timestamp('due_date', { withTimezone: true }),
     notes: text('notes'),
@@ -69,7 +69,7 @@ export const payment = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
     paymentNumber: integer('payment_number').notNull(),
-    amount: integer('amount').notNull(),
+    amount: numeric('amount', { precision: 30, scale: 12 }).notNull(),
     paymentMethod: text('payment_method'),
     reference: text('reference'),
     notes: text('notes'),
@@ -94,10 +94,10 @@ export const paymentDistribution = pgTable(
     visitId: uuid('visit_id').references(() => visit.id, {
       onDelete: 'set null',
     }),
-    amount: integer('amount').notNull(),
+    amount: numeric('amount', { precision: 30, scale: 12 }).notNull(),
     commissionRate: integer('commission_rate').notNull(),
-    dentistShare: real('dentist_share').notNull(),
-    clinicShare: real('clinic_share').notNull(),
+    dentistShare: numeric('dentist_share', { precision: 30, scale: 12 }).notNull(),
+    clinicShare: numeric('clinic_share', { precision: 30, scale: 12 }).notNull(),
     ...timestamps,
   },
   (table) => [

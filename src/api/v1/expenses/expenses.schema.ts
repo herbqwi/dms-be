@@ -2,6 +2,8 @@ import { z } from '@hono/zod-openapi';
 
 import {
   createPaginatedResponseSchema,
+  moneyInputSchema,
+  moneyResponseSchema,
   sanitizedString,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
@@ -15,8 +17,8 @@ export const expenseItemSchema = z.object({
   stockItemId: z.uuid(),
   stockItemName: z.string().optional(),
   quantity: z.number().int(),
-  unitPrice: z.number().int(),
-  totalPrice: z.number().int(),
+  unitPrice: moneyResponseSchema,
+  totalPrice: moneyResponseSchema,
   ...timestampsSchema,
 });
 
@@ -26,7 +28,7 @@ export const expenseResponseSchema = z.object({
   branchId: z.uuid().nullish(),
   branchName: z.string().optional(),
   category: z.enum(expenseCategoryValues),
-  totalAmount: z.number().int(),
+  totalAmount: moneyResponseSchema,
   notes: z.string().nullish(),
   items: z.array(expenseItemSchema).optional(),
   ...timestampsSchema,
@@ -46,13 +48,13 @@ export const expenseQuerySchema = z.object({
 export const createExpenseItemSchema = z.object({
   stockItemId: z.uuid(),
   quantity: z.number().int().min(1),
-  unitPrice: z.number().int().min(0),
+  unitPrice: moneyInputSchema,
 });
 
 export const createExpenseSchema = z.object({
   branchId: z.uuid().optional(),
   category: z.enum(expenseCategoryValues).default('other'),
-  totalAmount: z.number().int().min(0),
+  totalAmount: moneyInputSchema,
   notes: sanitizedString(0, 500).optional(),
   items: z.array(createExpenseItemSchema).optional(),
 });

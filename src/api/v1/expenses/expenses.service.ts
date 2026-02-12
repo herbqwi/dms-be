@@ -142,8 +142,8 @@ export class ExpensesService {
         stockItemId: string;
         stockItemName: string | undefined;
         quantity: number;
-        unitPrice: number;
-        totalPrice: number;
+        unitPrice: string;
+        totalPrice: string;
         createdAt: Date;
         updatedAt: Date;
       }> = [];
@@ -156,7 +156,7 @@ export class ExpensesService {
               stockItemId: item.stockItemId,
               quantity: item.quantity,
               unitPrice: item.unitPrice,
-              totalPrice: item.quantity * item.unitPrice,
+              totalPrice: String(item.quantity * parseFloat(item.unitPrice)),
             }))
           )
           .returning();
@@ -205,10 +205,10 @@ export class ExpensesService {
     await this.db.delete(expense).where(eq(expense.id, expenseId));
   }
 
-  async getTotalExpenses(organizationId: string, startDate: Date, endDate: Date): Promise<number> {
+  async getTotalExpenses(organizationId: string, startDate: Date, endDate: Date): Promise<string> {
     const [result] = await this.db
       .select({
-        total: sql<number>`COALESCE(SUM(${expense.totalAmount}), 0)::integer`.as('total'),
+        total: sql<string>`COALESCE(SUM(${expense.totalAmount}), 0)::numeric(30,12)`.as('total'),
       })
       .from(expense)
       .where(
@@ -219,7 +219,7 @@ export class ExpensesService {
         )
       );
 
-    return Number(result?.total ?? 0);
+    return result?.total ?? '0';
   }
 
   private serializeExpense(

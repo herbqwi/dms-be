@@ -65,9 +65,21 @@ const seededData: SeededData = {
 const visitCostMap = new Map<string, number>();
 
 const TREATMENT_COLORS = [
-  '#3B82F6', '#EF4444', '#10B981', '#F59E0B', '#8B5CF6',
-  '#EC4899', '#06B6D4', '#F97316', '#6366F1', '#14B8A6',
-  '#D946EF', '#84CC16', '#0EA5E9', '#F43F5E', '#A855F7',
+  '#3B82F6',
+  '#EF4444',
+  '#10B981',
+  '#F59E0B',
+  '#8B5CF6',
+  '#EC4899',
+  '#06B6D4',
+  '#F97316',
+  '#6366F1',
+  '#14B8A6',
+  '#D946EF',
+  '#84CC16',
+  '#0EA5E9',
+  '#F43F5E',
+  '#A855F7',
 ];
 
 async function checkExistingDemoOrg(): Promise<boolean> {
@@ -158,8 +170,7 @@ async function seedUsersAndDentists() {
     });
 
     const memberRecord = await db.query.member.findFirst({
-      where: (m, { and, eq }) =>
-        and(eq(m.userId, userId), eq(m.organizationId, DEMO_ORG_ID)),
+      where: (m, { and, eq }) => and(eq(m.userId, userId), eq(m.organizationId, DEMO_ORG_ID)),
       columns: { id: true },
     });
 
@@ -231,7 +242,7 @@ async function seedTreatments() {
         name: proc.name,
         description: proc.description,
         color: TREATMENT_COLORS[i % TREATMENT_COLORS.length]!,
-        price: proc.cost,
+        price: String(proc.cost),
         sortOrder: i,
       })
       .returning();
@@ -439,16 +450,8 @@ async function seedAppointments() {
         const duration = randomElement([30, 60]);
         const endTime = addMinutes(startTime, duration);
 
-        const dentistBusy = hasOverlap(
-          dentistSlots.get(visitRecord.dentistId),
-          startTime,
-          endTime
-        );
-        const patientBusy = hasOverlap(
-          patientSlots.get(visitRecord.patientId),
-          startTime,
-          endTime
-        );
+        const dentistBusy = hasOverlap(dentistSlots.get(visitRecord.dentistId), startTime, endTime);
+        const patientBusy = hasOverlap(patientSlots.get(visitRecord.patientId), startTime, endTime);
 
         if (!dentistBusy && !patientBusy) {
           const procedure = randomElement(DEMO_PROCEDURES);
@@ -541,7 +544,7 @@ async function seedInvoicesAndPayments() {
         visitId: visitRecord.id,
         organizationId: DEMO_ORG_ID,
         title: `فاتورة علاج - ${invoiceNumber}`,
-        totalAmount,
+        totalAmount: String(totalAmount),
         status,
         dueDate,
         createdAt,
@@ -575,7 +578,7 @@ async function seedInvoicesAndPayments() {
             invoiceId: invoice!.id,
             organizationId: DEMO_ORG_ID,
             paymentNumber: paymentIndex,
-            amount: paymentAmount,
+            amount: String(paymentAmount),
             paymentMethod: randomPaymentMethod(),
             reference: generatePaymentReference(paymentIndex),
             receivedAt: paymentDate,
@@ -591,16 +594,16 @@ async function seedInvoicesAndPayments() {
         });
 
         const commissionRate = dentist?.commissionRate ?? 40;
-        const dentistShare = Math.round((paymentAmount * commissionRate) / 100 * 100) / 100;
+        const dentistShare = Math.round(((paymentAmount * commissionRate) / 100) * 100) / 100;
         const clinicShare = Math.round((paymentAmount - dentistShare) * 100) / 100;
 
         await db.insert(schema.paymentDistribution).values({
           paymentId: payment!.id,
           dentistId,
-          amount: paymentAmount,
+          amount: String(paymentAmount),
           commissionRate,
-          dentistShare,
-          clinicShare,
+          dentistShare: String(dentistShare),
+          clinicShare: String(clinicShare),
         });
       }
     }
@@ -625,7 +628,7 @@ async function seedStockAndExpenses() {
         sku: stockData.sku,
         vendor: stockData.vendor,
         description: stockData.description,
-        assetValue: stockData.assetValue,
+        assetValue: String(stockData.assetValue),
         tags: stockData.tags,
         lowStockThreshold: stockData.lowStockThreshold,
       })
@@ -675,14 +678,14 @@ async function seedStockAndExpenses() {
       });
 
       const quantity = randomInt(10, 50);
-      const unitPrice = stockItem?.assetValue ?? 100;
-      const totalPrice = quantity * unitPrice;
+      const unitPriceNum = stockItem?.assetValue ? Number(stockItem.assetValue) : 100;
+      const totalPrice = quantity * unitPriceNum;
       totalAmount += totalPrice;
 
       expenseItemsData.push({
         stockItemId,
         quantity,
-        unitPrice,
+        unitPrice: unitPriceNum,
         totalPrice,
       });
     }
@@ -696,7 +699,7 @@ async function seedStockAndExpenses() {
         organizationId: DEMO_ORG_ID,
         branchId,
         category: 'stock_purchase',
-        totalAmount,
+        totalAmount: String(totalAmount),
         notes: `طلب شراء مستلزمات - ${i + 1}`,
         createdAt: expenseDate,
       })
@@ -709,8 +712,8 @@ async function seedStockAndExpenses() {
         expenseId: expense!.id,
         stockItemId: itemData.stockItemId,
         quantity: itemData.quantity,
-        unitPrice: itemData.unitPrice,
-        totalPrice: itemData.totalPrice,
+        unitPrice: String(itemData.unitPrice),
+        totalPrice: String(itemData.totalPrice),
       });
     }
   }
@@ -773,9 +776,11 @@ async function clearDemoData() {
   await db.delete(schema.patient).where(eq(schema.patient.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted patients');
 
-  await db.delete(schema.dentist).where(
-    sql`${schema.dentist.memberId} IN (SELECT id FROM member WHERE organization_id = ${DEMO_ORG_ID})`
-  );
+  await db
+    .delete(schema.dentist)
+    .where(
+      sql`${schema.dentist.memberId} IN (SELECT id FROM member WHERE organization_id = ${DEMO_ORG_ID})`
+    );
   console.log('  ✓ Deleted dentists');
 
   await db.delete(schema.branch).where(eq(schema.branch.organizationId, DEMO_ORG_ID));

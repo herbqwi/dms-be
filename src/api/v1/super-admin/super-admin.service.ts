@@ -9,6 +9,7 @@ import {
 } from 'date-fns';
 import { and, count, eq, ilike, or, sql } from 'drizzle-orm';
 
+import { CURRENCY } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { invoice, patient, payment } from '../../../db/schema';
 import { user } from '../../../db/schema/auth.schema';
@@ -41,7 +42,7 @@ export class SuperAdminService {
       total_users: number;
       free_trial_users: number;
       total_patients: number;
-      total_cash: number;
+      total_cash: string;
     }>(sql`
       SELECT
         (SELECT COUNT(*)::integer FROM ${user}) AS total_users,
@@ -49,8 +50,14 @@ export class SuperAdminService {
           WHERE ${subscription.status} = 'trialing' AND ${subscription.trialEnd} > NOW()
         ) AS free_trial_users,
         (SELECT COUNT(*)::integer FROM ${patient}) AS total_patients,
-        COALESCE((SELECT SUM(${payment.amount})::integer FROM ${payment}
+        COALESCE((SELECT SUM(
+          CASE WHEN o.currency = 'USD'
+            THEN ${payment.amount} * ${CURRENCY.ADMIN_FIXED_FX.USD_TO_ILS}::numeric(30,12)
+            ELSE ${payment.amount}
+          END
+        )::numeric(30,12) FROM ${payment}
           INNER JOIN ${invoice} i ON i.id = ${payment.invoiceId}
+          INNER JOIN ${organization} o ON o.id = i.organization_id
           WHERE i.status != 'cancelled'
         ), 0) AS total_cash
     `);
@@ -59,7 +66,7 @@ export class SuperAdminService {
       totalUsers: Number(result?.total_users ?? 0),
       freeTrialUsers: Number(result?.free_trial_users ?? 0),
       totalPatients: Number(result?.total_patients ?? 0),
-      totalCashManaged: Number(result?.total_cash ?? 0),
+      totalCashManaged: result?.total_cash ?? '0',
     };
   }
 

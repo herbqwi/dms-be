@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  numeric,
   pgEnum,
   pgTable,
   text,
@@ -68,7 +69,7 @@ export const toothTreatment = pgTable(
     treatmentId: uuid('treatment_id')
       .notNull()
       .references(() => treatment.id, { onDelete: 'cascade' }),
-    priceOverride: integer('price_override'),
+    priceOverride: numeric('price_override', { precision: 30, scale: 12 }),
     organizationId: text('organization_id')
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
@@ -79,8 +80,14 @@ export const toothTreatment = pgTable(
     index('tooth_treatment_org_idx').on(table.organizationId),
     index('tooth_treatment_tooth_idx').on(table.toothNumber),
     index('tooth_treatment_treatment_idx').on(table.treatmentId),
-    check('tooth_treatment_tooth_number_check', sql`${table.toothNumber} >= 11 AND ${table.toothNumber} <= 48`),
-    check('tooth_treatment_price_override_check', sql`${table.priceOverride} IS NULL OR ${table.priceOverride} >= 0`),
+    check(
+      'tooth_treatment_tooth_number_check',
+      sql`${table.toothNumber} >= 11 AND ${table.toothNumber} <= 48`
+    ),
+    check(
+      'tooth_treatment_price_override_check',
+      sql`${table.priceOverride} IS NULL OR ${table.priceOverride} >= 0`
+    ),
   ]
 );
 

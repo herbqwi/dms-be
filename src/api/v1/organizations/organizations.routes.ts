@@ -2,13 +2,16 @@ import { eq } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { account } from '../../../db/schema';
+import { triggerConversionRunner } from '../../../lib/currency-conversion';
 import { BadRequestException, UnauthorizedException } from '../../../lib/exceptions';
 import { triggerPermissionChangedNotificationByUserId } from '../../../lib/notification-triggers';
 import { createOpenAPIRouter } from '../../../lib/route-factory';
 import { requireAuth } from '../../../middlewares/auth';
 import {
   confirmTransferRoute,
+  createCurrencyConversionRoute,
   deleteMemberRoute,
+  getCurrencyConversionRoute,
   getEligibleOwnersRoute,
   getOrganizationsRoute,
   getOrganizationStaffRoute,
@@ -116,6 +119,35 @@ export const organizationsRoutes = (db: Database) => {
     const { otp } = c.req.valid('json');
     const result = await organizationsService.confirmTransfer(organizationId, userId, otp);
     await triggerPermissionChangedNotificationByUserId(db, userId, organizationId);
+    return c.json(result, 200);
+  });
+
+  app.openapi(createCurrencyConversionRoute, async (c) => {
+    const userId = c.get('user')?.id;
+    const organizationId = c.get('activeOrganizationId');
+    if (!userId) {
+      throw new UnauthorizedException('User not authenticated');
+    }
+    if (!organizationId) {
+      throw new BadRequestException('No active organization');
+    }
+    const body = c.req.valid('json');
+    const result = await organizationsService.createCurrencyConversion(
+      organizationId,
+      userId,
+      body
+    );
+    await triggerConversionRunner();
+    return c.json(result, 201);
+  });
+
+  app.openapi(getCurrencyConversionRoute, async (c) => {
+    const organizationId = c.get('activeOrganizationId');
+    if (!organizationId) {
+      throw new BadRequestException('No active organization');
+    }
+    const { conversionId } = c.req.valid('param');
+    const result = await organizationsService.getCurrencyConversion(organizationId, conversionId);
     return c.json(result, 200);
   });
 
