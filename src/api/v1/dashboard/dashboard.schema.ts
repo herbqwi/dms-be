@@ -1,12 +1,14 @@
 import { z } from '@hono/zod-openapi';
 
+import { moneyResponseSchema } from '../../../lib/schema-helpers';
+
 export const kpiStatsResponseSchema = z.object({
   revenue: z.object({
-    total: z.number().int(),
+    total: moneyResponseSchema,
     paymentsCount: z.number().int(),
   }),
   outstandingInvoices: z.object({
-    total: z.number().int(),
+    total: moneyResponseSchema,
     count: z.number().int(),
   }),
   activeVisits: z.object({
@@ -47,14 +49,14 @@ export const cashFlowDataPointSchema = z.object({
   periodStart: z.string(),
   periodEnd: z.string(),
   label: z.string(),
-  amount: z.number().int(),
-  expense: z.number().int(),
+  amount: moneyResponseSchema,
+  expense: moneyResponseSchema,
 });
 
 export const cashFlowResponseSchema = z.object({
   data: z.array(cashFlowDataPointSchema),
-  total: z.number().int(),
-  totalExpense: z.number().int(),
+  total: moneyResponseSchema,
+  totalExpense: moneyResponseSchema,
 });
 
 export type KpiStatsResponse = z.infer<typeof kpiStatsResponseSchema>;
@@ -69,9 +71,9 @@ export type CashFlowDataPoint = z.infer<typeof cashFlowDataPointSchema>;
 export type CashFlowResponse = z.infer<typeof cashFlowResponseSchema>;
 
 export const salesStatsResponseSchema = z.object({
-  totalSales: z.number().int().describe('Total amount received this month in agorot/cents'),
+  totalSales: moneyResponseSchema,
   totalPayments: z.number().int().describe('Number of payments received this month'),
-  totalUnpaid: z.number().int().describe('Total unpaid balance in agorot/cents'),
+  totalUnpaid: moneyResponseSchema,
   period: z.object({
     start: z.string(),
     end: z.string(),
@@ -101,7 +103,7 @@ export const stockOverviewCriticalItemSchema = z.object({
   branchId: z.string(),
   branchName: z.string(),
   quantity: z.number().int(),
-  assetValue: z.number().int(),
+  assetValue: moneyResponseSchema,
   status: z.enum(['low_stock', 'out_of_stock']),
 });
 

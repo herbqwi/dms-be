@@ -1,7 +1,9 @@
 import { and, asc, count, desc, eq, ilike, isNull, ne, or } from 'drizzle-orm';
 
+import { ERROR_CODES } from '../../../config/constants';
 import type { Database } from '../../../db';
 import {
+  currencyConversionBatch,
   dentist,
   invitation,
   member,
@@ -12,15 +14,19 @@ import {
 } from '../../../db/schema';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
 } from '../../../lib/exceptions';
+import { validateConversionRate } from '../../../lib/money';
 import { calculateOffset, calculateTotalPages } from '../../../lib/pagination';
 import { sendEmail } from '../../../services/email';
 import { getOwnershipTransferOtpTemplate } from '../../../services/email-templates';
 import { archiveDentistProfile } from '../dentists/dentists.archive';
 import type {
   ConfirmTransferResponse,
+  CreateCurrencyConversionBody,
+  CurrencyConversionBatchResponse,
   DeleteMemberResponse,
   EligibleOwnersResponse,
   OrganizationWithOwner,
@@ -49,6 +55,7 @@ export class OrganizationsService {
         name: organization.name,
         slug: organization.slug,
         logo: organization.logo,
+        currency: organization.currency,
         createdAt: organization.createdAt,
         ownerName: ownerSubquery.ownerName,
         subStatus: subscription.status,
@@ -83,6 +90,7 @@ export class OrganizationsService {
         name: row.name,
         slug: row.slug,
         logo: row.logo,
+        currency: row.currency,
         ownerName: row.ownerName,
         createdAt: row.createdAt.toISOString(),
         hasAccess: hasActiveSubscription && !isTrialExpired,
@@ -262,10 +270,7 @@ export class OrganizationsService {
     }
     await this.db.transaction(async (tx) => {
       const activeDentistProfile = await tx.query.dentist.findFirst({
-        where: and(
-          eq(dentist.memberId, memberId),
-          isNull(dentist.deletedAt)
-        ),
+        where: and(eq(dentist.memberId, memberId), isNull(dentist.deletedAt)),
         columns: { id: true },
       });
 
@@ -457,6 +462,151 @@ export class OrganizationsService {
     return {
       success: true,
       message: 'Ownership transferred successfully',
+    };
+  }
+
+  async createCurrencyConversion(
+    organizationId: string,
+    requestingUserId: string,
+    input: CreateCurrencyConversionBody
+  ): Promise<CurrencyConversionBatchResponse> {
+    const requesterMembership = await this.db
+      .select({ role: member.role })
+      .from(member)
+      .where(and(eq(member.userId, requestingUserId), eq(member.organizationId, organizationId)))
+      .limit(1);
+
+    const requester = requesterMembership[0];
+    if (!requester || requester.role !== 'owner') {
+      throw new ForbiddenException('Only the owner can initiate currency conversions');
+    }
+
+    const org = await this.db
+      .select({ currency: organization.currency })
+      .from(organization)
+      .where(eq(organization.id, organizationId))
+      .limit(1);
+
+    const currentOrg = org[0];
+    if (!currentOrg) {
+      throw new NotFoundException('Organization not found', ERROR_CODES.ORGANIZATION_NOT_FOUND);
+    }
+
+    if (currentOrg.currency === input.targetCurrency) {
+      throw new BadRequestException(
+        `Organization currency is already ${input.targetCurrency}`,
+        ERROR_CODES.CURRENCY_ALREADY_SET
+      );
+    }
+
+    const supportedPairs = new Set(['ILS->USD', 'USD->ILS']);
+    const pair = `${currentOrg.currency}->${input.targetCurrency}`;
+    if (!supportedPairs.has(pair)) {
+      throw new BadRequestException(
+        `Unsupported currency pair: ${pair}`,
+        ERROR_CODES.UNSUPPORTED_CURRENCY_PAIR
+      );
+    }
+
+    validateConversionRate(input.rate);
+
+    const existingProcessing = await this.db.query.currencyConversionBatch.findFirst({
+      where: and(
+        eq(currencyConversionBatch.organizationId, organizationId),
+        eq(currencyConversionBatch.status, 'processing')
+      ),
+      columns: { id: true },
+    });
+
+    if (existingProcessing) {
+      throw new ConflictException(
+        'A currency conversion is already in progress',
+        ERROR_CODES.CURRENCY_CONVERSION_IN_PROGRESS
+      );
+    }
+
+    if (input.idempotencyKey) {
+      const existingBatch = await this.db.query.currencyConversionBatch.findFirst({
+        where: and(
+          eq(currencyConversionBatch.organizationId, organizationId),
+          eq(currencyConversionBatch.idempotencyKey, input.idempotencyKey)
+        ),
+      });
+
+      if (existingBatch) {
+        return this.formatBatchResponse(existingBatch);
+      }
+    }
+
+    const existingPending = await this.db.query.currencyConversionBatch.findFirst({
+      where: and(
+        eq(currencyConversionBatch.organizationId, organizationId),
+        eq(currencyConversionBatch.status, 'pending')
+      ),
+      columns: { id: true },
+    });
+
+    if (existingPending) {
+      throw new ConflictException(
+        'A currency conversion is already pending',
+        ERROR_CODES.CURRENCY_CONVERSION_IN_PROGRESS
+      );
+    }
+
+    const [batch] = await this.db
+      .insert(currencyConversionBatch)
+      .values({
+        organizationId,
+        requestedBy: requestingUserId,
+        fromCurrency: currentOrg.currency,
+        toCurrency: input.targetCurrency,
+        rate: input.rate,
+        idempotencyKey: input.idempotencyKey ?? null,
+        note: input.note ?? null,
+      })
+      .returning();
+
+    if (!batch) {
+      throw new BadRequestException('Failed to create conversion batch');
+    }
+
+    return this.formatBatchResponse(batch);
+  }
+
+  async getCurrencyConversion(
+    organizationId: string,
+    conversionId: string
+  ): Promise<CurrencyConversionBatchResponse> {
+    const batch = await this.db.query.currencyConversionBatch.findFirst({
+      where: and(
+        eq(currencyConversionBatch.id, conversionId),
+        eq(currencyConversionBatch.organizationId, organizationId)
+      ),
+    });
+
+    if (!batch) {
+      throw new NotFoundException('Conversion not found', ERROR_CODES.CONVERSION_NOT_FOUND);
+    }
+
+    return this.formatBatchResponse(batch);
+  }
+
+  private formatBatchResponse(
+    batch: typeof currencyConversionBatch.$inferSelect
+  ): CurrencyConversionBatchResponse {
+    return {
+      id: batch.id,
+      organizationId: batch.organizationId,
+      fromCurrency: batch.fromCurrency,
+      toCurrency: batch.toCurrency,
+      rate: batch.rate,
+      status: batch.status,
+      requestedAt: batch.requestedAt.toISOString(),
+      startedAt: batch.startedAt?.toISOString() ?? null,
+      completedAt: batch.completedAt?.toISOString() ?? null,
+      errorMessage: batch.errorMessage,
+      affectedRowCounts: batch.affectedRowCounts ?? null,
+      note: batch.note,
     };
   }
 

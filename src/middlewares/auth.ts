@@ -4,6 +4,7 @@ import { db } from '../db';
 import { ForbiddenException, UnauthorizedException } from '../lib/exceptions';
 import { createPermissionCache, getUserPermissionsCached } from '../lib/rbac';
 import { createSubscriptionCache } from '../lib/subscription-limits';
+import { conversionGuard } from './conversion-guard';
 
 export const requireSuperAdmin = async (c: Context, next: Next) => {
   const user = c.get('user');
@@ -60,5 +61,5 @@ export const requireAuth = async (c: Context, next: Next) => {
     c.set('dentistId', null);
   }
 
-  await next();
+  await conversionGuard(c, next);
 };

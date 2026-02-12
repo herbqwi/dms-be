@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, numeric, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
 
 import { branch } from './branches.schema';
 import { timestamps } from './helpers';
@@ -19,7 +19,7 @@ export const stockItem = pgTable(
     vendor: text('vendor'),
     description: text('description'),
     tags: text('tags').array(),
-    assetValue: integer('asset_value').notNull().default(0),
+    assetValue: numeric('asset_value', { precision: 30, scale: 12 }).notNull().default('0'),
     lowStockThreshold: integer('low_stock_threshold').notNull().default(5),
     ...timestamps,
   },

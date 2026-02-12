@@ -1,8 +1,8 @@
 import { z } from '@hono/zod-openapi';
 
-import { TREATMENT } from '../../../config/constants';
 import {
-  createPaginatedResponseSchema,
+  moneyInputSchema,
+  moneyResponseSchema,
   sanitizedString,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
@@ -36,11 +36,11 @@ export const updateVisitSchema = z.object({
 export const addToothTreatmentSchema = z.object({
   toothNumber: toothNumberSchema,
   treatmentId: z.uuid(),
-  priceOverride: z.number().int().min(TREATMENT.PRICE_MIN).max(TREATMENT.PRICE_MAX).optional().nullable(),
+  priceOverride: moneyInputSchema.optional().nullable(),
 });
 
 export const updateToothTreatmentSchema = z.object({
-  priceOverride: z.number().int().min(TREATMENT.PRICE_MIN).max(TREATMENT.PRICE_MAX).optional().nullable(),
+  priceOverride: moneyInputSchema.optional().nullable(),
 });
 
 export const toothTreatmentResponseSchema = z.object({
@@ -51,9 +51,9 @@ export const toothTreatmentResponseSchema = z.object({
   treatmentName: z.string(),
   treatmentColor: z.string(),
   treatmentCode: z.string().nullish(),
-  catalogPrice: z.number().int(),
-  priceOverride: z.number().int().nullish(),
-  effectivePrice: z.number().int(),
+  catalogPrice: moneyResponseSchema,
+  priceOverride: moneyResponseSchema.nullish(),
+  effectivePrice: moneyResponseSchema,
   ...timestampsSchema,
 });
 
@@ -68,7 +68,7 @@ export const visitResponseSchema = z.object({
   status: z.enum(['draft', 'scheduled', 'in_progress', 'completed', 'cancelled']),
   scheduledAt: z.union([z.date(), z.string()]).nullish(),
   completedAt: z.union([z.date(), z.string()]).nullish(),
-  totalPrice: z.number().int(),
+  totalPrice: moneyResponseSchema,
   dentistName: z.string().nullish(),
   toothTreatments: z.array(toothTreatmentResponseSchema),
   ...timestampsSchema,
@@ -90,7 +90,7 @@ export const toothHistoryItemSchema = z.object({
   treatmentName: z.string(),
   treatmentColor: z.string(),
   treatmentCode: z.string().nullish(),
-  effectivePrice: z.number().int(),
+  effectivePrice: moneyResponseSchema,
   visitId: z.uuid(),
   visitTitle: z.string().nullish(),
   visitStatus: z.string(),

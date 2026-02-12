@@ -1,10 +1,12 @@
 import { z } from '@hono/zod-openapi';
 
+import { moneyResponseSchema } from '../../../lib/schema-helpers';
+
 export const superAdminStatsResponseSchema = z.object({
   totalUsers: z.number().int(),
   freeTrialUsers: z.number().int(),
   totalPatients: z.number().int(),
-  totalCashManaged: z.number().int().describe('Total paid amount from all invoices in agorot/cents'),
+  totalCashManaged: moneyResponseSchema,
 });
 
 export const userChartPeriodEnum = z.enum(['weekly', 'monthly']);
@@ -116,7 +118,7 @@ export const paymentsQuerySchema = z.object({
 export const paymentItemSchema = z.object({
   id: z.string(),
   paymentNumber: z.string(),
-  amount: z.number().int(),
+  amount: moneyResponseSchema,
   paymentMethod: z.string().nullable(),
   reference: z.string().nullable(),
   receivedAt: z.string(),

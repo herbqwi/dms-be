@@ -4,6 +4,8 @@ import { INVOICE } from '../../../config/constants';
 import {
   createPaginatedResponseSchema,
   createSortBySchema,
+  moneyInputSchema,
+  moneyResponseSchema,
   sanitizedString,
   sortOrderSchema,
   timestampsSchema,
@@ -28,21 +30,21 @@ export const createInvoiceSchema = z.object({
   patientId: z.uuid(),
   visitId: z.uuid().optional().nullable(),
   title: sanitizedString(1, 255),
-  totalAmount: z.number().int().min(0),
+  totalAmount: moneyInputSchema,
   dueDate: z.iso.datetime().optional().nullable(),
   notes: sanitizedString(undefined, INVOICE.NOTES_MAX_LENGTH).optional().nullable(),
 });
 
 export const updateInvoiceSchema = z.object({
   title: sanitizedString(1, 255).optional(),
-  totalAmount: z.number().int().min(0).optional(),
+  totalAmount: moneyInputSchema.optional(),
   dueDate: z.iso.datetime().optional().nullable(),
   status: invoiceStatusSchema.optional(),
   notes: sanitizedString(undefined, INVOICE.NOTES_MAX_LENGTH).optional().nullable(),
 });
 
 export const createPaymentSchema = z.object({
-  amount: z.number().int().min(1),
+  amount: moneyInputSchema,
   paymentMethod: paymentMethodSchema,
   reference: sanitizedString(undefined, PAYMENT.REFERENCE_MAX_LENGTH).optional().nullable(),
   receivedAt: z.iso.datetime().optional(),
@@ -54,7 +56,7 @@ export const paymentResponseSchema = z.object({
   invoiceId: z.uuid(),
   organizationId: z.string(),
   paymentNumber: z.number().int(),
-  amount: z.number().int(),
+  amount: moneyResponseSchema,
   paymentMethod: paymentMethodSchema,
   reference: z.string().nullish(),
   receivedAt: z.union([z.string(), z.date()]),
@@ -74,7 +76,7 @@ export const invoiceTreatmentSchema = z.object({
   id: z.uuid(),
   treatmentName: z.string(),
   toothNumber: z.number().int(),
-  effectivePrice: z.number().int(),
+  effectivePrice: moneyResponseSchema,
 });
 
 export const invoiceResponseSchema = z.object({
@@ -84,12 +86,12 @@ export const invoiceResponseSchema = z.object({
   visitId: z.uuid().nullish(),
   organizationId: z.string(),
   title: z.string(),
-  totalAmount: z.number().int(),
-  paidAmount: z.number().int(),
+  totalAmount: moneyResponseSchema,
+  paidAmount: moneyResponseSchema,
   status: invoiceStatusSchema,
   dueDate: z.union([z.string(), z.date()]).nullish(),
   notes: z.string().nullish(),
-  balance: z.number().int(),
+  balance: moneyResponseSchema,
   patient: z
     .object({
       id: z.uuid(),
@@ -114,7 +116,7 @@ export const invoiceResponseSchema = z.object({
 export const invoiceListResponseSchema = createPaginatedResponseSchema(invoiceResponseSchema);
 
 export const cancelInvoiceResponseSchema = invoiceResponseSchema.extend({
-  refundedAmount: z.number().int(),
+  refundedAmount: moneyResponseSchema,
 });
 
 const validIncludes = ['payments', 'appointments'] as const;

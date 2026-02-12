@@ -1,7 +1,15 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, invoice, member, toothTreatment, treatment, visit } from '../../../db/schema';
+import {
+  appointment,
+  dentist,
+  invoice,
+  member,
+  toothTreatment,
+  treatment,
+  visit,
+} from '../../../db/schema';
 import { user } from '../../../db/schema/auth.schema';
 import { ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
@@ -20,10 +28,7 @@ import type {
 export class VisitsService {
   constructor(private db: Database) {}
 
-  async createVisit(
-    organizationId: string,
-    input: CreateVisitInput
-  ): Promise<VisitResponse> {
+  async createVisit(organizationId: string, input: CreateVisitInput): Promise<VisitResponse> {
     const created = await this.db.transaction(async (tx) => {
       const rows = await tx
         .insert(visit)
@@ -72,14 +77,14 @@ export class VisitsService {
     patientId: string,
     status?: string
   ): Promise<{ data: VisitResponse[] }> {
-    const conditions = [
-      eq(visit.organizationId, organizationId),
-      eq(visit.patientId, patientId),
-    ];
+    const conditions = [eq(visit.organizationId, organizationId), eq(visit.patientId, patientId)];
 
     if (status) {
       conditions.push(
-        eq(visit.status, status as 'draft' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled')
+        eq(
+          visit.status,
+          status as 'draft' | 'scheduled' | 'in_progress' | 'completed' | 'cancelled'
+        )
       );
     }
 
@@ -112,7 +117,7 @@ export class VisitsService {
       treatmentName: string;
       treatmentColor: string;
       treatmentCode: string | null;
-      catalogPrice: number;
+      catalogPrice: string;
     })[] = [];
 
     if (visitIds.length > 0) {
@@ -134,7 +139,10 @@ export class VisitsService {
         .from(toothTreatment)
         .innerJoin(treatment, eq(toothTreatment.treatmentId, treatment.id))
         .where(
-          sql`${toothTreatment.visitId} IN (${sql.join(visitIds.map((id) => sql`${id}`), sql`, `)})`
+          sql`${toothTreatment.visitId} IN (${sql.join(
+            visitIds.map((id) => sql`${id}`),
+            sql`, `
+          )})`
         );
 
       allToothTreatments = ttRows;
@@ -163,7 +171,9 @@ export class VisitsService {
         createdAt: tt.createdAt,
         updatedAt: tt.updatedAt,
       }));
-      const totalPrice = toothTreatmentsResponse.reduce((sum, t) => sum + t.effectivePrice, 0);
+      const totalPrice = String(
+        toothTreatmentsResponse.reduce((sum, t) => sum + parseFloat(t.effectivePrice), 0)
+      );
 
       return {
         id: v.id,
@@ -187,10 +197,7 @@ export class VisitsService {
     return { data };
   }
 
-  async getVisitById(
-    organizationId: string,
-    visitId: string
-  ): Promise<VisitResponse> {
+  async getVisitById(organizationId: string, visitId: string): Promise<VisitResponse> {
     const rows = await this.db
       .select({
         id: visit.id,
@@ -253,7 +260,9 @@ export class VisitsService {
       updatedAt: tt.updatedAt,
     }));
 
-    const totalPrice = toothTreatmentsResponse.reduce((sum, t) => sum + t.effectivePrice, 0);
+    const totalPrice = String(
+      toothTreatmentsResponse.reduce((sum, t) => sum + parseFloat(t.effectivePrice), 0)
+    );
 
     return {
       id: v.id,
@@ -302,19 +311,22 @@ export class VisitsService {
     }
 
     if (Object.keys(updateData).length > 0) {
-      await this.db
-        .update(visit)
-        .set(updateData)
-        .where(eq(visit.id, visitId));
+      await this.db.update(visit).set(updateData).where(eq(visit.id, visitId));
     }
 
     const appointmentUpdate: Record<string, unknown> = {};
     if (input.dentistId !== undefined) appointmentUpdate.dentistId = input.dentistId;
     if (input.scheduledAt !== undefined) {
       const linkedAppointments = await this.db
-        .select({ id: appointment.id, startTime: appointment.startTime, endTime: appointment.endTime })
+        .select({
+          id: appointment.id,
+          startTime: appointment.startTime,
+          endTime: appointment.endTime,
+        })
         .from(appointment)
-        .where(and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId)))
+        .where(
+          and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId))
+        )
         .limit(1);
 
       const linked = linkedAppointments[0];
@@ -341,16 +353,15 @@ export class VisitsService {
       await this.db
         .update(appointment)
         .set(appointmentUpdate)
-        .where(and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId)));
+        .where(
+          and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId))
+        );
     }
 
     return this.getVisitById(organizationId, visitId);
   }
 
-  async deleteVisit(
-    organizationId: string,
-    visitId: string
-  ): Promise<void> {
+  async deleteVisit(organizationId: string, visitId: string): Promise<void> {
     const existing = await this.db
       .select({ id: visit.id })
       .from(visit)
@@ -364,7 +375,9 @@ export class VisitsService {
     await this.db.transaction(async (tx) => {
       await tx
         .delete(appointment)
-        .where(and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId)));
+        .where(
+          and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId))
+        );
 
       await tx.delete(visit).where(eq(visit.id, visitId));
     });
@@ -540,9 +553,8 @@ export class VisitsService {
         if (v.status === 'cancelled') continue;
         if (v.toothTreatments.length === 0) continue;
 
-        const totalAmount = v.toothTreatments.reduce(
-          (sum, t) => sum + t.effectivePrice,
-          0
+        const totalAmount = String(
+          v.toothTreatments.reduce((sum, t) => sum + parseFloat(t.effectivePrice), 0)
         );
 
         const existingInvoice = await tx
@@ -610,12 +622,7 @@ export class VisitsService {
       .leftJoin(dentist, eq(visit.dentistId, dentist.id))
       .leftJoin(member, eq(dentist.memberId, member.id))
       .leftJoin(user, eq(member.userId, user.id))
-      .where(
-        and(
-          eq(visit.patientId, patientId),
-          eq(visit.organizationId, organizationId)
-        )
-      )
+      .where(and(eq(visit.patientId, patientId), eq(visit.organizationId, organizationId)))
       .orderBy(desc(visit.createdAt));
 
     const data: ToothHistoryItem[] = rows.map((row) => ({

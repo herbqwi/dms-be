@@ -1,5 +1,6 @@
 import { z } from '@hono/zod-openapi';
 
+import { CURRENCY } from '../../../config/constants';
 import { paginationQuerySchema } from '../../../lib/pagination';
 import { createSortBySchema, sortOrderSchema } from '../../../lib/schema-helpers';
 
@@ -8,6 +9,7 @@ export const organizationWithOwnerSchema = z.object({
   name: z.string(),
   slug: z.string(),
   logo: z.string().nullable(),
+  currency: z.enum(CURRENCY.SUPPORTED),
   ownerName: z.string().nullable(),
   createdAt: z.string(),
   hasAccess: z
@@ -136,3 +138,46 @@ export const confirmTransferResponseSchema = z.object({
 
 export type ConfirmTransferBody = z.infer<typeof confirmTransferBodySchema>;
 export type ConfirmTransferResponse = z.infer<typeof confirmTransferResponseSchema>;
+
+export const createCurrencyConversionBodySchema = z.object({
+  targetCurrency: z.enum(CURRENCY.SUPPORTED).openapi({
+    description: 'Target currency to convert to',
+    example: 'USD',
+  }),
+  rate: z
+    .string()
+    .regex(/^-?\d+(\.\d+)?$/, 'Must be a valid decimal number string')
+    .openapi({
+      description: 'Conversion rate as target_per_source multiplier',
+      example: '3.08',
+    }),
+  idempotencyKey: z.string().optional().openapi({
+    description: 'Optional idempotency key to prevent duplicate conversions',
+  }),
+  note: z.string().max(500).optional().openapi({
+    description: 'Optional note for the conversion',
+  }),
+});
+
+export const currencyConversionBatchResponseSchema = z.object({
+  id: z.string().uuid(),
+  organizationId: z.string(),
+  fromCurrency: z.string(),
+  toCurrency: z.string(),
+  rate: z.string(),
+  status: z.enum(['pending', 'processing', 'completed', 'failed']),
+  requestedAt: z.string(),
+  startedAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  affectedRowCounts: z.record(z.string(), z.number()).nullable(),
+  note: z.string().nullable(),
+});
+
+export const conversionIdParamSchema = z.object({
+  conversionId: z.string().uuid(),
+});
+
+export type CreateCurrencyConversionBody = z.infer<typeof createCurrencyConversionBodySchema>;
+export type CurrencyConversionBatchResponse = z.infer<typeof currencyConversionBatchResponseSchema>;
+export type ConversionIdParam = z.infer<typeof conversionIdParamSchema>;

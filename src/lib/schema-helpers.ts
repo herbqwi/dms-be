@@ -1,5 +1,17 @@
 import { z } from '@hono/zod-openapi';
 
+const DECIMAL_REGEX = /^\d+(\.\d+)?$/;
+
+export const moneyInputSchema = z
+  .string()
+  .regex(DECIMAL_REGEX, 'Must be a non-negative decimal number string')
+  .openapi({ description: 'Monetary value as a decimal string', example: '150.50' });
+
+export const moneyResponseSchema = z.string().openapi({
+  description: 'Monetary value as a decimal string',
+  example: '150.50',
+});
+
 export const paginationMetaSchema = z.object({
   total: z.number().int().min(0),
   page: z.number().int().min(1),
@@ -79,11 +91,14 @@ export type NullableFieldsOf<T> = {
 export const sortOrderValues = ['asc', 'desc'] as const;
 export type SortOrder = (typeof sortOrderValues)[number];
 
-export const sortOrderSchema = z.enum(sortOrderValues).optional().openapi({
-  param: { name: 'sortOrder', in: 'query' },
-  example: 'desc',
-  description: 'Sort order (asc or desc, defaults to desc)',
-});
+export const sortOrderSchema = z
+  .enum(sortOrderValues)
+  .optional()
+  .openapi({
+    param: { name: 'sortOrder', in: 'query' },
+    example: 'desc',
+    description: 'Sort order (asc or desc, defaults to desc)',
+  });
 
 export const createSortBySchema = <T extends readonly [string, ...string[]]>(
   sortFields: T,
@@ -100,11 +115,14 @@ export const createSortBySchema = <T extends readonly [string, ...string[]]>(
 };
 
 export const createSortOrderSchema = (paramName = 'sortOrder') => {
-  return z.enum(sortOrderValues).optional().openapi({
-    param: { name: paramName, in: 'query' },
-    example: 'desc',
-    description: 'Sort order (asc or desc, defaults to desc)',
-  });
+  return z
+    .enum(sortOrderValues)
+    .optional()
+    .openapi({
+      param: { name: paramName, in: 'query' },
+      example: 'desc',
+      description: 'Sort order (asc or desc, defaults to desc)',
+    });
 };
 
 export type SortingQuery<T extends string = string> = {
@@ -112,5 +130,4 @@ export type SortingQuery<T extends string = string> = {
   sortOrder?: SortOrder;
 };
 
-export const booleanQueryParam = () =>
-  z.enum(['true', 'false']).transform((val) => val === 'true');
+export const booleanQueryParam = () => z.enum(['true', 'false']).transform((val) => val === 'true');

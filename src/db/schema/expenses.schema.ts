@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, numeric, pgEnum, pgTable, text, uuid } from 'drizzle-orm/pg-core';
 
 import { branch } from './branches.schema';
 import { timestamps } from './helpers';
@@ -17,7 +17,7 @@ export const expense = pgTable(
       .references(() => organization.id, { onDelete: 'cascade' }),
     branchId: uuid('branch_id').references(() => branch.id, { onDelete: 'set null' }),
     category: expenseCategoryEnum('category').notNull().default('other'),
-    totalAmount: integer('total_amount').notNull(),
+    totalAmount: numeric('total_amount', { precision: 30, scale: 12 }).notNull(),
     notes: text('notes'),
     ...timestamps,
   },
@@ -40,8 +40,8 @@ export const expenseItem = pgTable(
       .notNull()
       .references(() => stockItem.id, { onDelete: 'restrict' }),
     quantity: integer('quantity').notNull(),
-    unitPrice: integer('unit_price').notNull(),
-    totalPrice: integer('total_price').notNull(),
+    unitPrice: numeric('unit_price', { precision: 30, scale: 12 }).notNull(),
+    totalPrice: numeric('total_price', { precision: 30, scale: 12 }).notNull(),
     ...timestamps,
   },
   (table) => [

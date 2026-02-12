@@ -1,10 +1,26 @@
 import { eq, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
-import { appointment, dentist, invoice, member, patient, payment, toothTreatment, treatment, user, visit } from '../../../db/schema';
+import {
+  appointment,
+  dentist,
+  invoice,
+  member,
+  patient,
+  payment,
+  toothTreatment,
+  treatment,
+  user,
+  visit,
+} from '../../../db/schema';
 import { createAccessChecker, ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
-import type { InvoiceAppointmentResponse, InvoiceResponse, InvoiceTreatmentResponse } from './invoices.schema';
+import { toDecimalString } from '../../../lib/money';
+import type {
+  InvoiceAppointmentResponse,
+  InvoiceResponse,
+  InvoiceTreatmentResponse,
+} from './invoices.schema';
 
 export { ensureOrganizationAccess };
 
@@ -144,12 +160,12 @@ export const fetchInvoiceWithRelations = async (
         }))
       : undefined;
 
-  const paidAmount = payments.reduce((sum, p) => sum + p.amount, 0);
+  const paidAmount = toDecimalString(payments.reduce((sum, p) => sum + parseFloat(p.amount), 0));
 
   return {
     ...row.invoice,
     paidAmount,
-    balance: row.invoice.totalAmount - paidAmount,
+    balance: toDecimalString(Number(row.invoice.totalAmount) - Number(paidAmount)),
     patient: row.patient,
     visit: row.visit,
     payments: payments.map((p) => ({

@@ -151,7 +151,10 @@ const buildPaymentsDataset = async (
       invoiceTitle: invoice.title,
       invoiceStatus: invoice.status,
       invoiceTotalAmount: invoice.totalAmount,
-      invoicePaidAmount: sql<number>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::integer`.as('invoice_paid_amount'),
+      invoicePaidAmount:
+        sql<string>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::numeric(30,12)`.as(
+          'invoice_paid_amount'
+        ),
       invoiceDueDate: invoice.dueDate,
       patientId: patient.id,
       patientCustomId: patient.customId,
@@ -180,22 +183,23 @@ const buildPaymentsDataset = async (
   const paymentIds = payments.map((item) => item.paymentId);
   const distributionMap = new Map<
     string,
-    { totalAmount: number; dentistShareTotal: number; clinicShareTotal: number }
+    { totalAmount: string; dentistShareTotal: string; clinicShareTotal: string }
   >();
 
   if (paymentIds.length > 0) {
     const distributions = await db
       .select({
         paymentId: paymentDistribution.paymentId,
-        totalAmount: sql<number>`COALESCE(SUM(${paymentDistribution.amount}), 0)::integer`.as(
-          'total_amount'
-        ),
+        totalAmount:
+          sql<string>`COALESCE(SUM(${paymentDistribution.amount}), 0)::numeric(30,12)`.as(
+            'total_amount'
+          ),
         dentistShareTotal:
-          sql<number>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::numeric(12,2)`.as(
+          sql<string>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::numeric(30,12)`.as(
             'dentist_share_total'
           ),
         clinicShareTotal:
-          sql<number>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::numeric(12,2)`.as(
+          sql<string>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::numeric(30,12)`.as(
             'clinic_share_total'
           ),
       })
@@ -205,9 +209,9 @@ const buildPaymentsDataset = async (
 
     for (const item of distributions) {
       distributionMap.set(item.paymentId, {
-        totalAmount: Number(item.totalAmount ?? 0),
-        dentistShareTotal: Number(item.dentistShareTotal ?? 0),
-        clinicShareTotal: Number(item.clinicShareTotal ?? 0),
+        totalAmount: item.totalAmount ?? '0',
+        dentistShareTotal: item.dentistShareTotal ?? '0',
+        clinicShareTotal: item.clinicShareTotal ?? '0',
       });
     }
   }
@@ -252,7 +256,7 @@ const buildPaymentsDataset = async (
 
   const rows = payments.map((item) => {
     const distribution = distributionMap.get(item.paymentId);
-    const invoiceBalance = item.invoiceTotalAmount - item.invoicePaidAmount;
+    const invoiceBalance = parseFloat(item.invoiceTotalAmount) - parseFloat(item.invoicePaidAmount);
     return {
       payment_id: item.paymentId,
       payment_number: item.paymentNumber,
@@ -284,9 +288,9 @@ const buildPaymentsDataset = async (
       branch_id: item.branchId ?? '',
       branch_name: item.branchName ?? '',
       branch_code: item.branchCode ?? '',
-      distribution_total_amount: distribution?.totalAmount ?? 0,
-      dentist_share_total: distribution?.dentistShareTotal ?? 0,
-      clinic_share_total: distribution?.clinicShareTotal ?? 0,
+      distribution_total_amount: distribution?.totalAmount ?? '0',
+      dentist_share_total: distribution?.dentistShareTotal ?? '0',
+      clinic_share_total: distribution?.clinicShareTotal ?? '0',
       payment_created_at: formatDate(item.paymentCreatedAt),
       payment_updated_at: formatDate(item.paymentUpdatedAt),
     };
@@ -317,7 +321,10 @@ const buildInvoicesDataset = async (
       invoiceTitle: invoice.title,
       invoiceStatus: invoice.status,
       invoiceTotalAmount: invoice.totalAmount,
-      invoicePaidAmount: sql<number>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::integer`.as('invoice_paid_amount'),
+      invoicePaidAmount:
+        sql<string>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::numeric(30,12)`.as(
+          'invoice_paid_amount'
+        ),
       invoiceDueDate: invoice.dueDate,
       invoiceNotes: invoice.notes,
       invoiceCreatedAt: invoice.createdAt,
@@ -348,7 +355,7 @@ const buildInvoicesDataset = async (
   const invoiceIds = invoices.map((item) => item.invoiceId);
   const paymentSummaryByInvoice = new Map<
     string,
-    { paymentCount: number; paymentTotalAmount: number; lastPaymentReceivedAt: string }
+    { paymentCount: number; paymentTotalAmount: string; lastPaymentReceivedAt: string }
   >();
 
   if (invoiceIds.length > 0) {
@@ -356,7 +363,7 @@ const buildInvoicesDataset = async (
       .select({
         invoiceId: payment.invoiceId,
         paymentCount: sql<number>`COUNT(*)::integer`.as('payment_count'),
-        paymentTotalAmount: sql<number>`COALESCE(SUM(${payment.amount}), 0)::integer`.as(
+        paymentTotalAmount: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`.as(
           'payment_total_amount'
         ),
         lastPaymentReceivedAt: sql<Date | null>`MAX(${payment.receivedAt})`.as(
@@ -370,7 +377,7 @@ const buildInvoicesDataset = async (
     for (const summary of paymentSummaries) {
       paymentSummaryByInvoice.set(summary.invoiceId, {
         paymentCount: Number(summary.paymentCount ?? 0),
-        paymentTotalAmount: Number(summary.paymentTotalAmount ?? 0),
+        paymentTotalAmount: summary.paymentTotalAmount ?? '0',
         lastPaymentReceivedAt: formatDate(summary.lastPaymentReceivedAt),
       });
     }
@@ -410,7 +417,7 @@ const buildInvoicesDataset = async (
 
   const rows = invoices.map((item) => {
     const summary = paymentSummaryByInvoice.get(item.invoiceId);
-    const invoiceBalance = item.invoiceTotalAmount - item.invoicePaidAmount;
+    const invoiceBalance = parseFloat(item.invoiceTotalAmount) - parseFloat(item.invoicePaidAmount);
     return {
       invoice_id: item.invoiceId,
       invoice_number: item.invoiceNumber,
@@ -438,7 +445,7 @@ const buildInvoicesDataset = async (
       branch_name: item.branchName ?? '',
       branch_code: item.branchCode ?? '',
       payment_count: summary?.paymentCount ?? 0,
-      payment_total_amount: summary?.paymentTotalAmount ?? 0,
+      payment_total_amount: summary?.paymentTotalAmount ?? '0',
       last_payment_received_at: summary?.lastPaymentReceivedAt ?? '',
       invoice_updated_at: formatDate(item.invoiceUpdatedAt),
     };

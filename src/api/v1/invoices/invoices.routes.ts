@@ -155,7 +155,7 @@ export const invoicesRoutes = (db: Database) => {
       const inv = await invoicesService.getInvoice(organizationId, invoiceId);
       triggerPaymentReceivedNotification(db, userId, organizationId, {
         paymentId: pmt.id,
-        amount: pmt.amount,
+        amount: Number(pmt.amount),
         invoiceId,
         invoiceNumber: inv.invoiceNumber,
       }).catch(() => {});

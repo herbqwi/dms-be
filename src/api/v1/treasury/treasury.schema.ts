@@ -1,11 +1,26 @@
 import { z } from '@hono/zod-openapi';
 
-import { createSortBySchema, createSortOrderSchema } from '../../../lib/schema-helpers';
+import {
+  createSortBySchema,
+  createSortOrderSchema,
+  moneyResponseSchema,
+} from '../../../lib/schema-helpers';
 
-export const dentistSortByValues = ['dentistName', 'commissionRate', 'visitCount', 'totalEarnings'] as const;
+export const dentistSortByValues = [
+  'dentistName',
+  'commissionRate',
+  'visitCount',
+  'totalEarnings',
+] as const;
 export type DentistSortBy = (typeof dentistSortByValues)[number];
 
-export const transactionSortByValues = ['receivedAt', 'invoiceNumber', 'totalAmount', 'clinicShare', 'dentistShare'] as const;
+export const transactionSortByValues = [
+  'receivedAt',
+  'invoiceNumber',
+  'totalAmount',
+  'clinicShare',
+  'dentistShare',
+] as const;
 export type TransactionSortBy = (typeof transactionSortByValues)[number];
 
 export const treasuryQuerySchema = z.object({
@@ -21,7 +36,7 @@ export const dentistEarningSchema = z.object({
   dentistId: z.uuid(),
   dentistName: z.string(),
   commissionRate: z.number().int(),
-  totalEarnings: z.number(),
+  totalEarnings: moneyResponseSchema,
   visitCount: z.number().int(),
 });
 
@@ -30,18 +45,18 @@ export const recentTransactionSchema = z.object({
   invoiceId: z.uuid(),
   invoiceNumber: z.string(),
   patientName: z.string(),
-  totalAmount: z.number().int(),
-  clinicShare: z.number(),
-  dentistShare: z.number(),
+  totalAmount: moneyResponseSchema,
+  clinicShare: moneyResponseSchema,
+  dentistShare: moneyResponseSchema,
   receivedAt: z.string(),
 });
 
 export const treasuryBalanceResponseSchema = z.object({
-  totalRevenue: z.number(),
-  clinicRevenue: z.number(),
-  dentistPayouts: z.number(),
-  totalExpenses: z.number().int(),
-  netClinicRevenue: z.number(),
+  totalRevenue: moneyResponseSchema,
+  clinicRevenue: moneyResponseSchema,
+  dentistPayouts: moneyResponseSchema,
+  totalExpenses: moneyResponseSchema,
+  netClinicRevenue: moneyResponseSchema,
   period: z
     .object({
       start: z.string(),
@@ -51,11 +66,11 @@ export const treasuryBalanceResponseSchema = z.object({
 });
 
 export const treasurySummaryResponseSchema = z.object({
-  totalRevenue: z.number(),
-  clinicRevenue: z.number(),
-  dentistPayouts: z.number(),
-  totalExpenses: z.number().int(),
-  netClinicRevenue: z.number(),
+  totalRevenue: moneyResponseSchema,
+  clinicRevenue: moneyResponseSchema,
+  dentistPayouts: moneyResponseSchema,
+  totalExpenses: moneyResponseSchema,
+  netClinicRevenue: moneyResponseSchema,
   byDentist: z.array(dentistEarningSchema),
   recentTransactions: z.array(recentTransactionSchema),
 });

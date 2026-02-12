@@ -1,6 +1,8 @@
-import { index, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core';
+import { index, pgEnum, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core';
 
 import { user } from './auth.schema';
+
+export const clinicCurrencyEnum = pgEnum('clinic_currency', ['ILS', 'USD']);
 
 export const organization = pgTable('organization', {
   id: text('id').primaryKey(),
@@ -8,6 +10,7 @@ export const organization = pgTable('organization', {
   slug: text('slug').notNull().unique(),
   logo: text('logo'),
   metadata: text('metadata'),
+  currency: clinicCurrencyEnum('currency').notNull().default('ILS'),
   createdAt: timestamp('created_at', { mode: 'date', withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { mode: 'date', withTimezone: true })
     .notNull()
