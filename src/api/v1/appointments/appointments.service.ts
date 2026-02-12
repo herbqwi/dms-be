@@ -1,5 +1,6 @@
 import {
   and,
+  asc,
   count,
   desc,
   eq,
@@ -353,6 +354,18 @@ export class AppointmentsService {
 
     const whereClause = and(...conditions);
 
+    const sortDir = query.sortOrder === 'asc' ? asc : desc;
+    const sortBy = query.sortBy ?? 'createdAt';
+
+    const sortFieldMap = {
+      createdAt: appointment.createdAt,
+      startTime: appointment.startTime,
+      endTime: appointment.endTime,
+      status: appointment.status,
+    } as const;
+
+    const orderByField = sortFieldMap[sortBy];
+
     const latestInvoiceSq = this.db
       .select({
         visitId: invoice.visitId,
@@ -403,7 +416,7 @@ export class AppointmentsService {
           )
         )
         .where(whereClause)
-        .orderBy(desc(appointment.startTime))
+        .orderBy(sortDir(orderByField))
         .limit(limit)
         .offset(offset),
       this.db

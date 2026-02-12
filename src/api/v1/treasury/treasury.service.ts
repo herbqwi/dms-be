@@ -218,9 +218,10 @@ export class TreasuryService {
     sortOrder?: string
   ): Promise<RecentTransaction[]> {
     const sortDir = sortOrder === 'asc' ? asc : desc;
-    const sortField = sortBy ?? 'receivedAt';
+    const sortField = sortBy ?? 'createdAt';
 
     const sortFieldMap = {
+      createdAt: payment.createdAt,
       receivedAt: payment.receivedAt,
       invoiceNumber: invoice.invoiceNumber,
       totalAmount: payment.amount,
@@ -228,7 +229,7 @@ export class TreasuryService {
       dentistShare: sql`dentist_share`,
     } as const;
 
-    const orderByField = sortFieldMap[sortField as keyof typeof sortFieldMap] ?? payment.receivedAt;
+    const orderByField = sortFieldMap[sortField as keyof typeof sortFieldMap] ?? payment.createdAt;
 
     const conditions = [eq(payment.organizationId, organizationId)];
 

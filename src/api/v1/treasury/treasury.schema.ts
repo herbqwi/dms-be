@@ -5,7 +5,7 @@ import { createSortBySchema, createSortOrderSchema } from '../../../lib/schema-h
 export const dentistSortByValues = ['dentistName', 'commissionRate', 'visitCount', 'totalEarnings'] as const;
 export type DentistSortBy = (typeof dentistSortByValues)[number];
 
-export const transactionSortByValues = ['receivedAt', 'invoiceNumber', 'totalAmount', 'clinicShare', 'dentistShare'] as const;
+export const transactionSortByValues = ['createdAt', 'receivedAt', 'invoiceNumber', 'totalAmount', 'clinicShare', 'dentistShare'] as const;
 export type TransactionSortBy = (typeof transactionSortByValues)[number];
 
 export const treasuryQuerySchema = z.object({

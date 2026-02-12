@@ -4,7 +4,9 @@ import { APPOINTMENT } from '../../../config/constants';
 import {
   booleanQueryParam,
   createPaginatedResponseSchema,
+  createSortBySchema,
   sanitizedString,
+  sortOrderSchema,
   timestampsSchema,
 } from '../../../lib/schema-helpers';
 
@@ -119,6 +121,9 @@ export const appointmentResponseSchema = z.object({
 export const appointmentListResponseSchema =
   createPaginatedResponseSchema(appointmentResponseSchema);
 
+export const appointmentSortByValues = ['createdAt', 'startTime', 'endTime', 'status'] as const;
+export type AppointmentSortBy = (typeof appointmentSortByValues)[number];
+
 export const appointmentQuerySchema = z.object({
   patientId: z.uuid().optional(),
   dentistId: z.uuid().optional(),
@@ -129,6 +134,8 @@ export const appointmentQuerySchema = z.object({
   upcoming: booleanQueryParam().optional(),
   past: booleanQueryParam().optional(),
   excludeFinished: booleanQueryParam().optional(),
+  sortBy: createSortBySchema(appointmentSortByValues),
+  sortOrder: sortOrderSchema,
 });
 
 export const checkConflictSchema = z
