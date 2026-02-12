@@ -7,7 +7,6 @@ import type { AppVariables } from '../types/hono';
 const INVALIDATION_ENTITIES = new Set([
   'patients',
   'visits',
-  'appointments',
   'invoices',
   'stock',
   'branches',

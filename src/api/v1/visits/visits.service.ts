@@ -2,7 +2,6 @@ import { and, between, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lte
 
 import type { Database } from '../../../db';
 import {
-  appointment,
   dentist,
   invoice,
   member,
@@ -846,65 +845,13 @@ export class VisitsService {
       await this.db.update(visit).set(updateData).where(eq(visit.id, visitId));
     }
 
-    const appointmentUpdate: Record<string, unknown> = {};
-    if (input.dentistId !== undefined) appointmentUpdate.dentistId = input.dentistId;
-    if (input.scheduledAt !== undefined) {
-      const linkedAppointments = await this.db
-        .select({
-          id: appointment.id,
-          startTime: appointment.startTime,
-          endTime: appointment.endTime,
-        })
-        .from(appointment)
-        .where(
-          and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId))
-        )
-        .limit(1);
-
-      const linked = linkedAppointments[0];
-      if (linked && input.scheduledAt) {
-        const oldStart = linked.startTime.getTime();
-        const oldEnd = linked.endTime.getTime();
-        const duration = oldEnd - oldStart;
-        const newStart = new Date(input.scheduledAt);
-        appointmentUpdate.startTime = newStart;
-        appointmentUpdate.endTime = new Date(newStart.getTime() + duration);
-      } else if (linked && !input.scheduledAt) {
-        appointmentUpdate.startTime = linked.startTime;
-        appointmentUpdate.endTime = linked.endTime;
-      }
-    }
-
-    if (input.status === 'cancelled') {
-      appointmentUpdate.status = 'cancelled';
-    } else if (input.status === 'completed') {
-      appointmentUpdate.status = 'completed';
-    }
-
-    if (Object.keys(appointmentUpdate).length > 0) {
-      await this.db
-        .update(appointment)
-        .set(appointmentUpdate)
-        .where(
-          and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId))
-        );
-    }
-
     return this.getVisitById(organizationId, visitId);
   }
 
   async deleteVisit(organizationId: string, visitId: string): Promise<void> {
     await checkVisitAccess(this.db, visitId, organizationId);
 
-    await this.db.transaction(async (tx) => {
-      await tx
-        .delete(appointment)
-        .where(
-          and(eq(appointment.visitId, visitId), eq(appointment.organizationId, organizationId))
-        );
-
-      await tx.delete(visit).where(eq(visit.id, visitId));
-    });
+    await this.db.delete(visit).where(eq(visit.id, visitId));
   }
 
   async addToothTreatment(
