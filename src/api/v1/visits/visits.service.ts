@@ -15,6 +15,7 @@ import {
 import { user } from '../../../db/schema/auth.schema';
 import { ensureOrganizationAccess } from '../../../lib/access-control';
 import { NotFoundException } from '../../../lib/exceptions';
+import { toDecimalString } from '../../../lib/money';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -430,7 +431,7 @@ export class VisitsService {
 
       const treatmentTotal = toothTreatmentsResponse.reduce((sum, t) => sum + parseFloat(t.effectivePrice), 0);
       const stockItemsTotal = stockItemsResponse.reduce((sum, s) => sum + s.totalPrice, 0);
-      const totalPrice = String(treatmentTotal + stockItemsTotal);
+      const totalPrice = toDecimalString(treatmentTotal + stockItemsTotal);
 
       return {
         id: v.id,
@@ -672,7 +673,7 @@ export class VisitsService {
 
       const treatmentTotal = toothTreatmentsResponse.reduce((sum, t) => sum + parseFloat(t.effectivePrice), 0);
       const stockItemsTotal = stockItemsResponse.reduce((sum, s) => sum + s.totalPrice, 0);
-      const totalPrice = String(treatmentTotal + stockItemsTotal);
+      const totalPrice = toDecimalString(treatmentTotal + stockItemsTotal);
 
       return {
         id: v.id,
@@ -806,7 +807,7 @@ export class VisitsService {
 
     const treatmentTotal = toothTreatmentsResponse.reduce((sum, t) => sum + parseFloat(t.effectivePrice), 0);
     const stockItemsTotal = stockItemsResponse.reduce((sum, s) => sum + s.totalPrice, 0);
-    const totalPrice = String(treatmentTotal + stockItemsTotal);
+    const totalPrice = toDecimalString(treatmentTotal + stockItemsTotal);
 
     return {
       id: v.id,
@@ -1036,7 +1037,7 @@ export class VisitsService {
 
         const treatmentTotal = v.toothTreatments.reduce((sum, t) => sum + parseFloat(t.effectivePrice), 0);
         const stockItemsTotal = v.stockItems.reduce((sum, s) => sum + s.totalPrice, 0);
-        const totalAmount = String(treatmentTotal + stockItemsTotal);
+        const totalAmount = toDecimalString(treatmentTotal + stockItemsTotal);
 
         const existingInvoice = await tx
           .select({ id: invoice.id })
@@ -1395,7 +1396,7 @@ export class VisitsService {
       for (const { toothTreatmentId, priceOverride } of operations.updateTreatments) {
         await tx
           .update(toothTreatment)
-          .set({ priceOverride })
+          .set({ priceOverride: priceOverride != null ? String(priceOverride) : null })
           .where(
             and(
               eq(toothTreatment.id, toothTreatmentId),

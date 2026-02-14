@@ -114,14 +114,14 @@ describe('Treasury API', () => {
 
       expect(response.status).toBe(200);
       const body = response.body as {
-        totalRevenue: number;
-        clinicRevenue: number;
-        dentistPayouts: number;
+        totalRevenue: string;
+        clinicRevenue: string;
+        dentistPayouts: string;
         byDentist: Array<{
           dentistId: string;
           dentistName: string;
-          commissionRate: number;
-          totalEarnings: number;
+          commissionRate: string;
+          totalEarnings: string;
           procedureCount: number;
         }>;
         recentTransactions: Array<{
@@ -129,18 +129,17 @@ describe('Treasury API', () => {
           invoiceId: string;
           invoiceNumber: string;
           patientName: string;
-          totalAmount: number;
-          clinicShare: number;
-          dentistShare: number;
+          totalAmount: string;
+          clinicShare: string;
+          dentistShare: string;
           receivedAt: string;
         }>;
       };
 
-      expect(body.totalRevenue).toBeGreaterThanOrEqual(10000);
-      expect(body.clinicRevenue).toBeGreaterThanOrEqual(5000);
-      expect(body.dentistPayouts).toBeGreaterThanOrEqual(5000);
-      expect(typeof body.totalRevenue).toBe('number');
-      expect(Number.isInteger(body.totalRevenue)).toBe(true);
+      expect(typeof body.totalRevenue).toBe('string');
+      expect(parseFloat(body.totalRevenue)).toBeGreaterThanOrEqual(10000);
+      expect(parseFloat(body.clinicRevenue)).toBeGreaterThanOrEqual(5000);
+      expect(parseFloat(body.dentistPayouts)).toBeGreaterThanOrEqual(5000);
     });
 
     test('should return correct types for all fields', async () => {
@@ -170,14 +169,14 @@ describe('Treasury API', () => {
 
       expect(response.status).toBe(200);
       const body = response.body as {
-        totalRevenue: number;
-        clinicRevenue: number;
-        dentistPayouts: number;
+        totalRevenue: string;
+        clinicRevenue: string;
+        dentistPayouts: string;
         byDentist: Array<{
           dentistId: string;
           dentistName: string;
-          commissionRate: number;
-          totalEarnings: number;
+          commissionRate: string;
+          totalEarnings: string;
           procedureCount: number;
         }>;
         recentTransactions: Array<{
@@ -185,24 +184,24 @@ describe('Treasury API', () => {
           invoiceId: string;
           invoiceNumber: string;
           patientName: string;
-          totalAmount: number;
-          clinicShare: number;
-          dentistShare: number;
+          totalAmount: string;
+          clinicShare: string;
+          dentistShare: string;
           receivedAt: string;
         }>;
       };
 
-      expect(typeof body.totalRevenue).toBe('number');
-      expect(typeof body.clinicRevenue).toBe('number');
-      expect(typeof body.dentistPayouts).toBe('number');
+      expect(typeof body.totalRevenue).toBe('string');
+      expect(typeof body.clinicRevenue).toBe('string');
+      expect(typeof body.dentistPayouts).toBe('string');
 
       if (body.byDentist.length > 0) {
         const dentist = body.byDentist[0]!;
         expect(typeof dentist.dentistId).toBe('string');
         expect(typeof dentist.dentistName).toBe('string');
         expect(typeof dentist.commissionRate).toBe('number');
-        expect(typeof dentist.totalEarnings).toBe('number');
-        expect(typeof dentist.procedureCount).toBe('number');
+        expect(typeof dentist.totalEarnings).toBe('string');
+        expect(typeof dentist.visitCount).toBe('number');
       }
 
       if (body.recentTransactions.length > 0) {
@@ -211,9 +210,9 @@ describe('Treasury API', () => {
         expect(typeof transaction.invoiceId).toBe('string');
         expect(typeof transaction.invoiceNumber).toBe('string');
         expect(typeof transaction.patientName).toBe('string');
-        expect(typeof transaction.totalAmount).toBe('number');
-        expect(typeof transaction.clinicShare).toBe('number');
-        expect(typeof transaction.dentistShare).toBe('number');
+        expect(typeof transaction.totalAmount).toBe('string');
+        expect(typeof transaction.clinicShare).toBe('string');
+        expect(typeof transaction.dentistShare).toBe('string');
         expect(typeof transaction.receivedAt).toBe('string');
       }
     });

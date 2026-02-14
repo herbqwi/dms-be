@@ -1,5 +1,3 @@
-import { migrate } from 'drizzle-orm/postgres-js/migrator';
-
 import * as schema from '../../src/db/schema';
 import {
   checkPermissions,
@@ -26,14 +24,6 @@ describe('RBAC System', () => {
   beforeAll(async () => {
     const testDb = createTestDb();
     db = testDb.db;
-
-    try {
-      await migrate(db, { migrationsFolder: './src/db/migrations' });
-    } catch (error) {
-      if (error instanceof Error && !error.message.includes('already exists')) {
-        throw error;
-      }
-    }
 
     testContext = await createFullTestContext(db, { plan: 'professional' });
   });

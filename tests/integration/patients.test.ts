@@ -600,15 +600,14 @@ describe('Patients API', () => {
       const response = await testRoute<{
         data: Array<{
           toothNumber: number;
-          treatments: Array<{ id: string; color: string; isActive: boolean }>;
+          treatment: { id: string; color: string; isActive: boolean };
         }>;
       }>(app, 'GET', `/patients/${patientRecord.id}/tooth-history`);
 
       expect(response.status).toBe(200);
       expect(response.body.data.length).toBeGreaterThan(0);
       expect(response.body.data[0]?.toothNumber).toBe(11);
-      expect(response.body.data[0]?.treatments.length).toBe(1);
-      expect(response.body.data[0]?.treatments[0]).toMatchObject({
+      expect(response.body.data[0]?.treatment).toMatchObject({
         id: treatmentRecord.id,
         color: '#2563EB',
         isActive: true,

@@ -4,6 +4,7 @@ import type { Database } from '../../../db';
 import { branch, expense, expenseItem, stockItem } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import { buildSimpleConditions, compileFilteredQuery } from '../../../lib/filters';
+import { toDecimalString } from '../../../lib/money';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -162,7 +163,7 @@ export class ExpensesService {
               stockItemId: item.stockItemId,
               quantity: item.quantity,
               unitPrice: item.unitPrice,
-              totalPrice: String(item.quantity * parseFloat(item.unitPrice)),
+              totalPrice: toDecimalString(item.quantity * parseFloat(item.unitPrice)),
             }))
           )
           .returning();

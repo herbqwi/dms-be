@@ -1,8 +1,19 @@
-import { sql } from 'drizzle-orm';
-import { numeric, timestamp } from 'drizzle-orm/pg-core';
+import { customType, timestamp } from 'drizzle-orm/pg-core';
 
-export const monetaryNumeric = (name: string) =>
-  numeric(name, { precision: 30, scale: 12 }).$type<number>().notNull().default(sql`0`);
+export const monetary = customType<{ data: string; driverData: string }>({
+  dataType() {
+    return 'numeric(30, 12)';
+  },
+  fromDriver(value: string): string {
+    if (value === null || value === undefined) return '0';
+    const str = String(value);
+    if (str.includes('.')) {
+      const trimmed = str.replace(/\.?0+$/, '');
+      return trimmed === '' || trimmed === '-' ? '0' : trimmed;
+    }
+    return str;
+  },
+});
 
 export const timestamps = {
   createdAt: timestamp('created_at', { mode: 'date', withTimezone: true }).notNull().defaultNow(),

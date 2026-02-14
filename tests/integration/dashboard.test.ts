@@ -73,8 +73,8 @@ describe('Dashboard API', () => {
       const response = await testRoute(app, 'GET', '/dashboard/stats');
 
       expect(response.status).toBe(200);
-      const body = response.body as { revenue: { total: number; paymentsCount: number } };
-      expect(body.revenue.total).toBeGreaterThanOrEqual(7500);
+      const body = response.body as { revenue: { total: string; paymentsCount: number } };
+      expect(parseFloat(body.revenue.total)).toBeGreaterThanOrEqual(7500);
       expect(body.revenue.paymentsCount).toBeGreaterThanOrEqual(1);
     });
 
@@ -94,7 +94,7 @@ describe('Dashboard API', () => {
 
       expect(response.status).toBe(200);
       const body = response.body as {
-        outstandingInvoices: { total: number; count: number };
+        outstandingInvoices: { total: string; count: number };
       };
       expect(body.outstandingInvoices.count).toBeGreaterThanOrEqual(1);
     });
@@ -221,14 +221,13 @@ describe('Dashboard API', () => {
 
       expect(response.status).toBe(200);
       const body = response.body as {
-        totalSales: number;
+        totalSales: string;
         totalPayments: number;
-        totalUnpaid: number;
+        totalUnpaid: string;
       };
-      expect(body.totalSales).toBeGreaterThanOrEqual(5500);
+      expect(parseFloat(body.totalSales)).toBeGreaterThanOrEqual(5500);
       expect(body.totalPayments).toBeGreaterThanOrEqual(1);
-      expect(typeof body.totalSales).toBe('number');
-      expect(Number.isInteger(body.totalSales)).toBe(true);
+      expect(typeof body.totalSales).toBe('string');
     });
 
     test('should correctly sum multiple payments', async () => {
@@ -261,13 +260,12 @@ describe('Dashboard API', () => {
 
       expect(response.status).toBe(200);
       const body = response.body as {
-        totalSales: number;
+        totalSales: string;
         totalPayments: number;
-        totalUnpaid: number;
+        totalUnpaid: string;
       };
       expect(body.totalPayments).toBeGreaterThanOrEqual(2);
-      expect(typeof body.totalUnpaid).toBe('number');
-      expect(Number.isInteger(body.totalUnpaid)).toBe(true);
+      expect(typeof body.totalUnpaid).toBe('string');
     });
 
     test('should return 401 without authentication', async () => {
@@ -303,14 +301,13 @@ describe('Dashboard API', () => {
           periodStart: string;
           periodEnd: string;
           label: string;
-          amount: number;
+          amount: string;
         }>;
-        total: number;
+        total: string;
       };
       expect(Array.isArray(body.data)).toBe(true);
       expect(body.data.length).toBe(12);
-      expect(typeof body.total).toBe('number');
-      expect(Number.isInteger(body.total)).toBe(true);
+      expect(typeof body.total).toBe('string');
     });
 
     test('should return cash flow data for monthly period', async () => {
@@ -322,13 +319,12 @@ describe('Dashboard API', () => {
 
       expect(response.status).toBe(200);
       const body = response.body as {
-        data: Array<{ amount: number }>;
-        total: number;
+        data: Array<{ amount: string }>;
+        total: string;
       };
       expect(body.data.length).toBe(12);
       for (const period of body.data) {
-        expect(typeof period.amount).toBe('number');
-        expect(Number.isInteger(period.amount)).toBe(true);
+        expect(typeof period.amount).toBe('string');
       }
     });
 
@@ -354,9 +350,8 @@ describe('Dashboard API', () => {
       });
 
       expect(response.status).toBe(200);
-      const body = response.body as { total: number };
-      expect(body.total).toBeGreaterThanOrEqual(7500);
-      expect(Number.isInteger(body.total)).toBe(true);
+      const body = response.body as { total: string };
+      expect(parseFloat(body.total)).toBeGreaterThanOrEqual(7500);
     });
 
     test('should return 401 without authentication', async () => {

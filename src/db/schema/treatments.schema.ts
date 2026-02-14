@@ -1,6 +1,6 @@
-import { boolean, index, integer, numeric, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
 
-import { timestamps } from './helpers';
+import { monetary, timestamps } from './helpers';
 import { organization } from './organization.schema';
 
 export const treatment = pgTable(
@@ -14,7 +14,7 @@ export const treatment = pgTable(
     code: text('code'),
     description: text('description'),
     color: text('color').notNull(),
-    price: numeric('price', { precision: 30, scale: 12 }).notNull().default('0'),
+    price: monetary('price').notNull().default('0'),
     sortOrder: integer('sort_order').notNull().default(0),
     isActive: boolean('is_active').notNull().default(true),
     ...timestamps,

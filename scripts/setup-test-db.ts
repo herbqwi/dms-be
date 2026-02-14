@@ -1,8 +1,7 @@
-import { drizzle } from 'drizzle-orm/postgres-js';
-import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 
-const DEFAULT_TEST_DB_URL = 'postgresql://dms_user:dms_password@localhost:5433/dms_test_db';
+const testDbUrl =
+  process.env.TEST_DATABASE_URL || 'postgresql://dms_user:dms_password@127.0.0.1:15432/dms_test_db';
 
 const parseDbUrl = (url: string) => {
   const parsed = new URL(url);
@@ -11,60 +10,50 @@ const parseDbUrl = (url: string) => {
   return { dbName, baseUrl };
 };
 
-const setupTestDb = async () => {
-  const testDbUrl = process.env.TEST_DATABASE_URL || DEFAULT_TEST_DB_URL;
-
-  console.info('Setting up test database...');
-  console.info(`Using database URL: ${testDbUrl.replace(/:[^:@]+@/, ':****@')}`);
-
+const setup = async () => {
   const { dbName, baseUrl } = parseDbUrl(testDbUrl);
 
-  console.info(`Creating database "${dbName}" if it doesn't exist...`);
+  console.info(`Setting up test database "${dbName}"...`);
+
   const adminClient = postgres(baseUrl, { max: 1 });
-
   try {
-    const result = await adminClient`
-      SELECT 1 FROM pg_database WHERE datname = ${dbName}
-    `;
-
+    const result = await adminClient`SELECT 1 FROM pg_database WHERE datname = ${dbName}`;
     if (result.length === 0) {
       await adminClient.unsafe(`CREATE DATABASE "${dbName}"`);
-      console.info(`Database "${dbName}" created successfully!`);
-    } else {
-      console.info(`Database "${dbName}" already exists.`);
+      console.info(`Database "${dbName}" created.`);
     }
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error('Failed to create database:', errorMessage);
+  } finally {
     await adminClient.end();
-    process.exit(1);
   }
 
-  await adminClient.end();
-
-  console.info('Connecting to test database...');
   const client = postgres(testDbUrl, { max: 1 });
-  const db = drizzle(client);
-
   try {
-    console.info('Running migrations...');
-    await migrate(db, { migrationsFolder: './src/db/migrations' });
-    console.info('Migrations completed successfully!');
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    if (errorMessage.includes('already exists')) {
-      console.info('Migrations already applied or tables exist');
-    } else {
-      console.error('Test database setup failed:', errorMessage);
-      await client.end();
-      process.exit(1);
-    }
+    console.info('Nuking test database...');
+    await client`DROP SCHEMA public CASCADE`;
+    await client`CREATE SCHEMA public`;
+    console.info('Schema reset.');
   } finally {
     await client.end();
   }
 
-  console.info('Test database setup complete!');
+  console.info('Pushing schema with drizzle-kit...');
+  const result = Bun.spawnSync(['bunx', 'drizzle-kit', 'push', '--force'], {
+    cwd: process.cwd(),
+    env: { ...process.env, DATABASE_URL: testDbUrl },
+    stdout: 'inherit',
+    stderr: 'inherit',
+  });
+
+  if (result.exitCode !== 0) {
+    console.error('drizzle-kit push failed');
+    process.exit(1);
+  }
+
+  console.info('Test database ready.');
   process.exit(0);
 };
 
-setupTestDb();
+setup().catch((error) => {
+  console.error('Setup failed:', error);
+  process.exit(1);
+});

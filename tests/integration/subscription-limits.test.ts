@@ -1,8 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { Sql } from 'postgres';
 
 import { SUBSCRIPTION } from '../../src/config/constants';
-import { patient, subscription } from '../../src/db/schema';
+import { dentist, member, patient, subscription } from '../../src/db/schema';
 import { createTestDb, type TestDatabase } from '../helpers/test-db';
 import {
   createFullTestContext,
@@ -156,12 +156,22 @@ describe('Subscription Limits Enforcement', () => {
   test('STARTER: should reject creating dentist over limit', async () => {
     const { organizationId, userId } = contexts.starter!;
     const newUser = await createTestUser(db);
+    const [newMember] = await db
+      .insert(member)
+      .values({
+        id: `member-overlimit-${Date.now()}`,
+        userId: newUser.id,
+        organizationId,
+        role: 'dentist',
+      })
+      .returning();
     const app = createTestApp(db, { userId, organizationId });
 
     const response = await testRoute(app, 'POST', '/dentists', {
       body: {
-        userId: newUser.id,
+        memberId: newMember!.id,
         licenseNumber: 'OVER-LIMIT',
+        phone: '+1234567890',
       },
     });
 
@@ -174,20 +184,34 @@ describe('Subscription Limits Enforcement', () => {
     const { organizationId, userId } = contexts.starter!;
     const app = createTestApp(db, { userId, organizationId });
 
-    const dentistToArchive = await db.query.dentist.findFirst({
-      where: (d, { isNull }) => isNull(d.deletedAt),
-      columns: { id: true },
-    });
+    const [dentistToArchive] = await db
+      .select({ id: dentist.id })
+      .from(dentist)
+      .innerJoin(member, eq(dentist.memberId, member.id))
+      .where(
+        sql`${member.organizationId} = ${organizationId} AND ${dentist.deletedAt} IS NULL`
+      )
+      .limit(1);
     expect(dentistToArchive).toBeTruthy();
 
     const archiveResponse = await testRoute(app, 'DELETE', `/dentists/${dentistToArchive?.id}`);
     expect(archiveResponse.status).toBe(204);
 
     const newUser = await createTestUser(db);
+    const [newMember] = await db
+      .insert(member)
+      .values({
+        id: `member-restored-${Date.now()}`,
+        userId: newUser.id,
+        organizationId,
+        role: 'dentist',
+      })
+      .returning();
     const createResponse = await testRoute(app, 'POST', '/dentists', {
       body: {
-        userId: newUser.id,
+        memberId: newMember!.id,
         licenseNumber: 'RESTORED-SLOT',
+        phone: '+1234567890',
       },
     });
 
@@ -209,10 +233,18 @@ describe('Subscription Limits Enforcement', () => {
 
     const remainingPatients = SUBSCRIPTION.LIMITS.STARTER.maxPatients - currentPatients.length;
     if (remainingPatients > 0) {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const genCode = () => {
+        let code = '';
+        for (let i = 0; i < 8; i++) code += chars[Math.floor(Math.random() * chars.length)];
+        return code;
+      };
       const patientRows = Array.from({ length: remainingPatients }, (_, index) => ({
         firstName: 'Test',
         lastName: `Patient ${Date.now()}-${index}`,
         organizationId,
+        linkCode: genCode(),
+        linkToken: crypto.randomUUID(),
       }));
       await db.insert(patient).values(patientRows);
     }

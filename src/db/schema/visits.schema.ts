@@ -3,7 +3,6 @@ import {
   check,
   index,
   integer,
-  numeric,
   pgEnum,
   pgTable,
   text,
@@ -14,7 +13,7 @@ import {
 
 import { branch } from './branches.schema';
 import { dentist } from './dentists.schema';
-import { timestamps } from './helpers';
+import { monetary, timestamps } from './helpers';
 import { organization } from './organization.schema';
 import { patient } from './patients.schema';
 import { stockItem } from './stock.schema';
@@ -75,7 +74,7 @@ export const toothTreatment = pgTable(
     treatmentId: uuid('treatment_id')
       .notNull()
       .references(() => treatment.id, { onDelete: 'cascade' }),
-    priceOverride: numeric('price_override', { precision: 30, scale: 12 }),
+    priceOverride: monetary('price_override'),
     organizationId: text('organization_id')
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
@@ -115,7 +114,7 @@ export const visitStockItem = pgTable(
       .notNull()
       .references(() => stockItem.id, { onDelete: 'cascade' }),
     quantity: integer('quantity').notNull().default(1),
-    unitPrice: numeric('unit_price', { precision: 30, scale: 12 }).notNull(),
+    unitPrice: monetary('unit_price').notNull(),
     organizationId: text('organization_id')
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
