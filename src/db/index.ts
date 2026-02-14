@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { migrate } from 'drizzle-orm/postgres-js/migrator';
+
 import postgres from 'postgres';
 
 import { DATABASE } from '../config/constants';
@@ -97,13 +97,6 @@ export async function bootstrapDatabase(): Promise<void> {
     await db.execute(sql`CREATE EXTENSION IF NOT EXISTS pgcrypto`);
   } catch (error) {
     logger.warn('Could not ensure pgcrypto extension', error);
-  }
-
-  try {
-    await migrate(db, { migrationsFolder: './src/db/migrations' });
-  } catch (error) {
-    logger.error('Migration failed:', error);
-    process.exit(1);
   }
 
   const health = await checkDatabaseHealth();

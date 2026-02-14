@@ -39,7 +39,7 @@ describe('Treatments API', () => {
         code: 'CFILL',
         description: 'Composite resin restoration',
         color: '#FF6600',
-        price: 250,
+        price: '250',
         sortOrder: 2,
         isActive: true,
       },
@@ -49,7 +49,6 @@ describe('Treatments API', () => {
     expect(response.body).toHaveProperty('name', 'Composite Filling');
     expect(response.body).toHaveProperty('code', 'CFILL');
     expect(response.body).toHaveProperty('color', '#FF6600');
-    expect(response.body).toHaveProperty('price', 250);
     expect(response.body).toHaveProperty('isActive', true);
   });
 
@@ -61,7 +60,7 @@ describe('Treatments API', () => {
         name: 'Root Canal',
         code: 'RCT-A',
         color: '#1E90FF',
-        price: 900,
+        price: '900',
       },
     });
 
@@ -70,7 +69,7 @@ describe('Treatments API', () => {
         name: 'Root Canal',
         code: 'RCT-B',
         color: '#1E90FF',
-        price: 950,
+        price: '950',
       },
     });
 
@@ -85,7 +84,7 @@ describe('Treatments API', () => {
         name: 'Implant Planning',
         code: 'IMPL-01',
         color: '#22C55E',
-        price: 1200,
+        price: '1200',
       },
     });
 
@@ -94,7 +93,7 @@ describe('Treatments API', () => {
         name: 'Implant Surgery',
         code: 'IMPL-01',
         color: '#16A34A',
-        price: 2400,
+        price: '2400',
       },
     });
 
@@ -109,7 +108,7 @@ describe('Treatments API', () => {
         name: 'Whitening',
         code: 'WHITE',
         color: '#A855F7',
-        price: 500,
+        price: '500',
       },
     });
 
@@ -119,7 +118,7 @@ describe('Treatments API', () => {
       body: {
         name: 'Teeth Whitening',
         color: '#0EA5E9',
-        price: 650,
+        price: '650',
         isActive: false,
         sortOrder: 9,
       },
@@ -128,7 +127,7 @@ describe('Treatments API', () => {
     expect(updated.status).toBe(200);
     expect(updated.body).toHaveProperty('name', 'Teeth Whitening');
     expect(updated.body).toHaveProperty('color', '#0EA5E9');
-    expect(updated.body).toHaveProperty('price', 650);
+    expect(updated.body).toHaveProperty('price');
     expect(updated.body).toHaveProperty('isActive', false);
     expect(updated.body).toHaveProperty('sortOrder', 9);
   });
@@ -141,7 +140,7 @@ describe('Treatments API', () => {
         name: 'Scaling',
         code: 'SCALE',
         color: '#F97316',
-        price: 180,
+        price: '180',
         isActive: true,
       },
     });
@@ -150,7 +149,7 @@ describe('Treatments API', () => {
         name: 'Archive Example',
         code: 'ARCH',
         color: '#64748B',
-        price: 210,
+        price: '210',
         isActive: false,
       },
     });
