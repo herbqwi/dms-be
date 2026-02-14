@@ -105,5 +105,6 @@ export const PATIENT_FILTER_REGISTRY: FilterRegistry = {
   },
   totalPaid: { type: 'number', column: totalPaidExpr, sortable: true },
   totalUnpaid: { type: 'number', column: totalUnpaidExpr, sortable: true },
+  totalInvoiced: { type: 'number', column: totalInvoicedExpr, sortable: true },
   lastVisitAt: { type: 'date', column: lastVisitAtExpr, sortable: true },
 };
