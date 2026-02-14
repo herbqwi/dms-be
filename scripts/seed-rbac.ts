@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import {
   ACTIONS,
@@ -8,7 +8,7 @@ import {
   SYSTEM_ROLES,
 } from '../src/config/constants';
 import { db } from '../src/db';
-import { permission, role, rolePermission } from '../src/db/schema';
+import { memberPermission, permission, role, rolePermission } from '../src/db/schema';
 
 interface PermissionDefinition {
   name: string;
@@ -181,6 +181,87 @@ export async function assignPermissionsToRoles() {
   console.log(`✓ Permission assignment complete\n`);
 }
 
+const LEGACY_VISIT_PERMISSION_MAPPING: Record<string, string[]> = {
+  'visits:create': ['my_visits:create', 'other_visits:create'],
+  'visits:read': ['my_visits:read', 'other_visits:read'],
+  'visits:update': ['my_visits:update', 'other_visits:update'],
+  'visits:delete': ['my_visits:delete', 'other_visits:delete'],
+};
+
+export async function migrateVisitPermissions() {
+  console.log('🔄 Migrating legacy visits permissions...');
+
+  const legacyNames = Object.keys(LEGACY_VISIT_PERMISSION_MAPPING);
+  const legacyPerms = await db
+    .select({ id: permission.id, name: permission.name })
+    .from(permission)
+    .where(inArray(permission.name, legacyNames));
+
+  if (legacyPerms.length === 0) {
+    console.log('  - No legacy visit permissions found, skipping migration');
+    return;
+  }
+
+  for (const legacyPerm of legacyPerms) {
+    const newPermNames = LEGACY_VISIT_PERMISSION_MAPPING[legacyPerm.name];
+    if (!newPermNames) continue;
+
+    const newPerms = await db
+      .select({ id: permission.id, name: permission.name })
+      .from(permission)
+      .where(inArray(permission.name, newPermNames));
+
+    const rolePerms = await db
+      .select({ roleId: rolePermission.roleId })
+      .from(rolePermission)
+      .where(eq(rolePermission.permissionId, legacyPerm.id));
+
+    for (const rp of rolePerms) {
+      for (const newPerm of newPerms) {
+        const exists = await db.query.rolePermission.findFirst({
+          where: (rpTable, { and: a, eq: e }) =>
+            a(e(rpTable.roleId, rp.roleId), e(rpTable.permissionId, newPerm.id)),
+        });
+        if (!exists) {
+          await db.insert(rolePermission).values({
+            roleId: rp.roleId,
+            permissionId: newPerm.id,
+          });
+          console.log(`  ✓ Role ${rp.roleId}: ${legacyPerm.name} → ${newPerm.name}`);
+        }
+      }
+    }
+
+    const memberPerms = await db
+      .select({ memberId: memberPermission.memberId })
+      .from(memberPermission)
+      .where(eq(memberPermission.permissionId, legacyPerm.id));
+
+    for (const mp of memberPerms) {
+      for (const newPerm of newPerms) {
+        const exists = await db.query.memberPermission.findFirst({
+          where: (mpTable, { and: a, eq: e }) =>
+            a(e(mpTable.memberId, mp.memberId), e(mpTable.permissionId, newPerm.id)),
+        });
+        if (!exists) {
+          await db.insert(memberPermission).values({
+            memberId: mp.memberId,
+            permissionId: newPerm.id,
+          });
+          console.log(`  ✓ Member ${mp.memberId}: ${legacyPerm.name} → ${newPerm.name}`);
+        }
+      }
+    }
+
+    await db.delete(rolePermission).where(eq(rolePermission.permissionId, legacyPerm.id));
+    await db.delete(memberPermission).where(eq(memberPermission.permissionId, legacyPerm.id));
+    await db.delete(permission).where(eq(permission.id, legacyPerm.id));
+    console.log(`  ✓ Removed legacy permission: ${legacyPerm.name}`);
+  }
+
+  console.log('✓ Legacy visit permission migration complete\n');
+}
+
 async function main() {
   console.log('\n========================================');
   console.log('  RBAC Seed Script');
@@ -189,6 +270,7 @@ async function main() {
   try {
     await seedPermissions();
     await seedSystemRoles();
+    await migrateVisitPermissions();
     await assignPermissionsToRoles();
 
     console.log('========================================');

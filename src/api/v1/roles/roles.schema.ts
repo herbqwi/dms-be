@@ -70,6 +70,7 @@ export const myPermissionsResponseSchema = z.object({
   permissions: z.array(permissionEnum),
   role: z.string(),
   isOwner: z.boolean(),
+  dentistId: z.string().nullable(),
 });
 
 export const permissionGroupSchema = z.object({
