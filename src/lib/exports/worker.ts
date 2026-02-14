@@ -15,6 +15,7 @@ import {
   visit,
 } from '../../db/schema';
 import { triggerExportReadyNotification } from '../notification-triggers';
+import { broadcastDataInvalidation } from '../sse';
 import { mkdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -24,7 +25,7 @@ interface ExportDataset {
 }
 
 const EXPORT_ROOT = path.resolve(env.EXPORTS_DIR);
-const MIN_EXPORT_PROCESSING_TIME_MS = 200;
+const MIN_EXPORT_PROCESSING_TIME_MS = 1000;
 
 const sleep = async (ms: number): Promise<void> => {
   if (ms <= 0) {
@@ -584,13 +585,22 @@ const processClaimedExportJob = async (
       return;
     }
 
-    await triggerExportReadyNotification(db, job.createdByUserId, job.organizationId, {
-      exportId: job.id,
-      entityType: job.entityType,
-      format: job.format,
-      fileName,
-      rowCount: dataset.rows.length,
-    });
+    await Promise.all([
+      triggerExportReadyNotification(db, job.createdByUserId, job.organizationId, {
+        exportId: job.id,
+        entityType: job.entityType,
+        format: job.format,
+        fileName,
+        rowCount: dataset.rows.length,
+      }),
+      broadcastDataInvalidation(
+        job.createdByUserId,
+        job.organizationId,
+        'exports',
+        'updated',
+        job.id
+      ),
+    ]);
   } catch (error) {
     if (absolutePath) {
       await safelyDeleteFile(absolutePath);
