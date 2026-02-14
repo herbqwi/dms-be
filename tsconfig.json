@@ -1,14 +1,11 @@
 {
   "compilerOptions": {
-    // Language and Environment
     "target": "ES2022",
     "lib": ["ES2022"],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
     "jsxImportSource": "hono/jsx",
-
-    // Type Checking (Strict Mode)
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
@@ -18,35 +15,23 @@
     "exactOptionalPropertyTypes": false,
     "noImplicitReturns": true,
     "forceConsistentCasingInFileNames": true,
-
-    // Modules
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
     "allowSyntheticDefaultImports": true,
     "esModuleInterop": true,
     "isolatedModules": true,
-
-    // Emit
     "noEmit": true,
     "sourceMap": true,
     "declaration": true,
     "declarationMap": true,
     "removeComments": false,
-
-    // Interop Constraints
     "verbatimModuleSyntax": false,
     "allowJs": true,
-
-    // Type Acquisition
     "types": ["bun-types"],
-
-    // Paths (for cleaner imports - optional)
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
     },
-
-    // Advanced
     "skipLibCheck": true
   },
   "include": ["src/**/*", "tests/**/*", "scripts/**/*"],

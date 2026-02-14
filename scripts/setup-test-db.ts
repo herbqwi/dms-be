@@ -6,7 +6,7 @@ const DEFAULT_TEST_DB_URL = 'postgresql://dms_user:dms_password@localhost:5433/d
 
 const parseDbUrl = (url: string) => {
   const parsed = new URL(url);
-  const dbName = parsed.pathname.slice(1); // Remove leading slash
+  const dbName = parsed.pathname.slice(1);
   const baseUrl = `${parsed.protocol}//${parsed.username}:${parsed.password}@${parsed.host}/postgres`;
   return { dbName, baseUrl };
 };
@@ -19,18 +19,15 @@ const setupTestDb = async () => {
 
   const { dbName, baseUrl } = parseDbUrl(testDbUrl);
 
-  // Step 1: Connect to postgres (default db) to create the test database
   console.info(`Creating database "${dbName}" if it doesn't exist...`);
   const adminClient = postgres(baseUrl, { max: 1 });
 
   try {
-    // Check if database exists
     const result = await adminClient`
       SELECT 1 FROM pg_database WHERE datname = ${dbName}
     `;
 
     if (result.length === 0) {
-      // Database doesn't exist, create it
       await adminClient.unsafe(`CREATE DATABASE "${dbName}"`);
       console.info(`Database "${dbName}" created successfully!`);
     } else {
@@ -45,7 +42,6 @@ const setupTestDb = async () => {
 
   await adminClient.end();
 
-  // Step 2: Connect to the test database and run migrations
   console.info('Connecting to test database...');
   const client = postgres(testDbUrl, { max: 1 });
   const db = drizzle(client);

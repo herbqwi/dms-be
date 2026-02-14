@@ -90,7 +90,7 @@ const safelyDeleteFile = async (absolutePath: string): Promise<void> => {
   try {
     await unlink(absolutePath);
   } catch {
-    // Ignore cleanup failures.
+    void 0;
   }
 };
 

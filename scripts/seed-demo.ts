@@ -815,20 +815,17 @@ async function clearDemoData() {
     return;
   }
 
-  // Delete audit logs and notifications first (no cascading dependencies)
   await db.delete(schema.auditLog).where(eq(schema.auditLog.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted audit logs');
 
   await db.delete(schema.notification).where(eq(schema.notification.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted notifications');
 
-  // Delete patient attachments
   await db
     .delete(schema.patientAttachment)
     .where(eq(schema.patientAttachment.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted patient attachments');
 
-  // Delete expenses (expense_items cascade from expense delete)
   await db.delete(schema.expense).where(eq(schema.expense.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted expenses');
 
@@ -842,7 +839,6 @@ async function clearDemoData() {
   await db.delete(schema.stockItem).where(eq(schema.stockItem.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted stock items');
 
-  // Delete payments before invoices (payment_distributions cascade from payment delete)
   await db.delete(schema.payment).where(eq(schema.payment.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted payments');
 
@@ -882,7 +878,6 @@ async function clearDemoData() {
   await db.delete(schema.member).where(eq(schema.member.organizationId, DEMO_ORG_ID));
   console.log('  ✓ Deleted members');
 
-  // Delete demo users, their sessions, and accounts
   const demoUsers = await db.query.user.findMany({
     where: (users, { like }) => like(users.email, '%@demo.com'),
     columns: { id: true, email: true },
@@ -926,7 +921,6 @@ async function main() {
       process.exit(1);
     }
 
-    // Ensure permissions and system roles exist (idempotent)
     console.log('🔐 Ensuring RBAC (permissions & roles) are seeded...\n');
     await seedPermissions();
     await seedSystemRoles();

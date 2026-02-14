@@ -36,7 +36,6 @@ export const createApp = () => {
     defaultHook: validationHook,
   });
 
-  // --- Security & request metadata ---
   app.use(
     '*',
     secureHeaders({
@@ -47,11 +46,7 @@ export const createApp = () => {
   );
   app.use('*', requestId());
   app.use('*', timing());
-
-  // --- Logging ---
   app.use('*', requestLogger());
-
-  // --- CORS ---
   app.use(
     '*',
     cors({
@@ -60,7 +55,6 @@ export const createApp = () => {
     })
   );
 
-  // --- Caching (skip SSE streams) ---
   app.use('*', async (c, next) => {
     if (c.req.path.endsWith('/stream')) {
       return next();
@@ -68,18 +62,13 @@ export const createApp = () => {
     return etag()(c, next);
   });
 
-  // --- Development helpers ---
   if (env.NODE_ENV === 'development') {
     app.use('*', prettyJSON());
   }
 
-  // --- Rate limiting (auth endpoints) ---
   app.use('/api/auth/*', rateLimiter());
-
-  // --- Session resolution ---
   app.use('*', sessionMiddleware);
 
-  // --- Auth handler ---
   app.on(['POST', 'GET'], '/api/auth/*', async (c) => {
     const isSetActive =
       c.req.path === '/api/auth/organization/set-active' && c.req.method === 'POST';
@@ -97,22 +86,17 @@ export const createApp = () => {
     return response;
   });
 
-  // --- Realtime invalidation (after session, before routes) ---
   app.use('/api/v1/*', realtimeInvalidation);
 
-  // --- API routes ---
   const v1Router = createV1Routes(db);
   app.route('/api/v1', v1Router);
 
-  // --- OpenAPI & Swagger docs ---
   app.get('/api/openapi.json', async (c) => {
     const { generateCombinedOpenAPISchema } = await import('./lib/openapi');
     const combinedSchema = await generateCombinedOpenAPISchema(v1Router);
     return c.json(combinedSchema);
   });
   app.get('/api-docs', swaggerUI({ url: '/api/openapi.json' }));
-
-  // --- Error handling ---
   app.onError(errorHandler);
   app.notFound(notFoundHandler);
 

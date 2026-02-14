@@ -57,9 +57,7 @@ class ExportJobRunner {
 
     this.processing = true;
     try {
-      while (await processNextExportJob(this.db)) {
-        // Keep processing until queue is drained.
-      }
+      while (await processNextExportJob(this.db)) {}
     } finally {
       this.processing = false;
     }

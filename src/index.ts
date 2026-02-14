@@ -6,16 +6,13 @@ import { startConversionRunner, stopConversionRunner } from './lib/currency-conv
 import { startExportJobRunner, stopExportJobRunner } from './lib/exports/runner';
 import { startScheduledJobs, stopScheduledJobs } from './lib/scheduled-jobs';
 
-// --- Bootstrap database ---
 logger.info(`Environment: ${env.NODE_ENV}`);
 logger.info(`Log Level: ${env.LOG_LEVEL}`);
 
 await bootstrapDatabase();
 
-// --- Create app ---
 const app = createApp();
 
-// --- Start server ---
 const port = parseInt(env.PORT, 10);
 const host = env.HOST;
 
@@ -33,7 +30,6 @@ startScheduledJobs(db);
 await startExportJobRunner(db);
 startConversionRunner(db);
 
-// --- Graceful shutdown ---
 const SHUTDOWN_TIMEOUT = 30000;
 
 const shutdown = async (signal: string) => {

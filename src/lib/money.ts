@@ -69,11 +69,6 @@ export const toDecimalString = (value: string | number | null | undefined): stri
   return str;
 };
 
-/**
- * Normalize a PostgreSQL numeric value by stripping trailing zeros.
- * Converts "12799.000000000000" → "12799" and "10.500000000000" → "10.5".
- * Returns a number type for JSON responses.
- */
 export const normalizeNumeric = (value: string | number | null | undefined): number => {
   if (value === null || value === undefined) {
     return 0;

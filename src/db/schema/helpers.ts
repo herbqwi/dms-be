@@ -1,11 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { numeric, timestamp } from 'drizzle-orm/pg-core';
 
-/**
- * Creates a monetary/numeric column that returns `number` instead of `string`.
- * PostgreSQL `numeric(30,12)` returns strings like "12799.000000000000" —
- * this wrapper converts them to proper JS numbers.
- */
 export const monetaryNumeric = (name: string) =>
   numeric(name, { precision: 30, scale: 12 }).$type<number>().notNull().default(sql`0`);
 

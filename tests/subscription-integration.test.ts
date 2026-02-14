@@ -425,9 +425,8 @@ describe('Subscription Limit Logic Tests', () => {
     });
 
     test('should have access with past_due during grace period', async () => {
-      // Set periodEnd to recent past (within grace period)
       const recentPast = new Date();
-      recentPast.setDate(recentPast.getDate() - 1); // 1 day ago
+      recentPast.setDate(recentPast.getDate() - 1);
 
       await db
         .update(subscription)
@@ -441,9 +440,8 @@ describe('Subscription Limit Logic Tests', () => {
     });
 
     test('should lose access with past_due after grace period', async () => {
-      // Set periodEnd to long ago (after grace period)
       const longAgo = new Date();
-      longAgo.setDate(longAgo.getDate() - 30); // 30 days ago
+      longAgo.setDate(longAgo.getDate() - 30);
 
       await db
         .update(subscription)
@@ -501,7 +499,7 @@ describe('Better Auth API Integration', () => {
         await db.delete(user).where(eq(user.id, testUserId));
       }
     } catch {
-      // Expected in tests
+      void 0;
     }
   });
 
