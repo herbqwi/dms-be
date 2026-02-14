@@ -3,7 +3,6 @@ import {
   check,
   index,
   integer,
-  numeric,
   pgEnum,
   pgTable,
   text,
@@ -13,7 +12,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { dentist } from './dentists.schema';
-import { timestamps } from './helpers';
+import { monetary, timestamps } from './helpers';
 import { organization } from './organization.schema';
 import { patient } from './patients.schema';
 import { visit } from './visits.schema';
@@ -42,7 +41,7 @@ export const invoice = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
-    totalAmount: numeric('total_amount', { precision: 30, scale: 12 }).notNull().default('0'),
+    totalAmount: monetary('total_amount').notNull().default('0'),
     status: invoiceStatusEnum('status').notNull().default('pending'),
     dueDate: timestamp('due_date', { withTimezone: true }),
     notes: text('notes'),
@@ -69,7 +68,7 @@ export const payment = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
     paymentNumber: integer('payment_number').notNull(),
-    amount: numeric('amount', { precision: 30, scale: 12 }).notNull(),
+    amount: monetary('amount').notNull(),
     paymentMethod: text('payment_method'),
     reference: text('reference'),
     notes: text('notes'),
@@ -94,10 +93,10 @@ export const paymentDistribution = pgTable(
     visitId: uuid('visit_id').references(() => visit.id, {
       onDelete: 'set null',
     }),
-    amount: numeric('amount', { precision: 30, scale: 12 }).notNull(),
+    amount: monetary('amount').notNull(),
     commissionRate: integer('commission_rate').notNull(),
-    dentistShare: numeric('dentist_share', { precision: 30, scale: 12 }).notNull(),
-    clinicShare: numeric('clinic_share', { precision: 30, scale: 12 }).notNull(),
+    dentistShare: monetary('dentist_share').notNull(),
+    clinicShare: monetary('clinic_share').notNull(),
     ...timestamps,
   },
   (table) => [

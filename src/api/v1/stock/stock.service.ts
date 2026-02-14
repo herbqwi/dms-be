@@ -5,6 +5,7 @@ import type { Database } from '../../../db';
 import { branch, branchStock, expense, expenseItem, stockItem } from '../../../db/schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import { buildSimpleConditions, compileFilteredQuery } from '../../../lib/filters';
+import { toDecimalString } from '../../../lib/money';
 import {
   calculateOffset,
   createPaginatedResponse,
@@ -519,7 +520,7 @@ export class StockService {
         const expenseItems = input.items.map((item) => {
           const stockItemData = stockItemMap.get(item.stockItemId);
           const unitPrice = stockItemData?.assetValue ?? '0';
-          const totalPrice = String(parseFloat(unitPrice) * item.quantity);
+          const totalPrice = toDecimalString(parseFloat(unitPrice) * item.quantity);
           return {
             stockItemId: item.stockItemId,
             quantity: item.quantity,
