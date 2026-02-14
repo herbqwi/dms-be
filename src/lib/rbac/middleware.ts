@@ -53,6 +53,16 @@ export const checkPermission = (c: Context, permission: string): void => {
   }
 };
 
+export const checkAnyPermission = (c: Context, requiredPermissions: string[]): void => {
+  const permissions = c.get('permissions') as PermissionSet | undefined;
+
+  if (!permissions || !hasAnyPermission(permissions, requiredPermissions)) {
+    throw new ForbiddenException(
+      `${RBAC_MESSAGES.INSUFFICIENT_PERMISSIONS}. Required one of: ${requiredPermissions.join(', ')}`
+    );
+  }
+};
+
 export const canAccess = (c: Context, permission: string): boolean => {
   const permissions = c.get('permissions') as PermissionSet | undefined;
   return permissions ? hasPermission(permissions, permission) : false;

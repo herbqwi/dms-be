@@ -3,7 +3,7 @@ import type { Context } from 'hono';
 import type { AppVariables, SubscriptionCache } from '../types/hono';
 import { ensureOrganizationAccess } from './access-control';
 import { BadRequestException } from './exceptions';
-import { checkPermission } from './rbac';
+import { checkAnyPermission, checkPermission } from './rbac';
 
 export const withOrganizationAndPermission = (
   c: Context<{ Variables: AppVariables }>,
@@ -12,6 +12,16 @@ export const withOrganizationAndPermission = (
   const activeOrganizationId = c.get('activeOrganizationId');
   const organizationId = ensureOrganizationAccess(activeOrganizationId);
   checkPermission(c, permission);
+  return organizationId;
+};
+
+export const withOrganizationAndAnyPermission = (
+  c: Context<{ Variables: AppVariables }>,
+  permissions: string[]
+): string => {
+  const activeOrganizationId = c.get('activeOrganizationId');
+  const organizationId = ensureOrganizationAccess(activeOrganizationId);
+  checkAnyPermission(c, permissions);
   return organizationId;
 };
 
