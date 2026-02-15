@@ -2,6 +2,7 @@ import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { branch, expense, expenseItem, stockItem } from '../../../db/schema';
+import { monetaryMapper } from '../../../db/schema/helpers';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import { buildSimpleConditions, compileFilteredQuery } from '../../../lib/filters';
 import { toDecimalString } from '../../../lib/money';
@@ -70,9 +71,45 @@ export class ExpensesService {
       this.db.select({ count: sql<number>`count(*)::integer` }).from(expense).where(whereClause),
     ]);
 
-    const serializedExpenses = expenses.map((row) =>
-      this.serializeExpense(row.expense, row.branchName)
-    );
+    const expenseIds = expenses.map((row) => row.expense.id);
+
+    const allItems =
+      expenseIds.length > 0
+        ? await this.db
+            .select({
+              expenseItem: expenseItem,
+              stockItemName: stockItem.name,
+            })
+            .from(expenseItem)
+            .leftJoin(stockItem, eq(expenseItem.stockItemId, stockItem.id))
+            .where(inArray(expenseItem.expenseId, expenseIds))
+        : [];
+
+    const itemsByExpenseId = new Map<string, typeof allItems>();
+    for (const row of allItems) {
+      const existing = itemsByExpenseId.get(row.expenseItem.expenseId) ?? [];
+      existing.push(row);
+      itemsByExpenseId.set(row.expenseItem.expenseId, existing);
+    }
+
+    const serializedExpenses = expenses.map((row) => {
+      const items = (itemsByExpenseId.get(row.expense.id) ?? []).map((itemRow) => ({
+        id: itemRow.expenseItem.id,
+        expenseId: itemRow.expenseItem.expenseId,
+        stockItemId: itemRow.expenseItem.stockItemId,
+        stockItemName: itemRow.stockItemName ?? undefined,
+        quantity: itemRow.expenseItem.quantity,
+        unitPrice: itemRow.expenseItem.unitPrice,
+        totalPrice: itemRow.expenseItem.totalPrice,
+        createdAt: itemRow.expenseItem.createdAt,
+        updatedAt: itemRow.expenseItem.updatedAt,
+      }));
+
+      return {
+        ...this.serializeExpense(row.expense, row.branchName),
+        items,
+      };
+    });
 
     return createPaginatedResponse(serializedExpenses, countResult[0]?.count ?? 0, page, limit);
   }
@@ -215,7 +252,9 @@ export class ExpensesService {
   async getTotalExpenses(organizationId: string, startDate: Date, endDate: Date): Promise<string> {
     const [result] = await this.db
       .select({
-        total: sql<string>`COALESCE(SUM(${expense.totalAmount}), 0)::numeric(30,12)`.as('total'),
+        total: sql<string>`COALESCE(SUM(${expense.totalAmount}), 0)::numeric(30,12)`
+          .mapWith(monetaryMapper)
+          .as('total'),
       })
       .from(expense)
       .where(

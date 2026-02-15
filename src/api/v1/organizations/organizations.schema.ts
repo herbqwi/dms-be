@@ -139,6 +139,25 @@ export const confirmTransferResponseSchema = z.object({
 export type ConfirmTransferBody = z.infer<typeof confirmTransferBodySchema>;
 export type ConfirmTransferResponse = z.infer<typeof confirmTransferResponseSchema>;
 
+export const inviteByCodeBodySchema = z.object({
+  invitationCode: z.string().min(1).max(10),
+  role: z.string().min(1),
+  organizationId: z.string().min(1),
+  teamId: z.string().optional(),
+});
+
+export const inviteByCodeResponseSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  organizationId: z.string(),
+  role: z.string(),
+  status: z.string(),
+  expiresAt: z.string(),
+});
+
+export type InviteByCodeBody = z.infer<typeof inviteByCodeBodySchema>;
+export type InviteByCodeResponse = z.infer<typeof inviteByCodeResponseSchema>;
+
 export const createCurrencyConversionBodySchema = z.object({
   targetCurrency: z.enum(CURRENCY.SUPPORTED).openapi({
     description: 'Target currency to convert to',

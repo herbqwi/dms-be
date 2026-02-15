@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -48,6 +49,10 @@ export const visit = pgTable(
       .references(() => organization.id, { onDelete: 'cascade' }),
     title: text('title'),
     notes: text('notes'),
+    treatmentPriceOverrides: jsonb('treatment_price_overrides')
+      .$type<Record<string, number>>()
+      .notNull()
+      .default({}),
     status: visitStatusEnum('status').notNull().default('draft'),
     scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
     endTime: timestamp('end_time', { withTimezone: true }),

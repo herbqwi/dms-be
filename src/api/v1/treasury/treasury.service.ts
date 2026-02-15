@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 import { toDecimalString } from '../../../lib/money';
 
 import type { Database } from '../../../db';
+import { monetaryMapper } from '../../../db/schema/helpers';
 import {
   dentist,
   expense,
@@ -138,10 +139,10 @@ export class TreasuryService {
         ), 0) AS total_expenses
     `);
 
-    const totalRevenue = result?.total_revenue ?? '0';
-    const clinicRevenue = result?.clinic_revenue ?? '0';
-    const dentistPayouts = result?.dentist_payouts ?? '0';
-    const totalExpenses = result?.total_expenses ?? '0';
+    const totalRevenue = toDecimalString(result?.total_revenue);
+    const clinicRevenue = toDecimalString(result?.clinic_revenue);
+    const dentistPayouts = toDecimalString(result?.dentist_payouts);
+    const totalExpenses = toDecimalString(result?.total_expenses);
     const netClinicRevenue = toDecimalString(parseFloat(clinicRevenue) - parseFloat(totalExpenses));
 
     return {
@@ -186,9 +187,9 @@ export class TreasuryService {
         dentistName: sql<string>`${user.name}`.as('dentist_name'),
         commissionRate: dentist.commissionRate,
         totalEarnings:
-          sql<string>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::numeric(30,12)`.as(
-            'total_earnings'
-          ),
+          sql<string>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::numeric(30,12)`
+            .mapWith(monetaryMapper)
+            .as('total_earnings'),
         visitCount: sql<number>`COUNT(DISTINCT ${paymentDistribution.visitId})::integer`.as(
           'visit_count'
         ),
@@ -252,13 +253,13 @@ export class TreasuryService {
         totalAmount: payment.amount,
         receivedAt: payment.receivedAt,
         clinicShare:
-          sql<string>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::numeric(30,12)`.as(
-            'clinic_share'
-          ),
+          sql<string>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::numeric(30,12)`
+            .mapWith(monetaryMapper)
+            .as('clinic_share'),
         dentistShare:
-          sql<string>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::numeric(30,12)`.as(
-            'dentist_share'
-          ),
+          sql<string>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::numeric(30,12)`
+            .mapWith(monetaryMapper)
+            .as('dentist_share'),
       })
       .from(payment)
       .innerJoin(invoice, eq(payment.invoiceId, invoice.id))

@@ -105,6 +105,29 @@ function parseMonetaryNumber(value: string | number): number {
   return typeof value === 'number' ? value : Number.parseFloat(value);
 }
 
+function normalizeTreatmentPriceOverrides(
+  overrides: unknown
+): Record<string, number> {
+  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) {
+    return {};
+  }
+
+  const normalized: Record<string, number> = {};
+  for (const [treatmentId, rawPrice] of Object.entries(
+    overrides as Record<string, unknown>
+  )) {
+    if (!treatmentId) continue;
+    if (typeof rawPrice !== 'number' && typeof rawPrice !== 'string') continue;
+
+    const parsedPrice = parseMonetaryNumber(rawPrice);
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) continue;
+
+    normalized[treatmentId] = parsedPrice;
+  }
+
+  return normalized;
+}
+
 interface VisitWindow {
   start: Date;
   end: Date;
@@ -238,7 +261,10 @@ export class VisitsService {
           organizationId,
           title: resolvedTitle,
           notes: input.notes ?? null,
-          status: 'draft',
+          treatmentPriceOverrides: normalizeTreatmentPriceOverrides(
+            input.treatmentPriceOverrides
+          ),
+          status: scheduledAt ? 'scheduled' : 'draft',
           scheduledAt,
           endTime,
         })
@@ -282,6 +308,7 @@ export class VisitsService {
         organizationId: visit.organizationId,
         title: visit.title,
         notes: visit.notes,
+        treatmentPriceOverrides: visit.treatmentPriceOverrides,
         status: visit.status,
         scheduledAt: visit.scheduledAt,
         endTime: visit.endTime,
@@ -441,6 +468,9 @@ export class VisitsService {
         organizationId: v.organizationId,
         title: this.resolveVisitTitle(v.title, v.patientFirstName, v.patientLastName),
         notes: v.notes,
+        treatmentPriceOverrides: normalizeTreatmentPriceOverrides(
+          v.treatmentPriceOverrides
+        ),
         status: computeEffectiveStatus(v.status),
         scheduledAt: v.scheduledAt,
         endTime: v.endTime,
@@ -528,6 +558,7 @@ export class VisitsService {
         organizationId: visit.organizationId,
         title: visit.title,
         notes: visit.notes,
+        treatmentPriceOverrides: visit.treatmentPriceOverrides,
         status: visit.status,
         scheduledAt: visit.scheduledAt,
         endTime: visit.endTime,
@@ -683,6 +714,9 @@ export class VisitsService {
         organizationId: v.organizationId,
         title: this.resolveVisitTitle(v.title, v.patientFirstName, v.patientLastName),
         notes: v.notes,
+        treatmentPriceOverrides: normalizeTreatmentPriceOverrides(
+          v.treatmentPriceOverrides
+        ),
         status: computeEffectiveStatus(v.status),
         scheduledAt: v.scheduledAt,
         endTime: v.endTime,
@@ -713,6 +747,7 @@ export class VisitsService {
         organizationId: visit.organizationId,
         title: visit.title,
         notes: visit.notes,
+        treatmentPriceOverrides: visit.treatmentPriceOverrides,
         status: visit.status,
         scheduledAt: visit.scheduledAt,
         endTime: visit.endTime,
@@ -817,6 +852,9 @@ export class VisitsService {
       organizationId: v.organizationId,
       title: this.resolveVisitTitle(v.title, v.patientFirstName, v.patientLastName),
       notes: v.notes,
+      treatmentPriceOverrides: normalizeTreatmentPriceOverrides(
+        v.treatmentPriceOverrides
+      ),
       status: computeEffectiveStatus(v.status),
       scheduledAt: v.scheduledAt,
       endTime: v.endTime,
@@ -842,6 +880,11 @@ export class VisitsService {
     const updateData: Record<string, unknown> = {};
     if (input.title !== undefined) updateData.title = input.title;
     if (input.notes !== undefined) updateData.notes = input.notes;
+    if (input.treatmentPriceOverrides !== undefined) {
+      updateData.treatmentPriceOverrides = normalizeTreatmentPriceOverrides(
+        input.treatmentPriceOverrides
+      );
+    }
     if (input.scheduledAt !== undefined) updateData.scheduledAt = input.scheduledAt;
     if (input.endTime !== undefined) updateData.endTime = input.endTime;
     if (input.dentistId !== undefined) updateData.dentistId = input.dentistId;
@@ -903,7 +946,8 @@ export class VisitsService {
         visitId,
         toothNumber: input.toothNumber,
         treatmentId: input.treatmentId,
-        priceOverride: input.priceOverride ?? null,
+        priceOverride:
+          input.priceOverride != null ? String(input.priceOverride) : null,
         organizationId,
       })
       .returning();
@@ -956,7 +1000,10 @@ export class VisitsService {
 
     await this.db
       .update(toothTreatment)
-      .set({ priceOverride: input.priceOverride ?? null })
+      .set({
+        priceOverride:
+          input.priceOverride != null ? String(input.priceOverride) : null
+      })
       .where(eq(toothTreatment.id, toothTreatmentId));
 
     const rows = await this.db
@@ -1327,7 +1374,10 @@ export class VisitsService {
             organizationId,
             title: resolvedTitle,
             notes: createInput.notes ?? null,
-            status: 'draft',
+            treatmentPriceOverrides: normalizeTreatmentPriceOverrides(
+              createInput.treatmentPriceOverrides
+            ),
+            status: scheduledAt ? 'scheduled' : 'draft',
             scheduledAt,
             endTime,
           })
@@ -1343,6 +1393,11 @@ export class VisitsService {
         const updateData: Record<string, unknown> = {};
         if (body.title !== undefined) updateData.title = body.title;
         if (body.notes !== undefined) updateData.notes = body.notes;
+        if (body.treatmentPriceOverrides !== undefined) {
+          updateData.treatmentPriceOverrides = normalizeTreatmentPriceOverrides(
+            body.treatmentPriceOverrides
+          );
+        }
         if (body.scheduledAt !== undefined) updateData.scheduledAt = body.scheduledAt;
         if (body.endTime !== undefined) updateData.endTime = body.endTime;
         if (body.dentistId !== undefined) updateData.dentistId = body.dentistId;
@@ -1379,7 +1434,8 @@ export class VisitsService {
             visitId,
             toothNumber: body.toothNumber,
             treatmentId: body.treatmentId,
-            priceOverride: body.priceOverride ?? null,
+            priceOverride:
+              body.priceOverride != null ? String(body.priceOverride) : null,
             organizationId,
           });
         }

@@ -11,6 +11,7 @@ import {
   treatment,
   visit,
 } from '../../../db/schema';
+import { monetaryMapper } from '../../../db/schema/helpers';
 import { BadRequestException } from '../../../lib/exceptions';
 import { buildSimpleConditions, compileFilteredQuery } from '../../../lib/filters';
 import { toDecimalString } from '../../../lib/money';
@@ -363,7 +364,11 @@ export class InvoicesService {
     }
 
     const [currentPaidResult] = await this.db
-      .select({ total: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)` })
+      .select({
+        total: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`.mapWith(
+          monetaryMapper
+        ),
+      })
       .from(payment)
       .where(eq(payment.invoiceId, invoiceId));
     const currentPaidAmount = currentPaidResult?.total ?? '0';
@@ -501,7 +506,11 @@ export class InvoicesService {
       await tx.delete(payment).where(eq(payment.id, paymentId));
 
       const [paidResult] = await tx
-        .select({ total: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)` })
+        .select({
+          total: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`.mapWith(
+            monetaryMapper
+          ),
+        })
         .from(payment)
         .where(eq(payment.invoiceId, invoiceId));
       const newPaidAmount = Number(paidResult?.total ?? '0');

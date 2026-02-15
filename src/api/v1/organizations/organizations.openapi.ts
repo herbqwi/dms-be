@@ -16,6 +16,8 @@ import {
   deleteMemberParamsSchema,
   deleteMemberResponseSchema,
   eligibleOwnersResponseSchema,
+  inviteByCodeBodySchema,
+  inviteByCodeResponseSchema,
   organizationListResponseSchema,
   requestTransferOtpBodySchema,
   requestTransferOtpResponseSchema,
@@ -235,6 +237,50 @@ export const confirmTransferRoute = createRoute({
     403: {
       description: 'Forbidden (not the owner)',
       content: { 'application/json': { schema: forbiddenErrorSchema } },
+    },
+  },
+  security: [{ cookieAuth: [] }],
+});
+
+export const inviteByCodeRoute = createRoute({
+  method: 'post',
+  path: '/invite-by-code',
+  tags,
+  summary: 'Invite a member by invitation code',
+  description: 'Looks up a user by their invitation code and creates an invitation for them',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: inviteByCodeBodySchema,
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: 'Invitation created',
+      content: {
+        'application/json': {
+          schema: inviteByCodeResponseSchema,
+        },
+      },
+    },
+    400: {
+      description: 'Bad request (cannot invite yourself)',
+      content: { 'application/json': { schema: badRequestErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: unauthorizedErrorSchema } },
+    },
+    404: {
+      description: 'User not found with the provided invitation code',
+      content: { 'application/json': { schema: notFoundErrorSchema } },
+    },
+    409: {
+      description: 'User is already a member or has a pending invitation',
+      content: { 'application/json': { schema: conflictErrorSchema } },
     },
   },
   security: [{ cookieAuth: [] }],

@@ -14,6 +14,7 @@ import {
   paymentDistribution,
   visit,
 } from '../../db/schema';
+import { monetaryMapper } from '../../db/schema/helpers';
 import { triggerExportReadyNotification } from '../notification-triggers';
 import { broadcastDataInvalidationToOrganization } from '../sse';
 import { mkdir, unlink } from 'node:fs/promises';
@@ -153,9 +154,9 @@ const buildPaymentsDataset = async (
       invoiceStatus: invoice.status,
       invoiceTotalAmount: invoice.totalAmount,
       invoicePaidAmount:
-        sql<string>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::numeric(30,12)`.as(
-          'invoice_paid_amount'
-        ),
+        sql<string>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::numeric(30,12)`
+          .mapWith(monetaryMapper)
+          .as('invoice_paid_amount'),
       invoiceDueDate: invoice.dueDate,
       patientId: patient.id,
       patientCustomId: patient.customId,
@@ -192,17 +193,17 @@ const buildPaymentsDataset = async (
       .select({
         paymentId: paymentDistribution.paymentId,
         totalAmount:
-          sql<string>`COALESCE(SUM(${paymentDistribution.amount}), 0)::numeric(30,12)`.as(
-            'total_amount'
-          ),
+          sql<string>`COALESCE(SUM(${paymentDistribution.amount}), 0)::numeric(30,12)`
+            .mapWith(monetaryMapper)
+            .as('total_amount'),
         dentistShareTotal:
-          sql<string>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::numeric(30,12)`.as(
-            'dentist_share_total'
-          ),
+          sql<string>`COALESCE(SUM(${paymentDistribution.dentistShare}), 0)::numeric(30,12)`
+            .mapWith(monetaryMapper)
+            .as('dentist_share_total'),
         clinicShareTotal:
-          sql<string>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::numeric(30,12)`.as(
-            'clinic_share_total'
-          ),
+          sql<string>`COALESCE(SUM(${paymentDistribution.clinicShare}), 0)::numeric(30,12)`
+            .mapWith(monetaryMapper)
+            .as('clinic_share_total'),
       })
       .from(paymentDistribution)
       .where(inArray(paymentDistribution.paymentId, paymentIds))
@@ -323,9 +324,9 @@ const buildInvoicesDataset = async (
       invoiceStatus: invoice.status,
       invoiceTotalAmount: invoice.totalAmount,
       invoicePaidAmount:
-        sql<string>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::numeric(30,12)`.as(
-          'invoice_paid_amount'
-        ),
+        sql<string>`COALESCE((SELECT SUM(p2.amount) FROM payment p2 WHERE p2.invoice_id = ${invoice.id}), 0)::numeric(30,12)`
+          .mapWith(monetaryMapper)
+          .as('invoice_paid_amount'),
       invoiceDueDate: invoice.dueDate,
       invoiceNotes: invoice.notes,
       invoiceCreatedAt: invoice.createdAt,
@@ -364,9 +365,9 @@ const buildInvoicesDataset = async (
       .select({
         invoiceId: payment.invoiceId,
         paymentCount: sql<number>`COUNT(*)::integer`.as('payment_count'),
-        paymentTotalAmount: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`.as(
-          'payment_total_amount'
-        ),
+        paymentTotalAmount: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`
+          .mapWith(monetaryMapper)
+          .as('payment_total_amount'),
         lastPaymentReceivedAt: sql<Date | null>`MAX(${payment.receivedAt})`.as(
           'last_payment_received_at'
         ),

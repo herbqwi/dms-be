@@ -12,6 +12,7 @@ import {
 import { and, count, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
+import { monetaryMapper } from '../../../db/schema/helpers';
 import { toDecimalString } from '../../../lib/money';
 import {
   branch,
@@ -67,7 +68,9 @@ export class DashboardService {
       const [[revenueStats], [invoiceStats], [activeVisitsResult]] = await Promise.all([
         this.db
           .select({
-            total: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`.as('total'),
+            total: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`
+              .mapWith(monetaryMapper)
+              .as('total'),
             paymentsCount: count(),
           })
           .from(payment)
@@ -85,7 +88,9 @@ export class DashboardService {
             count: count(),
             total: sql<string>`GREATEST(COALESCE(SUM(
                 ${invoice.totalAmount} - COALESCE((SELECT SUM(p.amount) FROM payment p WHERE p.invoice_id = ${invoice.id}), 0)
-              ), 0), 0)::numeric(30,12)`.as('total'),
+              ), 0), 0)::numeric(30,12)`
+              .mapWith(monetaryMapper)
+              .as('total'),
           })
           .from(invoice)
           .innerJoin(visit, eq(invoice.visitId, visit.id))
@@ -266,7 +271,9 @@ export class DashboardService {
       this.db
         .select({
           periodStart: sql<string>`${paymentPeriodExpr}`.as('period_start'),
-          amount: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`.as('amount'),
+          amount: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`
+            .mapWith(monetaryMapper)
+            .as('amount'),
         })
         .from(payment)
         .innerJoin(invoice, eq(payment.invoiceId, invoice.id))
@@ -282,9 +289,9 @@ export class DashboardService {
       this.db
         .select({
           periodStart: sql<string>`${expensePeriodExpr}`.as('period_start'),
-          amount: sql<string>`COALESCE(SUM(${expense.totalAmount}), 0)::numeric(30,12)`.as(
-            'amount'
-          ),
+          amount: sql<string>`COALESCE(SUM(${expense.totalAmount}), 0)::numeric(30,12)`
+            .mapWith(monetaryMapper)
+            .as('amount'),
         })
         .from(expense)
         .where(
@@ -345,9 +352,9 @@ export class DashboardService {
     const [[salesResult], [unpaidResult]] = await Promise.all([
       this.db
         .select({
-          totalAmount: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`.as(
-            'totalAmount'
-          ),
+          totalAmount: sql<string>`COALESCE(SUM(${payment.amount}), 0)::numeric(30,12)`
+            .mapWith(monetaryMapper)
+            .as('totalAmount'),
           paymentCount: count(),
         })
         .from(payment)
@@ -364,7 +371,9 @@ export class DashboardService {
         .select({
           totalUnpaid: sql<string>`GREATEST(COALESCE(SUM(
               ${invoice.totalAmount} - COALESCE((SELECT SUM(p.amount) FROM payment p WHERE p.invoice_id = ${invoice.id}), 0)
-            ), 0), 0)::numeric(30,12)`.as('totalUnpaid'),
+            ), 0), 0)::numeric(30,12)`
+            .mapWith(monetaryMapper)
+            .as('totalUnpaid'),
         })
         .from(invoice)
         .innerJoin(visit, eq(invoice.visitId, visit.id))

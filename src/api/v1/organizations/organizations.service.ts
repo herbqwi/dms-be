@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, ilike, isNull, ne, or } from 'drizzle-orm';
 
-import { ERROR_CODES, SYSTEM_ROLES } from '../../../config/constants';
+import { ERROR_CODES, ORGANIZATION, SYSTEM_ROLES } from '../../../config/constants';
 import type { Database } from '../../../db';
 import {
   currencyConversionBatch,
@@ -21,7 +21,10 @@ import {
 import { validateConversionRate } from '../../../lib/money';
 import { calculateOffset, calculateTotalPages } from '../../../lib/pagination';
 import { sendEmail } from '../../../services/email';
-import { getOwnershipTransferOtpTemplate } from '../../../services/email-templates';
+import {
+  getOrganizationInviteTemplate,
+  getOwnershipTransferOtpTemplate,
+} from '../../../services/email-templates';
 import { archiveDentistProfile } from '../dentists/dentists.archive';
 import type {
   ConfirmTransferResponse,
@@ -29,6 +32,8 @@ import type {
   CurrencyConversionBatchResponse,
   DeleteMemberResponse,
   EligibleOwnersResponse,
+  InviteByCodeBody,
+  InviteByCodeResponse,
   OrganizationWithOwner,
   RequestTransferOtpResponse,
   StaffPaginatedResponse,
@@ -226,6 +231,118 @@ export class OrganizationsService {
         hasNextPage: page < totalPages,
         hasPrevPage: page > 1,
       },
+    };
+  }
+
+  async inviteByCode(
+    requestingUserId: string,
+    input: InviteByCodeBody
+  ): Promise<InviteByCodeResponse> {
+    const targetUser = await this.db
+      .select({ id: user.id, email: user.email, name: user.name })
+      .from(user)
+      .where(eq(user.invitationCode, input.invitationCode.toUpperCase()))
+      .limit(1);
+
+    const foundUser = targetUser[0];
+    if (!foundUser) {
+      throw new NotFoundException('No user found with this invitation code', ERROR_CODES.USER_NOT_FOUND);
+    }
+
+    if (foundUser.id === requestingUserId) {
+      throw new BadRequestException('You cannot invite yourself', ERROR_CODES.CANNOT_INVITE_SELF);
+    }
+
+    const existingMember = await this.db
+      .select({ id: member.id })
+      .from(member)
+      .where(
+        and(
+          eq(member.userId, foundUser.id),
+          eq(member.organizationId, input.organizationId)
+        )
+      )
+      .limit(1);
+
+    if (existingMember[0]) {
+      throw new ConflictException('User is already a member of this organization', ERROR_CODES.ALREADY_MEMBER);
+    }
+
+    const existingInvitation = await this.db
+      .select({ id: invitation.id })
+      .from(invitation)
+      .where(
+        and(
+          eq(invitation.email, foundUser.email.toLowerCase()),
+          eq(invitation.organizationId, input.organizationId),
+          eq(invitation.status, 'pending')
+        )
+      )
+      .limit(1);
+
+    if (existingInvitation[0]) {
+      throw new ConflictException('An invitation is already pending for this user', ERROR_CODES.ALREADY_MEMBER);
+    }
+
+    const expiresAt = new Date(Date.now() + ORGANIZATION.INVITATION_EXPIRES_IN * 1000);
+    const invitationId = crypto.randomUUID();
+
+    const [createdInvitation] = await this.db
+      .insert(invitation)
+      .values({
+        id: invitationId,
+        email: foundUser.email.toLowerCase(),
+        inviterId: requestingUserId,
+        organizationId: input.organizationId,
+        role: input.role,
+        status: 'pending',
+        expiresAt,
+      })
+      .returning();
+
+    if (!createdInvitation) {
+      throw new BadRequestException('Failed to create invitation');
+    }
+
+    const inviterData = await this.db
+      .select({ name: user.name, email: user.email, image: user.image })
+      .from(user)
+      .where(eq(user.id, requestingUserId))
+      .limit(1);
+
+    const orgData = await this.db
+      .select({ name: organization.name })
+      .from(organization)
+      .where(eq(organization.id, input.organizationId))
+      .limit(1);
+
+    const inviter = inviterData[0];
+    const org = orgData[0];
+
+    if (inviter && org) {
+      const { env } = await import('../../../config/env');
+      const primaryOrigin = env.CORS_ORIGIN?.split(',')[0]?.trim() || 'http://localhost:3000';
+      const inviteUrl = new URL(`/accept-invitation/${invitationId}`, primaryOrigin).toString();
+      const emailTemplate = getOrganizationInviteTemplate(
+        inviter.name || inviter.email,
+        org.name,
+        inviteUrl,
+        inviter.image || undefined
+      );
+      await sendEmail(
+        foundUser.email,
+        `You've been invited to join ${org.name} - Naab`,
+        emailTemplate
+      );
+    }
+
+    return {
+      id: createdInvitation.id,
+      email: createdInvitation.email,
+      organizationId: createdInvitation.organizationId,
+      role: createdInvitation.role,
+      status: createdInvitation.status,
+      expiresAt: createdInvitation.expiresAt.toISOString(),
     };
   }
 

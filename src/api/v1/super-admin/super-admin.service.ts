@@ -12,6 +12,7 @@ import { and, count, eq, ilike, or, sql } from 'drizzle-orm';
 import { CURRENCY } from '../../../config/constants';
 import type { Database } from '../../../db';
 import { invoice, patient, payment } from '../../../db/schema';
+import { toDecimalString } from '../../../lib/money';
 import { subscription, user } from '../../../db/schema/auth.schema';
 import { member, organization } from '../../../db/schema/organization.schema';
 import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
@@ -65,7 +66,7 @@ export class SuperAdminService {
       totalUsers: Number(result?.total_users ?? 0),
       freeTrialUsers: Number(result?.free_trial_users ?? 0),
       totalPatients: Number(result?.total_patients ?? 0),
-      totalCashManaged: result?.total_cash ?? '0',
+      totalCashManaged: toDecimalString(result?.total_cash),
     };
   }
 

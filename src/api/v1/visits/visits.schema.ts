@@ -4,7 +4,6 @@ import { TREATMENT } from '../../../config/constants';
 import {
   createPaginatedResponseSchema,
   createSortBySchema,
-  moneyInputSchema,
   moneyResponseSchema,
   sanitizedString,
   sortOrderSchema,
@@ -32,6 +31,11 @@ const visitStatuses = [
 ] as const;
 
 const toothNumberSchema = z.number().int().min(VISIT.TOOTH_NUMBER_MIN).max(VISIT.TOOTH_NUMBER_MAX);
+const priceOverrideInputSchema = z
+  .coerce.number()
+  .min(TREATMENT.PRICE_MIN)
+  .max(TREATMENT.PRICE_MAX);
+const treatmentPriceOverridesSchema = z.record(z.uuid(), priceOverrideInputSchema);
 
 export const createVisitSchema = z.object({
   patientId: z.uuid(),
@@ -39,6 +43,7 @@ export const createVisitSchema = z.object({
   branchId: z.uuid(),
   title: sanitizedString(undefined, VISIT.TITLE_MAX_LENGTH).optional().nullable(),
   notes: sanitizedString(undefined, VISIT.NOTES_MAX_LENGTH).optional().nullable(),
+  treatmentPriceOverrides: treatmentPriceOverridesSchema.optional(),
   scheduledAt: z.coerce.date().optional().nullable(),
   endTime: z.coerce.date().optional().nullable(),
 });
@@ -46,6 +51,7 @@ export const createVisitSchema = z.object({
 export const updateVisitSchema = z.object({
   title: sanitizedString(undefined, VISIT.TITLE_MAX_LENGTH).optional().nullable(),
   notes: sanitizedString(undefined, VISIT.NOTES_MAX_LENGTH).optional().nullable(),
+  treatmentPriceOverrides: treatmentPriceOverridesSchema.optional(),
   status: z.enum(visitStatuses).optional(),
   scheduledAt: z.coerce.date().optional().nullable(),
   endTime: z.coerce.date().optional().nullable(),
@@ -55,11 +61,11 @@ export const updateVisitSchema = z.object({
 export const addToothTreatmentSchema = z.object({
   toothNumber: toothNumberSchema,
   treatmentId: z.uuid(),
-  priceOverride: moneyInputSchema.optional().nullable(),
+  priceOverride: priceOverrideInputSchema.optional().nullable(),
 });
 
 export const updateToothTreatmentSchema = z.object({
-  priceOverride: moneyInputSchema.optional().nullable(),
+  priceOverride: priceOverrideInputSchema.optional().nullable(),
 });
 
 export const toothTreatmentResponseSchema = z.object({
@@ -105,6 +111,7 @@ export const visitResponseSchema = z.object({
   organizationId: z.string(),
   title: z.string().nullish(),
   notes: z.string().nullish(),
+  treatmentPriceOverrides: treatmentPriceOverridesSchema.default({}),
   status: z.enum(visitStatuses),
   scheduledAt: z.union([z.date(), z.string()]).nullish(),
   endTime: z.union([z.date(), z.string()]).nullish(),
@@ -224,7 +231,7 @@ export const batchSyncOperationsSchema = z.object({
     .array(
       z.object({
         toothTreatmentId: z.uuid(),
-        priceOverride: z.number().int().min(TREATMENT.PRICE_MIN).max(TREATMENT.PRICE_MAX).nullable(),
+        priceOverride: priceOverrideInputSchema.nullable(),
       })
     )
     .optional()

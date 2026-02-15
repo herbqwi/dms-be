@@ -15,6 +15,7 @@ import {
   getEligibleOwnersRoute,
   getOrganizationStaffRoute,
   getOrganizationsRoute,
+  inviteByCodeRoute,
   requestTransferOtpRoute,
 } from './organizations.openapi';
 import { OrganizationsService } from './organizations.service';
@@ -46,6 +47,16 @@ export const organizationsRoutes = (db: Database) => {
     const staff = await organizationsService.getOrganizationStaff(organizationId, staffQuery);
 
     return c.json(staff, 200);
+  });
+
+  app.openapi(inviteByCodeRoute, async (c) => {
+    const userId = c.get('user')?.id;
+    if (!userId) {
+      throw new UnauthorizedException('User not authenticated');
+    }
+    const body = c.req.valid('json');
+    const result = await organizationsService.inviteByCode(userId, body);
+    return c.json(result, 201);
   });
 
   app.openapi(deleteMemberRoute, async (c) => {
