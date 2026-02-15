@@ -15,7 +15,7 @@ import {
   visit,
 } from '../../db/schema';
 import { triggerExportReadyNotification } from '../notification-triggers';
-import { broadcastDataInvalidation } from '../sse';
+import { broadcastDataInvalidationToOrganization } from '../sse';
 import { mkdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -585,22 +585,20 @@ const processClaimedExportJob = async (
       return;
     }
 
-    await Promise.all([
-      triggerExportReadyNotification(db, job.createdByUserId, job.organizationId, {
-        exportId: job.id,
-        entityType: job.entityType,
-        format: job.format,
-        fileName,
-        rowCount: dataset.rows.length,
-      }),
-      broadcastDataInvalidation(
-        job.createdByUserId,
-        job.organizationId,
-        'exports',
-        'updated',
-        job.id
-      ),
-    ]);
+    await triggerExportReadyNotification(db, job.createdByUserId, job.organizationId, {
+      exportId: job.id,
+      entityType: job.entityType,
+      format: job.format,
+      fileName,
+      rowCount: dataset.rows.length,
+    });
+
+    await broadcastDataInvalidationToOrganization(
+      job.organizationId,
+      'exports',
+      'updated',
+      job.id
+    );
   } catch (error) {
     if (absolutePath) {
       await safelyDeleteFile(absolutePath);
@@ -619,6 +617,13 @@ const processClaimedExportJob = async (
       organizationId: job.organizationId,
       message,
     });
+
+    await broadcastDataInvalidationToOrganization(
+      job.organizationId,
+      'exports',
+      'updated',
+      job.id
+    );
   }
 };
 
