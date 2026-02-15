@@ -15,6 +15,7 @@ import {
   visit,
 } from '../../db/schema';
 import { triggerExportReadyNotification } from '../notification-triggers';
+import { broadcastDataInvalidationToOrganization } from '../sse';
 import { mkdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -24,7 +25,7 @@ interface ExportDataset {
 }
 
 const EXPORT_ROOT = path.resolve(env.EXPORTS_DIR);
-const MIN_EXPORT_PROCESSING_TIME_MS = 200;
+const MIN_EXPORT_PROCESSING_TIME_MS = 1000;
 
 const sleep = async (ms: number): Promise<void> => {
   if (ms <= 0) {
@@ -591,6 +592,13 @@ const processClaimedExportJob = async (
       fileName,
       rowCount: dataset.rows.length,
     });
+
+    await broadcastDataInvalidationToOrganization(
+      job.organizationId,
+      'exports',
+      'updated',
+      job.id
+    );
   } catch (error) {
     if (absolutePath) {
       await safelyDeleteFile(absolutePath);
@@ -609,6 +617,13 @@ const processClaimedExportJob = async (
       organizationId: job.organizationId,
       message,
     });
+
+    await broadcastDataInvalidationToOrganization(
+      job.organizationId,
+      'exports',
+      'updated',
+      job.id
+    );
   }
 };
 
