@@ -9,7 +9,7 @@ import {
   subMonths,
   subWeeks,
 } from 'date-fns';
-import { and, count, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, sql } from 'drizzle-orm';
 
 import type { Database } from '../../../db';
 import { monetaryMapper } from '../../../db/schema/helpers';
@@ -18,7 +18,6 @@ import {
   branch,
   branchStock,
   dentist,
-  expense,
   invoice,
   member,
   payment,
@@ -26,6 +25,7 @@ import {
   toothTreatment,
   treatment,
   visit,
+  visitStockItem,
 } from '../../../db/schema';
 import type {
   CashFlowPeriod,
@@ -225,7 +225,14 @@ export class DashboardService {
     return { data: result };
   }
 
-  async getCashFlow(organizationId: string, period: CashFlowPeriod): Promise<CashFlowResponse> {
+  async getCashFlow(
+    organizationId: string,
+    userId: string,
+    period: CashFlowPeriod
+  ): Promise<CashFlowResponse> {
+    const currentDentist = await this.findDentistByUser(organizationId, userId);
+    const dentistId = currentDentist?.id;
+
     const periodsCount = 12;
     const now = new Date();
     const periods: { start: Date; end: Date; label: string }[] = [];
@@ -258,14 +265,36 @@ export class DashboardService {
       return { data: [], total: '0', totalExpense: '0' };
     }
 
+    const start = startDate instanceof Date ? startDate : new Date(startDate);
+    const end = endDate instanceof Date ? endDate : new Date(endDate);
+    const startIso = start.toISOString();
+    const endIso = addDays(end, 1).toISOString();
+
+    if (!dentistId) {
+      const data: CashFlowResponse['data'] = periods.map((p) => ({
+        periodStart: format(p.start, 'yyyy-MM-dd'),
+        periodEnd: format(p.end, 'yyyy-MM-dd'),
+        label: p.label,
+        amount: '0',
+        expense: '0',
+      }));
+
+      return {
+        data,
+        total: '0',
+        totalExpense: '0',
+      };
+    }
+
     const paymentPeriodExpr =
       period === 'weekly'
         ? sql`DATE_TRUNC('week', ${payment.receivedAt} + INTERVAL '1 day') - INTERVAL '1 day'`
         : sql`DATE_TRUNC('month', ${payment.receivedAt})`;
+    const visitDateExpr = sql`COALESCE(${visit.scheduledAt}, ${visit.createdAt})`;
     const expensePeriodExpr =
       period === 'weekly'
-        ? sql`DATE_TRUNC('week', ${expense.createdAt} + INTERVAL '1 day') - INTERVAL '1 day'`
-        : sql`DATE_TRUNC('month', ${expense.createdAt})`;
+        ? sql`DATE_TRUNC('week', ${visitDateExpr} + INTERVAL '1 day') - INTERVAL '1 day'`
+        : sql`DATE_TRUNC('month', ${visitDateExpr})`;
 
     const [paymentsByPeriod, expensesByPeriod] = await Promise.all([
       this.db
@@ -277,28 +306,32 @@ export class DashboardService {
         })
         .from(payment)
         .innerJoin(invoice, eq(payment.invoiceId, invoice.id))
+        .innerJoin(visit, eq(invoice.visitId, visit.id))
         .where(
           and(
             eq(invoice.organizationId, organizationId),
+            eq(visit.dentistId, dentistId),
             sql`${invoice.status} != 'cancelled'`,
-            gte(payment.receivedAt, startDate),
-            lt(payment.receivedAt, addDays(endDate, 1))
+            sql`${payment.receivedAt} >= ${startIso}::timestamptz`,
+            sql`${payment.receivedAt} < ${endIso}::timestamptz`
           )
         )
         .groupBy(paymentPeriodExpr),
       this.db
         .select({
           periodStart: sql<string>`${expensePeriodExpr}`.as('period_start'),
-          amount: sql<string>`COALESCE(SUM(${expense.totalAmount}), 0)::numeric(30,12)`
+          amount: sql<string>`COALESCE(SUM(${visitStockItem.quantity} * ${visitStockItem.unitPrice}), 0)::numeric(30,12)`
             .mapWith(monetaryMapper)
             .as('amount'),
         })
-        .from(expense)
+        .from(visitStockItem)
+        .innerJoin(visit, eq(visitStockItem.visitId, visit.id))
         .where(
           and(
-            eq(expense.organizationId, organizationId),
-            gte(expense.createdAt, startDate),
-            lt(expense.createdAt, addDays(endDate, 1))
+            eq(visitStockItem.organizationId, organizationId),
+            eq(visit.dentistId, dentistId),
+            sql`COALESCE(${visit.scheduledAt}, ${visit.createdAt}) >= ${startIso}::timestamptz`,
+            sql`COALESCE(${visit.scheduledAt}, ${visit.createdAt}) < ${endIso}::timestamptz`
           )
         )
         .groupBy(expensePeriodExpr),
@@ -468,11 +501,14 @@ export class DashboardService {
 
   async getDashboardInit(
     organizationId: string,
-    dentistId: string | null
+    userId: string
   ): Promise<DashboardInitResponse> {
+    const currentDentist = await this.findDentistByUser(organizationId, userId);
+    const dentistId = currentDentist?.id ?? null;
+
     const [stats, cashFlow, popularTreatments] = await Promise.all([
       this.getKpiStatsInternal(organizationId, dentistId),
-      this.getCashFlow(organizationId, 'weekly'),
+      this.getCashFlow(organizationId, userId, 'weekly'),
       this.getPopularTreatmentsInternal(organizationId, dentistId),
     ]);
     return { stats, cashFlow, popularTreatments };

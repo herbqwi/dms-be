@@ -3,9 +3,12 @@ import { z } from '@hono/zod-openapi';
 const DECIMAL_REGEX = /^\d+(\.\d+)?$/;
 
 export const moneyInputSchema = z
-  .string()
-  .regex(DECIMAL_REGEX, 'Must be a non-negative decimal number string')
-  .openapi({ description: 'Monetary value as a decimal string', example: '150.50' });
+  .union([
+    z.string().regex(DECIMAL_REGEX, 'Must be a non-negative decimal number string'),
+    z.number().nonnegative().finite()
+  ])
+  .transform((val) => (typeof val === 'number' ? String(val) : val))
+  .openapi({ description: 'Monetary value as a decimal string or number', example: '150.50' });
 
 export const moneyResponseSchema = z.string().openapi({
   description: 'Monetary value as a decimal string',

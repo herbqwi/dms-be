@@ -205,6 +205,14 @@ export const syncVisitInvoicesResponseSchema = z.object({
   data: z.array(visitResponseSchema),
 });
 
+const visitIdRefSchema = z
+  .union([
+    z.uuid(),
+    z.string().regex(/^__temp_\d+__$/, 'Must be UUID or __temp_N__ for new visit in batch'),
+    z.number().int().nonnegative(),
+  ])
+  .transform((val) => (typeof val === 'number' ? `__temp_${val}__` : val));
+
 export const batchSyncOperationsSchema = z.object({
   createVisits: z.array(createVisitSchema).optional().default([]),
   updateVisits: z
@@ -220,7 +228,7 @@ export const batchSyncOperationsSchema = z.object({
   addTreatments: z
     .array(
       z.object({
-        visitId: z.uuid(),
+        visitId: visitIdRefSchema,
         body: addToothTreatmentSchema,
       })
     )
@@ -239,7 +247,7 @@ export const batchSyncOperationsSchema = z.object({
   addStockItems: z
     .array(
       z.object({
-        visitId: z.uuid(),
+        visitId: visitIdRefSchema,
         stockItemId: z.uuid(),
         quantity: z.number().int().min(VISIT.STOCK_ITEM_QUANTITY_MIN).max(VISIT.STOCK_ITEM_QUANTITY_MAX),
       })

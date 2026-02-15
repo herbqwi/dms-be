@@ -120,6 +120,16 @@ export class PatientsService {
       status: query.status,
     });
 
+    const visitedByCondition = query.visitedByDentistId
+      ? sql`${patient.id} IN (SELECT patient_id FROM visit WHERE dentist_id = ${query.visitedByDentistId} AND organization_id = ${organizationId})`
+      : undefined;
+
+    const baseConditions = [
+      eq(patient.organizationId, organizationId),
+      ...legacyConditions,
+      ...(visitedByCondition ? [visitedByCondition] : []),
+    ];
+
     const { where: whereClause, orderBy } = compileFilteredQuery(
       PATIENT_FILTER_REGISTRY,
       {
@@ -128,7 +138,7 @@ export class PatientsService {
         sortBy: query.sortBy,
         sortOrder: query.sortOrder,
       },
-      [eq(patient.organizationId, organizationId), ...legacyConditions]
+      baseConditions
     );
 
     const totalPaidSelect = totalPaidExpr.as('total_paid');
@@ -183,6 +193,14 @@ export class PatientsService {
         const missingIds = mustIncludeIds.filter((id) => !existingIds.has(id));
 
         if (missingIds.length > 0) {
+          const missingPatientsWhere = visitedByCondition
+            ? and(
+                eq(patient.organizationId, organizationId),
+                inArray(patient.id, missingIds),
+                visitedByCondition
+              )
+            : and(eq(patient.organizationId, organizationId), inArray(patient.id, missingIds));
+
           const missingPatientsRaw = await this.db
             .select({
               patient: patient,
@@ -197,9 +215,7 @@ export class PatientsService {
               status: dashboardStatusExpr.as('status'),
             })
             .from(patient)
-            .where(
-              and(eq(patient.organizationId, organizationId), inArray(patient.id, missingIds))
-            );
+            .where(missingPatientsWhere);
 
           const missingPatients = missingPatientsRaw.map((row) => ({
             ...this.serializePatient(row.patient),
@@ -271,6 +287,16 @@ export class PatientsService {
       status: query.status,
     });
 
+    const visitedByCondition = query.visitedByDentistId
+      ? sql`${patient.id} IN (SELECT patient_id FROM visit WHERE dentist_id = ${query.visitedByDentistId} AND organization_id = ${organizationId})`
+      : undefined;
+
+    const baseConditions = [
+      eq(patient.organizationId, organizationId),
+      ...legacyConditions,
+      ...(visitedByCondition ? [visitedByCondition] : []),
+    ];
+
     const { where: whereClause, orderBy } = compileFilteredQuery(
       PATIENT_FILTER_REGISTRY,
       {
@@ -279,7 +305,7 @@ export class PatientsService {
         sortBy: query.sortBy,
         sortOrder: query.sortOrder,
       },
-      [eq(patient.organizationId, organizationId), ...legacyConditions]
+      baseConditions
     );
 
     const [patients, totalResult] = await Promise.all([

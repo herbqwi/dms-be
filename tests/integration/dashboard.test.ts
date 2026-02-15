@@ -328,9 +328,12 @@ describe('Dashboard API', () => {
       }
     });
 
-    test('should correctly aggregate payment amounts', async () => {
+    test('should correctly aggregate payment amounts for current dentist', async () => {
       const patient = await createTestPatient(db, organizationId);
+      const testBranch = await createTestBranch(db, organizationId);
+      const visit = await createTestVisit(db, organizationId, patient.id, dentistId, testBranch.id);
       const invoice = await createTestInvoice(db, organizationId, patient.id, {
+        visitId: visit.id,
         totalAmount: 7500,
         status: 'pending',
       });

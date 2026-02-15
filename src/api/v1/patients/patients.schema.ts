@@ -104,6 +104,7 @@ export const patientSummaryListResponseSchema = createPaginatedResponseSchema(pa
 
 export const patientQuerySchema = createFilterableQuerySchema(PATIENT_FILTER_REGISTRY).extend({
   primaryDentistId: z.uuid().optional(),
+  visitedByDentistId: z.uuid().optional(),
   isActive: booleanQueryParam().optional(),
   status: patientStatusSchema.optional(),
   mustInclude: z.string().optional(),

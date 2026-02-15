@@ -52,9 +52,11 @@ export const dashboardRoutes = (db: Database) => {
 
   app.openapi(getCashFlowRoute, async (c) => {
     const organizationId = getOrganizationId(c);
+    const user = c.get('user');
+    const userId = user?.id ?? '';
     const { period } = c.req.valid('query');
 
-    const cashFlow = await dashboardService.getCashFlow(organizationId, period);
+    const cashFlow = await dashboardService.getCashFlow(organizationId, userId, period);
 
     return c.json(cashFlow, 200);
   });
@@ -79,9 +81,10 @@ export const dashboardRoutes = (db: Database) => {
 
   app.openapi(getDashboardInitRoute, async (c) => {
     const organizationId = getOrganizationId(c);
-    const dentistId = c.get('dentistId');
+    const user = c.get('user');
+    const userId = user?.id ?? '';
 
-    const initData = await dashboardService.getDashboardInit(organizationId, dentistId);
+    const initData = await dashboardService.getDashboardInit(organizationId, userId);
 
     return c.json(initData, 200);
   });

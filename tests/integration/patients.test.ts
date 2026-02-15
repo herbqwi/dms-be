@@ -248,6 +248,33 @@ describe('Patients API', () => {
       expect(data.some((p) => p.firstName === 'Alice')).toBe(true);
     });
 
+    test('should filter patients by visitedByDentistId', async () => {
+      const app = createTestApp(db, { userId, organizationId });
+      const dentist = await createTestDentist(db, organizationId, userId);
+      const testBranch = await createTestBranch(db, organizationId);
+
+      const myPatient = await createTestPatient(db, organizationId, {
+        firstName: 'VisitedByDentist',
+        lastName: 'Patient',
+      });
+      await createTestVisit(db, organizationId, myPatient.id, dentist.id, testBranch.id);
+
+      const otherPatient = await createTestPatient(db, organizationId, {
+        firstName: 'NeverVisited',
+        lastName: 'Patient',
+      });
+
+      const response = await testRoute(app, 'GET', '/patients', {
+        query: { visitedByDentistId: dentist.id },
+      });
+
+      expect(response.status).toBe(200);
+      const data = (response.body as { data: { id: string }[] }).data;
+      const ids = data.map((p) => p.id);
+      expect(ids).toContain(myPatient.id);
+      expect(ids).not.toContain(otherPatient.id);
+    });
+
     test('should filter patients by dashboard status', async () => {
       const app = createTestApp(db, { userId, organizationId });
       const dentist = await createTestDentist(db, organizationId, userId);

@@ -14,7 +14,7 @@ import {
 } from '../../../db/schema';
 import { user } from '../../../db/schema/auth.schema';
 import { ensureOrganizationAccess } from '../../../lib/access-control';
-import { NotFoundException } from '../../../lib/exceptions';
+import { BadRequestException, NotFoundException } from '../../../lib/exceptions';
 import { toDecimalString } from '../../../lib/money';
 import {
   calculateOffset,
@@ -1422,7 +1422,24 @@ export class VisitsService {
           .where(and(eq(visit.id, visitId), eq(visit.organizationId, organizationId)));
       }
 
+      const resolveVisitId = (visitIdRef: string): string => {
+        const m = visitIdRef.match(/^__temp_(\d+)__$/);
+        if (m) {
+          const index = parseInt(m[1], 10);
+          const resolved = createdVisitIds[index];
+          if (!resolved) {
+            throw new BadRequestException(
+              `Invalid visit reference: __temp_${index}__ (no matching createVisits entry)`,
+              'INVALID_TEMP_VISIT_REF'
+            );
+          }
+          return resolved;
+        }
+        return visitIdRef;
+      };
+
       for (const { visitId, body } of operations.addTreatments) {
+        const resolvedVisitId = resolveVisitId(visitId);
         const treatmentRow = await tx
           .select({ id: treatment.id })
           .from(treatment)
@@ -1431,7 +1448,7 @@ export class VisitsService {
 
         if (treatmentRow[0]) {
           await tx.insert(toothTreatment).values({
-            visitId,
+            visitId: resolvedVisitId,
             toothNumber: body.toothNumber,
             treatmentId: body.treatmentId,
             priceOverride:
@@ -1462,6 +1479,7 @@ export class VisitsService {
       }
 
       for (const { visitId, stockItemId, quantity } of operations.addStockItems) {
+        const resolvedVisitId = resolveVisitId(visitId);
         const stockItemRow = await tx
           .select({ id: stockItem.id, assetValue: stockItem.assetValue })
           .from(stockItem)
@@ -1471,7 +1489,7 @@ export class VisitsService {
         const si = stockItemRow[0];
         if (si) {
           await tx.insert(visitStockItem).values({
-            visitId,
+            visitId: resolvedVisitId,
             stockItemId,
             quantity,
             unitPrice: si.assetValue,
